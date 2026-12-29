@@ -2,6 +2,7 @@ import { ARRAYLIST_LINKEDLIST_QUESTIONS } from './content/arrayListLinkedListQue
 import { CHECKED_UNCHECKED_QUESTIONS } from './content/checkedUncheckedQuestions.js';
 import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1.js';
 import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2.js';
+import { COMPARABLE_COMPARATOR_QUESTIONS } from './content/comparableComparatorQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
 import { HASHMAP_COLLISION_QUESTIONS } from './content/hashMapCollisionQuestions.js';
@@ -36,5 +37,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...HASHSET_INTERNAL_QUESTIONS,
   ...CONCURRENT_HASHMAP_QUESTIONS,
   ...HASHMAP_COLLISION_QUESTIONS,
+  ...COMPARABLE_COMPARATOR_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
