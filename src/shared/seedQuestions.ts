@@ -16,6 +16,7 @@ import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
+import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
 import { WRAPPER_QUESTIONS } from './content/wrapperQuestions.js';
 import type { Question } from './types.js';
 
@@ -38,5 +39,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...CONCURRENT_HASHMAP_QUESTIONS,
   ...HASHMAP_COLLISION_QUESTIONS,
   ...COMPARABLE_COMPARATOR_QUESTIONS,
+  ...TREEMAP_HASHMAP_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
