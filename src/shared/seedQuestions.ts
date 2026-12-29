@@ -1,6 +1,8 @@
+import { ACTUATOR_QUESTIONS } from './content/actuatorQuestions.js';
 import { APPLICATION_CONTEXT_VS_BEAN_FACTORY_QUESTIONS } from './content/applicationContextBeanFactoryQuestions.js';
 import { ARRAYLIST_LINKEDLIST_QUESTIONS } from './content/arrayListLinkedListQuestions.js';
 import { ATOMIC_CLASSES_QUESTIONS } from './content/atomicClassesQuestions.js';
+import { AUTO_CONFIGURATION_INTERNALS_QUESTIONS } from './content/autoConfigurationInternalsQuestions.js';
 import { AUTOWIRED_QUESTIONS } from './content/autowiredQuestions.js';
 import { BEAN_LIFECYCLE_QUESTIONS } from './content/beanLifecycleQuestions.js';
 import { BEAN_SCOPES_QUESTIONS } from './content/beanScopesQuestions.js';
@@ -16,10 +18,13 @@ import { COMPLETABLE_FUTURE_PIPELINES_QUESTIONS } from './content/completableFut
 import { CONCURRENT_HASHMAP_OPS_QUESTIONS } from './content/concurrentHashMapOpsQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { CONCURRENT_LINKED_QUEUE_QUESTIONS } from './content/concurrentLinkedQueueQuestions.js';
+import { CONDITIONAL_ANNOTATIONS_QUESTIONS } from './content/conditionalAnnotationsQuestions.js';
 import { CONFIGURATION_BEAN_QUESTIONS } from './content/configurationBeanQuestions.js';
+import { CONFIGURATION_PROPERTIES_QUESTIONS } from './content/configurationPropertiesQuestions.js';
 import { CONSTRUCTOR_INJECTION_QUESTIONS } from './content/constructorInjectionQuestions.js';
 import { COPY_ON_WRITE_COLLECTIONS_QUESTIONS } from './content/copyOnWriteCollectionsQuestions.js';
 import { COUNT_DOWN_LATCH_QUESTIONS } from './content/countDownLatchQuestions.js';
+import { CUSTOM_EXCEPTION_HANDLING_QUESTIONS } from './content/customExceptionHandlingQuestions.js';
 import { CYCLIC_BARRIER_QUESTIONS } from './content/cyclicBarrierQuestions.js';
 import { DATE_TIME_API_QUESTIONS } from './content/dateTimeApiQuestions.js';
 import { DEADLOCK_QUESTIONS } from './content/deadlockQuestions.js';
@@ -56,6 +61,8 @@ import { OPTIONAL_QUESTIONS } from './content/optionalQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { PHASER_QUESTIONS } from './content/phaserQuestions.js';
 import { PRODUCER_CONSUMER_QUESTIONS } from './content/producerConsumerQuestions.js';
+import { PROFILES_QUESTIONS } from './content/profilesQuestions.js';
+import { PROPERTIES_VS_YAML_QUESTIONS } from './content/propertiesVsYamlQuestions.js';
 import { PROXIES_QUESTIONS } from './content/proxiesQuestions.js';
 import { QUALIFIER_VS_PRIMARY_QUESTIONS } from './content/qualifierPrimaryQuestions.js';
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
@@ -67,6 +74,8 @@ import { RUNNABLE_CALLABLE_QUESTIONS } from './content/runnableCallableQuestions
 import { SEMAPHORE_QUESTIONS } from './content/semaphoreQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { SPRING_AOP_QUESTIONS } from './content/springAopQuestions.js';
+import { SPRING_BOOT_APPLICATION_QUESTIONS } from './content/springBootApplicationQuestions.js';
+import { SPRING_BOOT_STARTERS_QUESTIONS } from './content/springBootStartersQuestions.js';
 import { SPURIOUS_WAKEUPS_QUESTIONS } from './content/spuriousWakeupsQuestions.js';
 import { STAMPED_LOCK_QUESTIONS } from './content/stampedLockQuestions.js';
 import { STEREOTYPE_ANNOTATIONS_QUESTIONS } from './content/stereotypeAnnotationsQuestions.js';
@@ -85,6 +94,7 @@ import { THREAD_METHODS_QUESTIONS } from './content/threadMethodsQuestions.js';
 import { THREAD_POOL_EXECUTOR_QUESTIONS } from './content/threadPoolExecutorQuestions.js';
 import { THREAD_WAIT_NOTIFY_QUESTIONS } from './content/threadWaitNotifyQuestions.js';
 import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
+import { VALIDATION_QUESTIONS } from './content/validationQuestions.js';
 import { VIRTUAL_THREADS_QUESTIONS } from './content/virtualThreadsQuestions.js';
 import { VOLATILE_KEYWORD_QUESTIONS } from './content/volatileKeywordQuestions.js';
 import { WRAPPER_QUESTIONS } from './content/wrapperQuestions.js';
@@ -180,5 +190,15 @@ export const SEED_QUESTIONS: Question[] = [
   ...SPRING_AOP_QUESTIONS,
   ...PROXIES_QUESTIONS,
   ...FILTERS_INTERCEPTORS_AOP_QUESTIONS,
+  ...AUTO_CONFIGURATION_INTERNALS_QUESTIONS,
+  ...SPRING_BOOT_STARTERS_QUESTIONS,
+  ...SPRING_BOOT_APPLICATION_QUESTIONS,
+  ...CONDITIONAL_ANNOTATIONS_QUESTIONS,
+  ...PROPERTIES_VS_YAML_QUESTIONS,
+  ...PROFILES_QUESTIONS,
+  ...CONFIGURATION_PROPERTIES_QUESTIONS,
+  ...ACTUATOR_QUESTIONS,
+  ...CUSTOM_EXCEPTION_HANDLING_QUESTIONS,
+  ...VALIDATION_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
