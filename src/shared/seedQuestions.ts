@@ -36,6 +36,7 @@ import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { SPURIOUS_WAKEUPS_QUESTIONS } from './content/spuriousWakeupsQuestions.js';
 import { STREAM_API_QUESTIONS } from './content/streamApiQuestions.js';
+import { SYNCHRONIZED_METHOD_BLOCK_QUESTIONS } from './content/synchronizedMethodBlockQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
 import { THREAD_CREATION_QUESTIONS } from './content/threadCreationQuestions.js';
@@ -98,5 +99,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...ATOMIC_CLASSES_QUESTIONS,
   ...LONG_ADDER_QUESTIONS,
   ...THREAD_LOCAL_QUESTIONS,
+  ...SYNCHRONIZED_METHOD_BLOCK_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
