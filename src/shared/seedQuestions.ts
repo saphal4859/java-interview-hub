@@ -2,6 +2,7 @@ import { ACTUATOR_QUESTIONS } from './content/actuatorQuestions.js';
 import { APPLICATION_CONTEXT_VS_BEAN_FACTORY_QUESTIONS } from './content/applicationContextBeanFactoryQuestions.js';
 import { ARRAYLIST_LINKEDLIST_QUESTIONS } from './content/arrayListLinkedListQuestions.js';
 import { ATOMIC_CLASSES_QUESTIONS } from './content/atomicClassesQuestions.js';
+import { AUTHENTICATION_VS_AUTHORIZATION_QUESTIONS } from './content/authVsAuthzQuestions.js';
 import { AUTO_CONFIGURATION_INTERNALS_QUESTIONS } from './content/autoConfigurationInternalsQuestions.js';
 import { AUTOWIRED_QUESTIONS } from './content/autowiredQuestions.js';
 import { BEAN_LIFECYCLE_QUESTIONS } from './content/beanLifecycleQuestions.js';
@@ -22,6 +23,7 @@ import { CONDITIONAL_ANNOTATIONS_QUESTIONS } from './content/conditionalAnnotati
 import { CONFIGURATION_BEAN_QUESTIONS } from './content/configurationBeanQuestions.js';
 import { CONFIGURATION_PROPERTIES_QUESTIONS } from './content/configurationPropertiesQuestions.js';
 import { CONSTRUCTOR_INJECTION_QUESTIONS } from './content/constructorInjectionQuestions.js';
+import { CORS_AND_CSRF_QUESTIONS } from './content/corsAndCsrfQuestions.js';
 import { COPY_ON_WRITE_COLLECTIONS_QUESTIONS } from './content/copyOnWriteCollectionsQuestions.js';
 import { COUNT_DOWN_LATCH_QUESTIONS } from './content/countDownLatchQuestions.js';
 import { CUSTOM_EXCEPTION_HANDLING_QUESTIONS } from './content/customExceptionHandlingQuestions.js';
@@ -46,6 +48,7 @@ import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { IOC_DEPENDENCY_INJECTION_QUESTIONS } from './content/iocDependencyInjectionQuestions.js';
 import { JMM_HAPPENS_BEFORE_QUESTIONS } from './content/jmmHappensBeforeQuestions.js';
+import { JWT_AUTHENTICATION_QUESTIONS } from './content/jwtAuthenticationQuestions.js';
 import { JVM_ARCHITECTURE_QUESTIONS } from './content/jvmArchitectureQuestions.js';
 import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
 import { LIVELOCK_STARVATION_QUESTIONS } from './content/livelockStarvationQuestions.js';
@@ -57,7 +60,9 @@ import { MONITOR_INTERNALS_QUESTIONS } from './content/monitorInternalsQuestions
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OBJECT_VS_CLASS_LOCK_QUESTIONS } from './content/objectVsClassLockQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
+import { OAUTH2_QUESTIONS } from './content/oauth2Questions.js';
 import { OPTIONAL_QUESTIONS } from './content/optionalQuestions.js';
+import { PASSWORD_ENCODING_QUESTIONS } from './content/passwordEncodingQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { PHASER_QUESTIONS } from './content/phaserQuestions.js';
 import { PRODUCER_CONSUMER_QUESTIONS } from './content/producerConsumerQuestions.js';
@@ -67,11 +72,14 @@ import { PROXIES_QUESTIONS } from './content/proxiesQuestions.js';
 import { QUALIFIER_VS_PRIMARY_QUESTIONS } from './content/qualifierPrimaryQuestions.js';
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
+import { RBAC_QUESTIONS } from './content/rbacQuestions.js';
 import { READ_WRITE_LOCK_QUESTIONS } from './content/readWriteLockQuestions.js';
 import { REENTRANT_LOCK_FAIRNESS_QUESTIONS } from './content/reentrantLockFairnessQuestions.js';
 import { REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS } from './content/rejectionGracefulShutdownQuestions.js';
 import { REST_API_DEVELOPMENT_QUESTIONS } from './content/restApiDevelopmentQuestions.js';
 import { RUNNABLE_CALLABLE_QUESTIONS } from './content/runnableCallableQuestions.js';
+import { SECURITY_CONTEXT_QUESTIONS } from './content/securityContextQuestions.js';
+import { SECURITY_FILTERS_QUESTIONS } from './content/securityFiltersQuestions.js';
 import { SEMAPHORE_QUESTIONS } from './content/semaphoreQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { SPRING_AOP_QUESTIONS } from './content/springAopQuestions.js';
@@ -202,6 +210,14 @@ const RAW_SEED_QUESTIONS: Question[] = [
   ...CUSTOM_EXCEPTION_HANDLING_QUESTIONS,
   ...VALIDATION_QUESTIONS,
   ...REST_API_DEVELOPMENT_QUESTIONS,
+  ...AUTHENTICATION_VS_AUTHORIZATION_QUESTIONS,
+  ...JWT_AUTHENTICATION_QUESTIONS,
+  ...OAUTH2_QUESTIONS,
+  ...RBAC_QUESTIONS,
+  ...SECURITY_FILTERS_QUESTIONS,
+  ...SECURITY_CONTEXT_QUESTIONS,
+  ...PASSWORD_ENCODING_QUESTIONS,
+  ...CORS_AND_CSRF_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
 
