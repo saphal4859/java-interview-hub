@@ -67,14 +67,33 @@ export const FAIL_FAST_FAIL_SAFE_QUESTIONS: Question[] = [
       '  - **Snapshot:** Walks an immutable copy created when iteration started (`CopyOnWriteArrayList`, `CopyOnWriteArraySet`).',
       '  - **Weakly consistent:** Walks the live concurrent structure safely; sees some/all edits, visits elements at most once (`ConcurrentHashMap`, `ConcurrentSkipListMap`, `ConcurrentLinkedQueue`).',
     ].join('\n'),
-    codeSnippet: `// Fail-fast (ArrayList): mutating directly during for-each throws CME
+    codeSnippet: `// 1. FAIL-FAST (ArrayList): walks the LIVE backing array and checks modCount
 List<String> list = new ArrayList<>(List.of("A", "B", "C"));
-// for (String s : list) { list.remove(s); } // ConcurrentModificationException!
+for (String s : list) {
+    if ("A".equals(s)) {
+        // list.remove(s); // Changes size directly -> bumps modCount!
+        // Next step calls iterator.next() -> modCount != expectedModCount
+        // Result: throws ConcurrentModificationException immediately!
+    }
+}
 
-// Fail-safe snapshot (CopyOnWriteArrayList): NEVER throws CME
+// 2. FAIL-SAFE SNAPSHOT (CopyOnWriteArrayList): walks a FROZEN array copy
 List<String> cow = new CopyOnWriteArrayList<>(List.of("A", "B", "C"));
 for (String s : cow) {
-    cow.add("D"); // Safe! Loop iterates original snapshot ["A", "B", "C"] only!
+    if ("A".equals(s)) {
+        cow.add("D"); // Allocates a brand-new array ["A","B","C","D"] and swaps ref
+    }
+    System.out.print(s + " "); // Output: A B C (loop ONLY sees original snapshot!)
+}
+System.out.println("\\nAfter loop: " + cow); // After loop: [A, B, C, D]
+
+// 3. WEAKLY CONSISTENT (ConcurrentHashMap): walks live nodes safely
+ConcurrentHashMap<String, Integer> map = new ConcurrentHashMap<>();
+map.put("Java", 1);
+map.put("Spring", 2);
+for (String key : map.keySet()) {
+    map.put("Kafka", 3); // NEVER throws CME! May or may not appear in this loop
+    System.out.println("Visiting: " + key);
 }`,
     rubric: ['Defines fail-fast vs fail-safe', 'Uses official Javadoc terms: snapshot & weakly consistent'],
     tags: ['Iterators', 'FailFast', 'FailSafe'],
@@ -97,11 +116,27 @@ for (String s : cow) {
       '| **`iterator.remove()`?** | **Yes** (safe!) | **No** (`UnsupportedOperationException`) | **Yes** (`CHM` supports it) |',
       '| **Package** | `java.util` | `java.util.concurrent` | `java.util.concurrent` |',
     ].join('\n'),
-    codeSnippet: `// Trap: CopyOnWriteArrayList's snapshot iterator does NOT support remove()!
-List<String> cow = new CopyOnWriteArrayList<>(List.of("A", "B"));
-Iterator<String> it = cow.iterator();
-it.next();
-// it.remove(); // Throws UnsupportedOperationException! Use cow.remove("A") instead!`,
+    codeSnippet: `// Difference 1: Fail-fast SUPPORTS iterator.remove() safely
+List<String> fast = new ArrayList<>(List.of("A", "B", "C"));
+Iterator<String> fastIt = fast.iterator();
+while (fastIt.hasNext()) {
+    if ("B".equals(fastIt.next())) {
+        fastIt.remove(); // Safe! Updates BOTH modCount and expectedModCount
+    }
+}
+System.out.println("ArrayList after remove: " + fast); // [A, C]
+
+// Difference 2: CopyOnWriteArrayList snapshot iterator FORBIDS iterator.remove()
+List<String> cow = new CopyOnWriteArrayList<>(List.of("A", "B", "C"));
+Iterator<String> cowIt = cow.iterator();
+cowIt.next(); // returns "A"
+try {
+    cowIt.remove(); // Snapshot is immutable/detached!
+} catch (UnsupportedOperationException e) {
+    System.out.println("Cannot call iterator.remove() on snapshot!");
+    cow.remove("A"); // Fix: mutate directly on the list instead!
+}
+System.out.println("CopyOnWriteArrayList after remove: " + cow); // [B, C]`,
     rubric: ['Distinguishes live vs snapshot vs weakly consistent', 'Mentions memory overhead and iterator.remove() difference'],
     tags: ['Iterators', 'Comparison'],
   }),
@@ -120,22 +155,40 @@ it.next();
       '4. Calling **`iterator.remove()`** updates **both** `modCount` *and* `expectedModCount = modCount`, which is why it stays legal!',
       '5. **Note:** `list.set(i, val)` and `map.put(existingKey, newVal)` are **value replacements** (not structural!), so they do **NOT** bump `modCount`.',
     ].join('\n'),
-    codeSnippet: `// Exact mechanism inside OpenJDK ArrayList.Itr:
+    codeSnippet: `// Simplified OpenJDK ArrayList.Itr showing the exact 3-step detection:
 private class Itr implements Iterator<E> {
-    int cursor;
-    int expectedModCount = modCount; // Snapshot at iterator creation!
+    int cursor = 0;                 // Index of next element to return
+    int lastRet = -1;               // Index of last returned element (-1 if none)
+    int expectedModCount = modCount;// Step 1: COPY collection's modCount at creation!
 
     public E next() {
-        checkForComodification();    // Check before returning element!
-        // ... return elementData[cursor++] ...
+        checkForComodification();   // Step 2: Check BEFORE reading element
+        int i = cursor;
+        cursor = i + 1;
+        lastRet = i;
+        return elementData[i];
+    }
+
+    public void remove() {
+        checkForComodification();
+        ArrayList.this.remove(lastRet); // Increments modCount!
+        cursor = lastRet;
+        lastRet = -1;
+        expectedModCount = modCount;    // Step 3: Re-sync so iterator stays valid!
     }
 
     final void checkForComodification() {
         if (modCount != expectedModCount) {
-            throw new ConcurrentModificationException();
+            throw new ConcurrentModificationException(); // Caught someone editing behind our back!
         }
     }
-}`,
+}
+
+// Trace:
+// 1. list has ["A", "B"], modCount = 2
+// 2. Iterator created -> expectedModCount = 2
+// 3. list.add("C") called directly -> modCount = 3 (expectedModCount is STILL 2!)
+// 4. it.next() -> 3 != 2 -> throws ConcurrentModificationException!`,
     rubric: ['Explains expectedModCount == modCount check', 'Distinguishes structural vs non-structural edits (set / put overwrite)'],
     tags: ['Iterators', 'FailFast', 'Internals'],
   }),
@@ -155,16 +208,31 @@ private class Itr implements Iterator<E> {
       '  3. **Backed views:** Structurally editing a parent `ArrayList` after calling `subList()`, then accessing the `subList`.',
       '  4. **Mutating inside `forEach()` / `Stream` pipeline** backed by a fail-fast collection.',
     ].join('\n'),
-    codeSnippet: `// Single-threaded CME (no second thread involved!):
-Map<String, Integer> map = new HashMap<>(Map.of("A", 1, "B", 2));
-for (String key : map.keySet()) {
-    if ("A".equals(key)) {
-        map.remove(key); // Throws ConcurrentModificationException on next step!
+    codeSnippet: `// Case 1: SINGLE-THREADED CME (most common bug — no second thread at all!)
+Map<String, Integer> scores = new HashMap<>();
+scores.put("Java", 90);
+scores.put("Python", 80);
+
+// WITHOUT safe removal: crashes on the next loop step!
+try {
+    for (String lang : scores.keySet()) {
+        if ("Python".equals(lang)) {
+            scores.remove(lang); // Structural edit while iterating! modCount bumped!
+        }
     }
+} catch (ConcurrentModificationException e) {
+    System.out.println("Caught CME in a single thread!");
 }
 
-// Clean single-threaded fix:
-map.entrySet().removeIf(entry -> "A".equals(entry.getKey()));`,
+// WITH removeIf(): single-pass, safe, readable!
+scores.entrySet().removeIf(entry -> "Python".equals(entry.getKey()));
+System.out.println("After removeIf: " + scores); // {Java=90}
+
+// Case 2: subList() CME — structural edit on parent invalidates the view!
+List<String> parent = new ArrayList<>(List.of("A", "B", "C"));
+List<String> view = parent.subList(0, 2); // ["A", "B"]
+parent.add("D");                          // Bumps parent.modCount!
+// view.size();                           // Throws ConcurrentModificationException!`,
     rubric: ['Identifies unchecked RuntimeException', 'Busts myth that 2 threads are required', 'Lists subList & for-each causes'],
     tags: ['Iterators', 'CME', 'Exceptions'],
   }),
@@ -182,13 +250,25 @@ map.entrySet().removeIf(entry -> "A".equals(entry.getKey()));`,
       '- **NOT incremented on:** `list.set(i, v)` or `map.put(existingKey, v)` (in-place value updates).',
       '- **Not `volatile`:** Zero synchronization overhead for single-threaded code — meant strictly as a **bug-catching signal**, NOT thread-safety.',
     ].join('\n'),
-    codeSnippet: `// Value replacement does NOT bump modCount -> NO ConcurrentModificationException!
-List<String> names = new ArrayList<>(List.of("asha", "ravi"));
+    codeSnippet: `// NON-STRUCTURAL edits do NOT bump modCount -> NO exception!
+List<String> names = new ArrayList<>(List.of("asha", "ravi", "meera"));
 int idx = 0;
 for (String name : names) {
-    names.set(idx++, name.toUpperCase()); // Safe! Replaces element in place, size unchanged
+    names.set(idx++, name.toUpperCase()); // Replaces value in existing slot; size stays 3
 }
-System.out.println(names); // [ASHA, RAVI]`,
+System.out.println("List after set(): " + names); // [ASHA, RAVI, MEERA]
+
+// Same for HashMap: updating an EXISTING key's value is NOT structural!
+Map<String, Integer> counts = new HashMap<>();
+counts.put("apples", 1);
+counts.put("oranges", 2);
+for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+    // Updating value of an existing key -> modCount unchanged -> SAFE!
+    counts.put(entry.getKey(), entry.getValue() * 10);
+}
+System.out.println("Map after value update: " + counts); // {apples=10, oranges=20}
+
+// Adding a brand-new key ("bananas") IS structural -> bumps modCount -> CME!`,
     rubric: ['Explains structural change counter + expectedModCount', 'Notes modCount is NOT volatile / NOT synchronization'],
     tags: ['Iterators', 'FailFast', 'Internals'],
   }),
@@ -207,11 +287,26 @@ System.out.println(names); // [ASHA, RAVI]`,
       '- **Queues / Deques:** `ArrayDeque`, `PriorityQueue`.',
       '- **Legacy caveat:** `Vector.elements()` (`Enumeration`) is **not** fail-fast (still not safe without external locking).',
     ].join('\n'),
-    codeSnippet: `// Surprise trap: Collections.synchronizedList() STILL has a fail-fast iterator!
-List<String> sync = Collections.synchronizedList(new ArrayList<>(List.of("A", "B")));
-synchronized (sync) { // You MUST hold this lock across the entire loop!
-    for (String s : sync) {
-        System.out.println(s);
+    codeSnippet: `// TRAP: Collections.synchronizedList() wraps single method calls,
+// NOT the whole iteration! Its iterator is STILL fail-fast!
+List<String> syncList = Collections.synchronizedList(new ArrayList<>(List.of("A", "B", "C")));
+
+// UNSAFE across threads: Thread 2 could call syncList.add("D") between hasNext() and next()
+// for (String s : syncList) { System.out.println(s); } // Risk of CME!
+
+// SAFE: hold the list's monitor lock across the ENTIRE loop!
+synchronized (syncList) {
+    for (String s : syncList) {
+        System.out.println(s); // Guaranteed no CME while we hold syncList's lock
+    }
+}
+
+// Same rule for Collections.synchronizedMap() — lock on the map itself!
+Map<String, Integer> syncMap = Collections.synchronizedMap(new HashMap<>());
+syncMap.put("X", 1);
+synchronized (syncMap) {
+    for (var entry : syncMap.entrySet()) {
+        System.out.println(entry.getKey() + "=" + entry.getValue());
     }
 }`,
     rubric: ['Lists java.util List/Set/Map/Queue classes', 'Highlights Vector/Hashtable/synchronizedList iterators are fail-fast'],
@@ -236,13 +331,24 @@ synchronized (sync) { // You MUST hold this lock across the entire loop!
       '- `ConcurrentLinkedQueue` / `ConcurrentLinkedDeque`',
       '- `ArrayBlockingQueue` / `LinkedBlockingQueue` / `PriorityBlockingQueue`',
     ].join('\n'),
-    codeSnippet: `// Snapshot (never sees writes added after iterator creation):
-List<String> snapshot = new CopyOnWriteArrayList<>();
+    codeSnippet: `// 1. SNAPSHOT-BASED (frozen array copy created when iterator() is called)
+//    - Never throws CME
+//    - NEVER sees adds/removes made after iteration began
+List<String> listeners = new CopyOnWriteArrayList<>(List.of("L1", "L2"));
+for (String l : listeners) {
+    listeners.add("L3"); // Loop still prints only L1, L2
+}
+// CopyOnWriteArraySet is backed by CopyOnWriteArrayList internally!
+Set<String> activeUsers = new CopyOnWriteArraySet<>();
 
-// Weakly consistent (safe concurrent iteration; may see new writes):
-Map<String, Integer> map = new ConcurrentHashMap<>();
-Queue<String> queue = new ConcurrentLinkedQueue<>();
-NavigableMap<Long, String> sorted = new ConcurrentSkipListMap<>();`,
+// 2. WEAKLY CONSISTENT (walks live concurrent structure with zero CME)
+//    - May or may not see edits made after iteration began
+//    - Visits each unchanged element at most once
+Map<String, Integer> cache = new ConcurrentHashMap<>();
+Set<String> concurrentSet = ConcurrentHashMap.newKeySet();
+Queue<String> taskQueue = new ConcurrentLinkedQueue<>();
+NavigableMap<Long, String> timeline = new ConcurrentSkipListMap<>();
+BlockingQueue<String> workQueue = new LinkedBlockingQueue<>();`,
     rubric: ['Separates snapshot (CopyOnWrite*) vs weakly consistent (Concurrent* / BlockingQueue*)'],
     tags: ['Iterators', 'FailSafe', 'Concurrency'],
   }),
@@ -262,14 +368,23 @@ NavigableMap<Long, String> sorted = new ConcurrentSkipListMap<>();`,
       '  3. **Penultimate-element trap:** Removing the 2nd-to-last element in `ArrayList` makes `hasNext()` return `false` (`cursor == size`), exiting **silently without throwing CME**!',
       '  4. **Never write `catch (ConcurrentModificationException)`** as control flow — fix the bug or use a concurrent collection!',
     ].join('\n'),
-    codeSnippet: `// Famous single-threaded loophole: NO ConcurrentModificationException thrown!
-List<String> list = new ArrayList<>(List.of("A", "B", "C"));
+    codeSnippet: `// FAMOUS INTERVIEW LOOPHOLE: Removing the SECOND-TO-LAST element skips CME!
+List<String> list = new ArrayList<>(List.of("A", "B", "C")); // size = 3
+
 for (String s : list) {
-    if ("B".equals(s)) {      // Second-to-last element!
-        list.remove(s);       // size shrinks 3 -> 2; next hasNext() sees cursor(2) == size(2) -> exits!
+    // Trace:
+    //   Step 1: cursor=0, next() returns "A", cursor becomes 1
+    //   Step 2: cursor=1, next() returns "B", cursor becomes 2
+    if ("B".equals(s)) {
+        list.remove(s); // size shrinks 3 -> 2, modCount bumps!
     }
+    //   Step 3: loop calls hasNext() -> checks (cursor != size) -> (2 != 2) -> FALSE!
+    //   Loop EXITS immediately without calling next() / checkForComodification()!
 }
-System.out.println(list);     // [A, C] — silently missed checking modCount!`,
+
+System.out.println("Final list (no CME thrown!): " + list); // [A, C]
+
+// Compare: removing "A" or "C" instead leaves cursor != size -> THROWS CME!`,
     rubric: ['Answers No (best-effort)', 'Gives non-volatile modCount + penultimate-element trap'],
     tags: ['Iterators', 'FailFast', 'Trap'],
   }),
@@ -291,17 +406,30 @@ System.out.println(list);     // [A, C] — silently missed checking modCount!`,
     ].join('\n'),
     codeSnippet: `List<String> list = new ArrayList<>(List.of("A", "B"));
 
-// WITHOUT safe add -> throws ConcurrentModificationException!
-// for (String s : list) { if ("A".equals(s)) list.add("A-copy"); }
+// WITHOUT safe add -> throws ConcurrentModificationException on next step!
+// for (String s : list) {
+//     if ("A".equals(s)) list.add("A-copy");
+// }
 
-// WITH ListIterator.add() -> safe & clean!
+// FIX 1: Use ListIterator.add() (updates expectedModCount safely)
 ListIterator<String> it = list.listIterator();
 while (it.hasNext()) {
-    if ("A".equals(it.next())) {
-        it.add("A-copy"); // Updates expectedModCount safely!
+    String current = it.next();
+    if ("A".equals(current)) {
+        it.add("A-copy"); // Inserted right BEFORE next cursor position; NOT revisited
     }
 }
-System.out.println(list); // [A, A-copy, B]`,
+System.out.println("After ListIterator.add(): " + list); // [A, A-copy, B]
+
+// FIX 2: Collect additions in a separate buffer list, then addAll() AFTER the loop
+List<String> toAdd = new ArrayList<>();
+for (String s : list) {
+    if ("B".equals(s)) {
+        toAdd.add("B-copy"); // Does not touch 'list' while iterating!
+    }
+}
+list.addAll(toAdd);
+System.out.println("After buffer addAll(): " + list); // [A, A-copy, B, B-copy]`,
     rubric: ['Predicts CME in for-each (and infinite-loop risk in index loop)', 'Shows buffer list or ListIterator.add() fix'],
     tags: ['Iterators', 'ArrayList', 'Scenario'],
   }),
@@ -320,12 +448,22 @@ System.out.println(list); // [A, A-copy, B]`,
     ].join('\n'),
     codeSnippet: `List<String> list = new ArrayList<>(List.of("A", "B", "C", "D"));
 
-// Compiles to an implicit fail-fast Iterator!
+// What you write:
 for (String s : list) {
     if ("A".equals(s)) {
-        list.remove(s); // Bumps modCount, NOT expectedModCount -> CME on next step!
+        list.remove(s); // Bumps modCount, NOT the hidden iterator's expectedModCount!
     }
-}`,
+}
+
+// What the Java compiler actually generates behind the scenes:
+// Iterator<String> hiddenIt = list.iterator(); // expectedModCount = 4
+// while (hiddenIt.hasNext()) {
+//     String s = hiddenIt.next();              // Calls checkForComodification()!
+//     if ("A".equals(s)) {
+//         list.remove(s);                      // modCount becomes 5!
+//     }
+// }
+// On next iteration -> hiddenIt.next() sees modCount(5) != expectedModCount(4) -> CME!`,
     rubric: ['Explains for-each desugars to Iterator + CME', 'Mentions penultimate-element edge case'],
     tags: ['Iterators', 'ArrayList', 'Scenario', 'Trap'],
   }),
@@ -345,19 +483,32 @@ for (String s : list) {
     ].join('\n'),
     codeSnippet: `List<Integer> nums = new ArrayList<>(List.of(5, 25, 10, 40, 15));
 
-// 1. BEST (Java 8+): single-pass O(n) in-place removal!
-nums.removeIf(n -> n < 20); // [25, 40]
+// 1. BEST (Java 8+): single-pass O(n) in-place compaction (no repeated array shifts!)
+nums.removeIf(n -> n < 20);
+System.out.println("After removeIf: " + nums); // [25, 40]
 
-// 2. Classic Iterator.remove() (also safe):
-Iterator<Integer> it = nums.iterator();
+// 2. Classic Iterator.remove() (works on older Java versions & other collections)
+List<Integer> nums2 = new ArrayList<>(List.of(5, 25, 10, 40, 15));
+Iterator<Integer> it = nums2.iterator();
 while (it.hasNext()) {
     if (it.next() < 20) {
-        it.remove(); // Keeps expectedModCount synchronized
+        it.remove(); // Safely updates expectedModCount alongside modCount
     }
 }
+System.out.println("After Iterator.remove: " + nums2); // [25, 40]
 
-// 3. Non-mutating Stream filter:
-List<Integer> kept = nums.stream().filter(n -> n >= 20).toList();`,
+// 3. Non-mutating Stream filter (original list stays completely untouched!)
+List<Integer> original = List.of(5, 25, 10, 40, 15);
+List<Integer> kept = original.stream()
+    .filter(n -> n >= 20)
+    .toList();
+System.out.println("Kept (new list): " + kept); // [25, 40]
+
+// 4. Reverse indexed loop (shifting only affects already-visited indices)
+List<Integer> nums3 = new ArrayList<>(List.of(5, 25, 10, 40, 15));
+for (int i = nums3.size() - 1; i >= 0; i--) {
+    if (nums3.get(i) < 20) nums3.remove(i);
+}`,
     rubric: ['Recommends removeIf() first with O(n) advantage', 'Shows Iterator.remove() and Stream filter'],
     tags: ['Iterators', 'ArrayList', 'Scenario'],
   }),
@@ -377,12 +528,27 @@ List<Integer> kept = nums.stream().filter(n -> n >= 20).toList();`,
       '  2. **Alternative:** `Collections.synchronizedMap(map)` + explicit **`synchronized (map)` block covering the entire loop**.',
       '  3. **Read-only copy:** Copy entries into an immutable snapshot (`Map.copyOf(map)`).',
     ].join('\n'),
-    codeSnippet: `// WITHOUT concurrency protection -> CME / stale reads / corruption!
-// Map<String, Integer> bad = new HashMap<>();
+    codeSnippet: `// WITHOUT protection: Thread 1 iterates HashMap while Thread 2 puts new keys
+// Result: ConcurrentModificationException, stale cached reads, or lost entries!
+Map<String, Integer> unsafe = new HashMap<>();
 
-// WITH ConcurrentHashMap -> safe concurrent iteration & writes!
+// FIX 1 (PREFERRED): ConcurrentHashMap — lock-free reads, weakly consistent, zero CME!
 ConcurrentHashMap<String, Integer> safe = new ConcurrentHashMap<>();
-safe.forEach((k, v) -> process(k, v)); // Never throws ConcurrentModificationException!`,
+safe.put("A", 1);
+safe.put("B", 2);
+
+// Thread 1 iterates while Thread 2 concurrently writes safe.put("C", 3):
+safe.forEach((key, val) -> {
+    System.out.println(key + " -> " + val); // Never throws CME!
+});
+
+// FIX 2: Synchronized wrapper — MUST lock the map for the ENTIRE loop!
+Map<String, Integer> wrapped = Collections.synchronizedMap(new HashMap<>(safe));
+synchronized (wrapped) {
+    for (Map.Entry<String, Integer> entry : wrapped.entrySet()) {
+        System.out.println(entry.getKey() + " -> " + entry.getValue());
+    }
+}`,
     rubric: ['Explains CME + non-volatile visibility/corruption risks', 'Recommends ConcurrentHashMap'],
     tags: ['Iterators', 'HashMap', 'Concurrency', 'Scenario'],
   }),
@@ -399,14 +565,22 @@ safe.forEach((k, v) -> process(k, v)); // Never throws ConcurrentModificationExc
       '- **Sees newly added elements during current loop?** **No** (iterates the frozen snapshot captured before the write).',
       '- **Gotcha:** Calling `iterator.remove()`, `set()`, or `add()` throws **`UnsupportedOperationException`** — mutate via `list.remove(...)` instead.',
     ].join('\n'),
-    codeSnippet: `List<String> cow = new CopyOnWriteArrayList<>(List.of("A", "B"));
+    codeSnippet: `// CopyOnWriteArrayList captures a frozen snapshot array when iterator() starts!
+List<String> cow = new CopyOnWriteArrayList<>(List.of("A", "B"));
+
 for (String s : cow) {
     if ("A".equals(s)) {
-        cow.add("C"); // Creates a brand-new array copy! NO exception!
+        cow.add("C"); // Creates a NEW backing array ["A", "B", "C"]! NO CME!
     }
-    System.out.println(s); // Prints ONLY: A, B (snapshot!)
+    System.out.println("In loop (snapshot): " + s);
 }
-System.out.println(cow);   // Prints: [A, B, C] (visible on NEXT iteration!)`,
+// Output during loop:
+//   In loop (snapshot): A
+//   In loop (snapshot): B   <-- "C" is NOT visible in the current loop!
+
+System.out.println("After loop (live): " + cow);
+// Output after loop:
+//   After loop (live): [A, B, C]   <-- Visible on the NEXT iteration!`,
     rubric: ['Answers No CME', 'Clarifies loop sees old snapshot only + iterator.remove() throws UOE'],
     tags: ['Iterators', 'FailSafe', 'Scenario'],
   }),
@@ -427,12 +601,21 @@ System.out.println(cow);   // Prints: [A, B, C] (visible on NEXT iteration!)`,
     codeSnippet: `ConcurrentHashMap<Integer, String> map = new ConcurrentHashMap<>();
 map.put(1, "A");
 map.put(2, "B");
+map.put(3, "C");
 
-// Thread 1 iterates weakly consistently:
-for (var entry : map.entrySet()) {
-    // Thread 2 concurrently calls map.put(99, "Z") or map.remove(2):
-    // - Thread 1 NEVER throws CME
-    // - Thread 1 may or may not see (99, "Z") depending on bucket traversal position!
+// Thread 1 starts a weakly consistent iteration:
+for (Map.Entry<Integer, String> entry : map.entrySet()) {
+    System.out.println("Seen: " + entry.getKey() + "=" + entry.getValue());
+
+    // Suppose Thread 2 concurrently executes:
+    //   map.put(99, "Z");   -> Goes into some bucket (ahead or behind cursor)
+    //   map.remove(2);      -> If not visited yet, Thread 1 may skip it
+    //
+    // Guarantees:
+    //   1. NEVER throws ConcurrentModificationException
+    //   2. Every entry is a valid, non-torn key-value pair
+    //   3. Unchanged entries are visited at most once
+    //   4. NOT a consistent point-in-time snapshot (unlike a frozen copy)
 }`,
     rubric: ['Defines weakly consistent guarantees precisely', 'Distinguishes from frozen snapshot'],
     tags: ['Iterators', 'ConcurrentHashMap', 'Scenario'],
@@ -454,17 +637,28 @@ for (var entry : map.entrySet()) {
       '| **Queue / work items** | **`ConcurrentLinkedQueue`** / **`BlockingQueue`** | Lock-free FIFO / producer-consumer |',
       '| **Need strict atomic snapshot** | Lock around `List.copyOf()` / `Map.copyOf()` | Guarantees consistent point-in-time view |',
     ].join('\n'),
-    codeSnippet: `// Great pattern for write-heavy synchronizedList:
-// Hold the lock ONLY for the microsecond copy — NOT during slow processing!
-List<Task> shared = Collections.synchronizedList(new ArrayList<>());
+    codeSnippet: `// BEST PATTERN for a WRITE-HEAVY synchronizedList:
+// Don't hold the lock during slow I/O/processing!
+List<String> sharedTasks = Collections.synchronizedList(new ArrayList<>());
+sharedTasks.add("email-1");
+sharedTasks.add("email-2");
 
-List<Task> snapshot;
-synchronized (shared) {
-    snapshot = new ArrayList<>(shared); // Microsecond copy inside lock
+// Step 1: Take a fast snapshot copy inside synchronized (takes microseconds!)
+List<String> snapshot;
+synchronized (sharedTasks) {
+    snapshot = new ArrayList<>(sharedTasks);
 }
-for (Task t : snapshot) {
-    sendEmail(t); // Slow I/O runs COMPLETELY outside the lock!
-}`,
+
+// Step 2: Iterate the private copy OUTSIDE the lock (writers are NOT blocked!)
+for (String task : snapshot) {
+    System.out.println("Sending slow email for: " + task);
+}
+
+// For READ-HEAVY lists (e.g., event listeners, 99% reads):
+List<String> listeners = new CopyOnWriteArrayList<>(); // Zero locking on reads!
+
+// For concurrent Maps (any read/write ratio):
+ConcurrentHashMap<String, Integer> counters = new ConcurrentHashMap<>();`,
     rubric: ['Matches CopyOnWriteArrayList, ConcurrentHashMap, Queue, and copy-under-lock pattern to workloads'],
     tags: ['Iterators', 'Concurrency', 'Design', 'Scenario'],
   }),
@@ -480,8 +674,15 @@ for (Task t : snapshot) {
     answerMarkdown: 'Throws **`UnsupportedOperationException`**. Snapshot iterators are read-only; remove elements using `list.remove(...)` directly.',
     codeSnippet: `List<String> cow = new CopyOnWriteArrayList<>(List.of("A", "B"));
 Iterator<String> it = cow.iterator();
-it.next();
-it.remove(); // Throws UnsupportedOperationException!`,
+System.out.println(it.next()); // Prints "A"
+
+try {
+    it.remove(); // Throws UnsupportedOperationException! Snapshot is read-only
+} catch (UnsupportedOperationException e) {
+    System.out.println("Snapshot iterator cannot remove!");
+    cow.remove("A"); // Correct way: remove directly on the list
+}
+System.out.println(cow); // [B]`,
     options: [
       { id: 'A', text: 'Safely removes `"A"` from the live list' },
       { id: 'B', text: 'Throws `ConcurrentModificationException`' },
@@ -501,9 +702,18 @@ it.remove(); // Throws UnsupportedOperationException!`,
     mentalModel:
       'The most famous `ArrayList` fail-fast gotcha! After `"A"` (`cursor=1`), `next()` returns `"B"` (`cursor=2`). `list.remove("B")` shrinks `size` from `3` → **`2`** and bumps `modCount`. On the next loop check, `hasNext()` evaluates **`cursor != size`** → **`2 != 2`** → **`false`!** The loop exits **without calling `next()`**, so `checkForComodification()` NEVER runs and it prints **`[A, C]`** with **no exception!** *(Never rely on this — always use `removeIf()`!)*',
     answerMarkdown: 'Prints **`[A, C]`** with **no exception** — removing the second-to-last element makes `hasNext()` (`cursor != size`) return `false`, skipping `checkForComodification()`!',
-    codeSnippet: `// After removing "B": size = 2, cursor = 2!
-// hasNext() checks: cursor != size -> 2 != 2 -> false -> loop exits silently!
-// If you removed "A" or "C" instead -> THROWS ConcurrentModificationException!`,
+    codeSnippet: `List<String> list = new ArrayList<>(List.of("A", "B", "C")); // size = 3
+
+for (String s : list) {
+    if ("B".equals(s)) {      // "B" is at index 1 (second-to-last!)
+        list.remove(s);       // size shrinks 3 -> 2; modCount bumped!
+    }
+    // Next hasNext() checks: cursor != size  =>  2 != 2  =>  FALSE!
+    // Loop exits silently WITHOUT calling next() or checkForComodification()!
+}
+
+System.out.println(list); // Prints: [A, C] (NO exception thrown!)
+// NOTE: If you removed "A" or "C" instead -> THROWS ConcurrentModificationException!`,
     options: [
       { id: 'A', text: 'Throws `ConcurrentModificationException`' },
       { id: 'B', text: 'Prints `[A, C]` with no exception (fail-fast best-effort loophole!)' },
@@ -525,9 +735,10 @@ it.remove(); // Throws UnsupportedOperationException!`,
     answerMarkdown: '**No** — `set()` is a non-structural update and does **not** increment `modCount`.',
     codeSnippet: `List<String> list = new ArrayList<>(List.of("old", "two"));
 for (String s : list) {
-    list.set(0, "NEW"); // Safe! Does NOT change modCount!
+    // set() only replaces an existing slot; size stays 2 and modCount does NOT change!
+    list.set(0, "NEW");
 }
-System.out.println(list); // [NEW, two]`,
+System.out.println(list); // Prints: [NEW, two] (NO ConcurrentModificationException!)`,
     options: [
       { id: 'A', text: 'Yes — every write inside a `for-each` loop throws CME' },
       { id: 'B', text: 'No — `set()` is non-structural and does not increment `modCount`' },
@@ -547,11 +758,13 @@ System.out.println(list); // [NEW, two]`,
     mentalModel:
       'Wrapping an `ArrayList` in `Collections.synchronizedList()` synchronizes **individual method calls** (`add`, `get`, `remove`), **NOT iteration!** Its iterator is **still fail-fast** — so the official Javadoc explicitly requires wrapping every `for-each` / `Iterator` loop in **`synchronized (syncList) { ... }`** to prevent `ConcurrentModificationException` and races!',
     answerMarkdown: 'Its iterator is **still fail-fast** — you **must** wrap the loop in `synchronized (syncList) { ... }` when iterating across threads.',
-    codeSnippet: `List<String> syncList = Collections.synchronizedList(new ArrayList<>());
-// REQUIRED when iterating:
+    codeSnippet: `List<String> syncList = Collections.synchronizedList(new ArrayList<>(List.of("A", "B")));
+
+// Individual calls like syncList.add("C") are synchronized automatically,
+// BUT iterating requires holding syncList's monitor lock across the ENTIRE loop!
 synchronized (syncList) {
     for (String s : syncList) {
-        System.out.println(s);
+        System.out.println(s); // Safe from CME and race conditions!
     }
 }`,
     options: [

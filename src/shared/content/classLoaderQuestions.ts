@@ -69,10 +69,12 @@ export const CLASSLOADER_QUESTIONS: Question[] = [
       '  3. **Namespace isolation** (separate WAR apps, plugins, OSGi).',
       '  4. **Security** (Parent Delegation protects core `java.*` classes).',
     ].join('\n'),
-    codeSnippet: `// Every loaded class knows WHICH ClassLoader brought it into the JVM:
-ClassLoader cl = OrderService.class.getClassLoader();
-System.out.println(cl);                           // AppClassLoader
-System.out.println(String.class.getClassLoader());// null (Bootstrap ClassLoader!)`,
+    codeSnippet: `// Every loaded class tracks WHICH ClassLoader brought it into the JVM:
+ClassLoader appCl = OrderService.class.getClassLoader();
+ClassLoader strCl = String.class.getClassLoader();
+
+System.out.println("OrderService CL: " + appCl); // AppClassLoader
+System.out.println("String CL:       " + strCl); // null (Bootstrap ClassLoader in C++!)`,
     rubric: ['Explains dynamic on-demand bytecode -> Class<?>', 'Lists filesystem decoupling, isolation, and security'],
     tags: ['ClassLoader', 'JVM', 'Fundamentals'],
   }),
@@ -91,15 +93,18 @@ System.out.println(String.class.getClassLoader());// null (Bootstrap ClassLoader
       '- **3 core guarantees:** **Delegation**, **Visibility** (child sees parent, parent *cannot* see child), **Uniqueness** (loaded at most once per loader).',
     ].join('\n'),
     codeSnippet: `// Simplified OpenJDK ClassLoader.loadClass(String name, boolean resolve):
-Class<?> c = findLoadedClass(name);       // 1. Check cache
+Class<?> c = findLoadedClass(name);             // Step 1: Check local cache
 if (c == null) {
     try {
-        if (parent != null) c = parent.loadClass(name, false); // 2. Delegate to parent!
-        else                c = findBootstrapClassOrNull(name);
+        if (parent != null) {
+            c = parent.loadClass(name, false);  // Step 2: Delegate UP to parent first!
+        } else {
+            c = findBootstrapClassOrNull(name); // Top of chain: ask Bootstrap (C++)
+        }
     } catch (ClassNotFoundException ignored) {}
 
     if (c == null) {
-        c = findClass(name);              // 3. Load bytes locally & call defineClass()!
+        c = findClass(name);                    // Step 3: Parent missed -> load bytes locally!
     }
 }`,
     rubric: ['Traces findLoadedClass -> parent delegation -> findClass -> defineClass'],
@@ -119,14 +124,15 @@ if (c == null) {
       '3. **Application (System) ClassLoader** — loads user classes & third-party JARs from classpath.',
       '4. *(Optional)* **Custom / Context ClassLoaders** — e.g., Tomcat `WebappClassLoader`, Spring Boot `LaunchedClassLoader`.',
     ].join('\n'),
-    codeSnippet: `// Hierarchy:
-// Bootstrap (native C++, null)
-//    ^
-// Platform  (Java 9+; formerly Extension in Java 8)
-//    ^
-// Application / System (loads your app + Maven/Gradle JARs)
-//    ^
-// Custom (plugins, Tomcat WARs, Spring Boot fat JARs)`,
+    codeSnippet: `// Built-in ClassLoader hierarchy (child delegates UP to parent):
+//
+//   Bootstrap ClassLoader   (native C++, prints 'null' -> loads java.base)
+//          ^
+//   Platform ClassLoader    (Java 9+; renamed from Extension -> loads java.sql, java.xml)
+//          ^
+//   Application ClassLoader (loads your app classes + Maven/Gradle JARs on -classpath)
+//          ^
+//   Custom ClassLoaders     (Tomcat WAR isolation, Spring Boot fat JAR, plugins)`,
     rubric: ['Names all 3 built-in ClassLoaders + Java 9 rename + custom note'],
     tags: ['ClassLoader', 'JVM'],
   }),
@@ -147,9 +153,10 @@ if (c == null) {
       '| **Loads from** | `java.base` *(`rt.jar` pre-9)* | Platform JDK modules *(`ext/` pre-9)* | `-classpath` / `--module-path` |',
       '| **Example class** | `java.lang.String` | `java.sql.Driver` | `com.myapp.OrderService` |',
     ].join('\n'),
-    codeSnippet: `System.out.println(List.class.getClassLoader());                // null (Bootstrap)
-System.out.println(javax.sql.DataSource.class.getClassLoader());// PlatformClassLoader
-System.out.println(MyController.class.getClassLoader());        // AppClassLoader`,
+    codeSnippet: `// Live check of all 3 built-in tiers:
+System.out.println("java.util.List:       " + List.class.getClassLoader());              // null (Bootstrap)
+System.out.println("javax.sql.DataSource: " + javax.sql.DataSource.class.getClassLoader());// PlatformClassLoader
+System.out.println("App class:            " + MyController.class.getClassLoader());      // AppClassLoader`,
     rubric: ['Accurate comparison of parent, impl, source, and examples across all 3'],
     tags: ['ClassLoader', 'Comparison'],
   }),
@@ -166,9 +173,11 @@ System.out.println(MyController.class.getClassLoader());        // AppClassLoade
       '- **Note:** Parent-child relationship uses **delegation (composition via `getParent()`)**, NOT `extends` inheritance!',
       '- **Exceptions that invert it:** **Tomcat `WebappClassLoader`** (child-first for WAR isolation), **JDBC / ServiceLoader** (uses Thread Context ClassLoader!).',
     ].join('\n'),
-    codeSnippet: `// Requesting java.lang.String from AppClassLoader:
-// App -> delegates to Platform -> delegates to Bootstrap -> FOUND in java.base!
-// (App NEVER touches a fake java/lang/String.class placed on your classpath!)`,
+    codeSnippet: `// Requesting "java.lang.String" via AppClassLoader:
+//   1. AppClassLoader delegates UP -> PlatformClassLoader
+//   2. PlatformClassLoader delegates UP -> BootstrapClassLoader
+//   3. Bootstrap finds the REAL java.lang.String in java.base and returns it!
+// Result: a fake java/lang/String.class on your classpath is NEVER loaded!`,
     rubric: ['Explains upward-first delegation', 'Notes composition vs inheritance + Tomcat/TCCL exception'],
     tags: ['ClassLoader', 'ParentDelegation'],
   }),
@@ -204,11 +213,14 @@ System.out.println(MyController.class.getClassLoader());        // AppClassLoade
       '3. Stores **Klass metadata, constant pool & method bytecode** in **Metaspace**.',
       '4. Creates the **`java.lang.Class<?>`** object on the **Heap** (used by Reflection & holding `static` fields in Java 8+).',
     ].join('\n'),
-    codeSnippet: `// Notice: Loading alone does NOT run static {} blocks!
-Class<?> cls = MyClass.class.getClassLoader().loadClass("com.app.LazyBean"); // Loaded only!
+    codeSnippet: `// Compare loadClass() (loading only) vs Class.forName() (loading + initializing):
+ClassLoader cl = MyClass.class.getClassLoader();
 
-// Class.forName(name) loads AND initializes (runs static {} block)!
-Class<?> init = Class.forName("com.app.LazyBean"); // Loads + Links + Initializes!`,
+// 1. loadClass() loads bytes ONLY — static {} blocks do NOT run yet!
+Class<?> loadedOnly = cl.loadClass("com.app.LazyBean");
+
+// 2. Class.forName() loads, links, AND initializes — runs static {} immediately!
+Class<?> initialized = Class.forName("com.app.LazyBean");`,
     rubric: ['Covers byte fetch, Metaspace metadata, Heap Class<?> object, and loadClass vs Class.forName'],
     tags: ['ClassLoader', 'JVM', 'Internals'],
   }),
@@ -229,9 +241,13 @@ Class<?> init = Class.forName("com.app.LazyBean"); // Loads + Links + Initialize
       '3. **Initialization:** Runs actual `static` variable assignments and **`static {}`** blocks (superclass first, thread-safe!).',
     ].join('\n'),
     codeSnippet: `class Lifecycle {
-    static int a = 5;              // Preparation: a = 0   | Initialization: a = 5
-    static final int B = 10;       // Compile-time constant -> inlined directly!
-    static { System.out.println("a=" + a); } // Runs in Initialization -> prints "a=5"
+    static int a = 5;                // Preparation: a = 0  |  Initialization: a = 5
+    static final int B = 10;         // Compile-time constant -> inlined straight into callers!
+
+    static {
+        // Runs once (thread-safe) during Initialization:
+        System.out.println("Initialized with a=" + a + ", B=" + B); // a=5, B=10
+    }
 }`,
     rubric: ['All 3 main phases + 3 Linking sub-steps + Preparation defaults vs Initialization values'],
     tags: ['ClassLoader', 'JVM'],
@@ -297,12 +313,14 @@ Class<?> loaded = defineClass("com.plugins.MyPlugin", bytecode, 0, bytecode.leng
       '  3. **Plugin systems** (load & unload extensions dynamically).',
       '  4. **Encrypted / remote bytecode** (loading `.class` from encrypted files, DB, or HTTP).',
     ].join('\n'),
-    codeSnippet: `// Even simpler for external JARs/directories — reuse JDK's URLClassLoader!
+    codeSnippet: `// Practical shortcut for loading external JARs/dirs without writing custom byte reads:
+URL pluginJar = Path.of("/opt/plugins/billing.jar").toUri().toURL();
 try (URLClassLoader pluginLoader = new URLClassLoader(
-        new URL[]{Path.of("/opt/plugins/billing.jar").toUri().toURL()},
+        new URL[]{pluginJar},
         MyApp.class.getClassLoader())) {
     Class<?> plugin = pluginLoader.loadClass("com.plugins.BillingPlugin");
-}`,
+    System.out.println("Loaded plugin: " + plugin.getName());
+} // Closes JAR file handles cleanly!`,
     rubric: ['Explains extending ClassLoader / URLClassLoader + concrete real-world uses'],
     tags: ['ClassLoader', 'Design'],
   }),
@@ -321,15 +339,16 @@ try (URLClassLoader pluginLoader = new URLClassLoader(
       '| **Common trigger** | Dynamic load: `Class.forName()`, `loadClass()` | Compile-time dependency **missing at runtime**, or **failed `static {}` init earlier** |',
       '| **Typical cause** | Typo in class name or missing JDBC driver JAR | Dependency mismatch (`provided` scope), JAR deleted, prior `ExceptionInInitializerError` |',
     ].join('\n'),
-    codeSnippet: `// 1. ClassNotFoundException (checked — must catch or declare):
+    codeSnippet: `// 1. ClassNotFoundException (checked — compiler requires catch or throws):
 try {
     Class.forName("com.example.DoesNotExist");
 } catch (ClassNotFoundException e) {
     System.err.println("Dynamic class not found: " + e.getMessage());
 }
 
-// 2. NoClassDefFoundError (unchecked Error):
-// Compiled with Helper.class present, run without Helper.class on classpath!`,
+// 2. NoClassDefFoundError (unchecked Error — LinkageError):
+//    - Class existed at compile time, but JAR is missing at runtime!
+//    - OR the class's static {} block threw an error earlier (poisoned)!`,
     rubric: ['Distinguishes Exception vs Error, dynamic load vs missing runtime dependency / poisoned static init'],
     tags: ['ClassLoader', 'Errors', 'Comparison'],
   }),
@@ -537,13 +556,15 @@ mvn dependency:tree -Dincludes=com.fasterxml.jackson.*`,
       '  3. **Registered JDBC drivers** (`DriverManager` lives in parent ClassLoader!) → deregister drivers on shutdown.',
       '  4. **Global listeners / MBeans / logging adapters** → unregister cleanly on context shutdown.',
     ].join('\n'),
-    codeSnippet: `// Always clean up ThreadLocals & Executors in Servlet/Spring lifecycle hooks!
+    codeSnippet: `// Always clean up ThreadLocals, Executors, and JDBC drivers on shutdown!
+// Otherwise, parent/container references keep the old WebappClassLoader pinned in Metaspace!
 @PreDestroy
 void onShutdown() {
     workerPool.shutdownNow();
     DriverManager.drivers().forEach(driver -> {
-        try { DriverManager.deregisterDriver(driver); }
-        catch (SQLException ignored) {}
+        try {
+            DriverManager.deregisterDriver(driver);
+        } catch (SQLException ignored) {}
     });
 }`,
     rubric: ['Identifies OutOfMemoryError: Metaspace', 'Lists ThreadLocal, unstopped threads, JDBC DriverManager, and static listeners'],

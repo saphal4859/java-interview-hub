@@ -224,14 +224,19 @@ int count = dynamicScores.size(); // Method`,
       '| **Memory per element** | Low (~4B ref on compressed oops) | High (~24B–32B extra `Node` + 2 refs) |',
       '| **Interfaces** | `List`, `RandomAccess` | `List`, **`Deque`**, `Queue` |',
     ].join('\n'),
-    codeSnippet: `List<String> arrayList = new ArrayList<>();
+    codeSnippet: `// ArrayList: contiguous memory — O(1) index jump, compact & cache-friendly
+List<String> arrayList = new ArrayList<>();
 arrayList.add("A");
-arrayList.get(0);                    // O(1) direct index jump: elementData[0]
+arrayList.add("B");
+String item = arrayList.get(0); // O(1) direct array offset: elementData[0]
 
+// LinkedList: doubly-linked nodes — implements BOTH List and Deque
 LinkedList<String> linked = new LinkedList<>();
-linked.addFirst("Head");             // O(1) head insert (no shifting)
-linked.addLast("Tail");              // O(1) tail insert
-// Tip: For a Queue/Deque/Stack, ArrayDeque is usually faster than LinkedList!`,
+linked.addFirst("Head");        // O(1) head insert (no shifting!)
+linked.addLast("Tail");         // O(1) tail insert
+System.out.println(item + " | " + linked); // A | [Head, Tail]
+
+// Tip: For a pure Queue/Deque/Stack, ArrayDeque is faster than LinkedList!`,
     rubric: ['Contrasts backing structures and Big-O', 'Mentions memory overhead / CPU cache locality'],
     tags: ['Collections', 'ArrayList', 'LinkedList'],
   }),
@@ -252,13 +257,13 @@ linked.addLast("Tail");              // O(1) tail insert
       '| **Traversal** | `Iterator` / `ListIterator` (fail-fast) | `Enumeration` (not fail-fast) + `Iterator` |',
       '| **Modern choice?** | **Yes** | Avoid — use `CopyOnWriteArrayList` or `synchronizedList` |',
     ].join('\n'),
-    codeSnippet: `// Legacy (avoid in new code):
+    codeSnippet: `// Legacy Java 1.0 (avoid in new code — locks every method, grows 2x):
 List<String> legacy = new Vector<>();
 
-// Modern alternatives:
-List<String> singleThread = new ArrayList<>();                             // Fastest default
-List<String> syncList     = Collections.synchronizedList(new ArrayList<>()); // External sync needed when iterating
-List<String> readHeavy    = new CopyOnWriteArrayList<>();                  // Lock-free reads`,
+// Modern replacements depending on concurrency needs:
+List<String> singleThread = new ArrayList<>();                             // Default (1.5x growth)
+List<String> syncList     = Collections.synchronizedList(new ArrayList<>()); // External lock on iterate!
+List<String> readHeavy    = new CopyOnWriteArrayList<>();                  // Lock-free snapshot reads`,
     rubric: ['Compares synchronization, 1.5x vs 2x growth, legacy status, modern replacements'],
     tags: ['Collections', 'ArrayList', 'Vector'],
   }),
@@ -279,9 +284,14 @@ List<String> readHeavy    = new CopyOnWriteArrayList<>();                  // Lo
       '| **Allows `null`?** | Yes (1 `null`) | Yes (1 `null`) | **No** (`NullPointerException`) |',
       '| **Requirement** | `equals()` & `hashCode()` | `equals()` & `hashCode()` | `Comparable` or `Comparator` |',
     ].join('\n'),
-    codeSnippet: `Set<String> hash   = new HashSet<>(List.of("C", "A", "B"));       // Unpredictable order
-Set<String> linked = new LinkedHashSet<>(List.of("C", "A", "B")); // [C, A, B] (insertion)
-Set<String> tree   = new TreeSet<>(List.of("C", "A", "B"));       // [A, B, C] (sorted)
+    codeSnippet: `Set<String> hash   = new HashSet<>(List.of("C", "A", "B"));       // Unpredictable hash order
+Set<String> linked = new LinkedHashSet<>(List.of("C", "A", "B")); // [C, A, B] (insertion order)
+Set<String> tree   = new TreeSet<>(List.of("C", "A", "B"));       // [A, B, C] (sorted order)
+
+System.out.println("HashSet:       " + hash);
+System.out.println("LinkedHashSet: " + linked);
+System.out.println("TreeSet:       " + tree);
+
 tree.add("D");
 // tree.add(null); // Throws NullPointerException when comparing!`,
     rubric: ['Compares backing Map, ordering, O(1) vs O(log n), null support'],
@@ -387,8 +397,13 @@ list.ensureCapacity(100);        // Pre-grows backing array to avoid multiple re
     ].join('\n'),
     codeSnippet: `List<Integer> nums = new ArrayList<>(List.of(10, 2, 30));
 
-nums.remove(2);                  // Calls remove(int INDEX) -> removes 30! List: [10, 2]
-nums.remove(Integer.valueOf(2)); // Calls remove(Object)    -> removes 2!  List: [10]`,
+// TRAP: primitive '2' matches remove(int INDEX), NOT remove(Object)!
+nums.remove(2);                  // Removes element at INDEX 2 (30) -> [10, 2]
+System.out.println("After remove(2): " + nums);
+
+// FIX: wrap with Integer.valueOf(2) to call remove(Object)!
+nums.remove(Integer.valueOf(2)); // Removes VALUE 2 -> [10]
+System.out.println("After remove(Integer.valueOf(2)): " + nums);`,
     rubric: ['Distinguishes return types & behavior', 'Demonstrates List<Integer> overload trap + Integer.valueOf fix'],
     tags: ['Collections', 'ArrayList', 'Trap'],
   }),
@@ -440,9 +455,13 @@ System.out.println(emails.add("a@x.com")); // false (map.put returned PRESENT)`,
       '| **Range APIs?** | No | `first()`, `last()`, `ceiling()`, `floor()`, `subSet()` |',
     ].join('\n'),
     codeSnippet: `NavigableSet<Integer> scores = new TreeSet<>(List.of(40, 10, 90, 60));
-System.out.println(scores);            // [10, 40, 60, 90] (always sorted)
-System.out.println(scores.ceiling(55));// 60 (smallest >= 55) — O(log n)!
-System.out.println(scores.subSet(20, 80)); // [40, 60]`,
+
+System.out.println("Sorted:      " + scores);              // [10, 40, 60, 90]
+System.out.println("first():     " + scores.first());      // 10
+System.out.println("last():      " + scores.last());       // 90
+System.out.println("ceiling(55): " + scores.ceiling(55));  // 60 (smallest >= 55) — O(log n)!
+System.out.println("floor(55):   " + scores.floor(55));    // 40 (largest  <= 55) — O(log n)!
+System.out.println("subSet:      " + scores.subSet(20, 80)); // [40, 60]`,
     rubric: ['Compares HashMap vs Red-Black Tree, O(1) vs O(log n), null, and NavigableSet range methods'],
     tags: ['Collections', 'Set'],
   }),
@@ -571,14 +590,16 @@ System.out.println(map.get("Ea")); // "Second"`,
       '- **Contract:** `a.equals(b) == true` ⇒ **`a.hashCode() == b.hashCode()`** (mandatory!).',
       '- **Short-circuit in `HashMap`:** Checks `node.hash == hash` and `key == node.key` *before* calling `key.equals(node.key)` for speed.',
     ].join('\n'),
-    codeSnippet: `record EmployeeKey(int id) {} // Auto-generates matching equals() & hashCode()!
+    codeSnippet: `// Custom key with matching equals() & hashCode() (Java record generates both!)
+record EmployeeKey(int id) {}
 
 Map<EmployeeKey, String> map = new HashMap<>();
 map.put(new EmployeeKey(101), "Asha");
 
-// Step 1: hashCode() locates the SAME bucket as the inserted key
-// Step 2: equals() confirms id 101 == 101 -> returns "Asha"
-System.out.println(map.get(new EmployeeKey(101))); // "Asha"`,
+// Step 1: hashCode() jumps straight to the SAME bucket as the inserted key
+// Step 2: equals() confirms id 101 == 101 inside that bucket
+String name = map.get(new EmployeeKey(101));
+System.out.println("Found: " + name); // Found: Asha`,
     rubric: ['hashCode selects bucket; equals confirms key match', 'States mandatory equals/hashCode contract'],
     tags: ['Collections', 'HashMap', 'Contract'],
   }),
@@ -597,13 +618,16 @@ System.out.println(map.get(new EmployeeKey(101))); // "Asha"`,
       '| **`Hashtable`** | **No (`NPE`)** | **No (`NPE`)** | Legacy design; explicitly rejects nulls |',
       '| **`ConcurrentHashMap`** | **No (`NPE`)** | **No (`NPE`)** | In concurrent code, `get() == null` would be **ambiguous** (absent vs `null` value) because `containsKey()` can race! |',
     ].join('\n'),
-    codeSnippet: `Map<String, String> hm = new HashMap<>();
-hm.put(null, "default");   // Allowed! (1 null key, stored in bucket 0)
-hm.put("a", null);         // Allowed! (multiple null values OK)
+    codeSnippet: `// HashMap: allows 1 null key (bucket 0) + any number of null values
+Map<String, String> hm = new HashMap<>();
+hm.put(null, "default");
+hm.put("a", null);
+System.out.println("HashMap: " + hm); // {null=default, a=null}
 
+// Hashtable & ConcurrentHashMap: forbid BOTH null keys and null values!
 Map<String, String> chm = new ConcurrentHashMap<>();
-// chm.put(null, "x");     // Throws NullPointerException!
-// chm.put("x", null);     // Throws NullPointerException! (Use Optional/sentinel if needed)`,
+// chm.put(null, "x"); // Throws NullPointerException!
+// chm.put("x", null); // Throws NullPointerException! (get()==null must mean ABSENT!)`,
     rubric: ['Gives exact null rules for all 3 maps', 'Explains concurrency ambiguity reason for ConcurrentHashMap'],
     tags: ['Collections', 'Map', 'Concurrency', 'NullHandling'],
   }),

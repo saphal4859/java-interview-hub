@@ -73,13 +73,19 @@ export const TREEMAP_HASHMAP_QUESTIONS: Question[] = [
       '| **Key equality contract** | `hashCode()` + `equals()` | **`compareTo()` / `compare() == 0`** |',
       '| **Range queries?** | No | `subMap`, `headMap`, `tailMap`, `floorKey`, `ceilingKey` |',
     ].join('\n'),
-    codeSnippet: `Map<Integer, String> hm = new HashMap<>(Map.of(3, "C", 1, "A", 2, "B"));
-// HashMap iteration order is unpredictable (depends on hash buckets)
+    codeSnippet: `// HashMap: O(1) avg lookup, NO ordering guarantee (depends on hash buckets)
+Map<Integer, String> hm = new HashMap<>();
+hm.put(30, "C");
+hm.put(10, "A");
+hm.put(20, "B");
+System.out.println("HashMap: " + hm); // Unpredictable bucket order!
 
+// TreeMap: O(log n) lookup, ALWAYS sorted by key + unlocks NavigableMap range APIs!
 NavigableMap<Integer, String> tm = new TreeMap<>(hm);
-System.out.println(tm);                // {1=A, 2=B, 3=C} (always sorted!)
-System.out.println(tm.ceilingKey(2));  // 2
-System.out.println(tm.subMap(1, 3));   // {1=A, 2=B} (from inclusive, to exclusive)`,
+System.out.println("TreeMap:     " + tm);                // {10=A, 20=B, 30=C}
+System.out.println("ceiling(15): " + tm.ceilingKey(15)); // 20 (smallest key >= 15)
+System.out.println("floor(25):   " + tm.floorKey(25));   // 20 (largest key <= 25)
+System.out.println("subMap:      " + tm.subMap(10, 30)); // {10=A, 20=B} ([from, to))`,
     rubric: ['Compares backing structure, ordering, Big-O, null key/value, contract, and NavigableMap'],
     tags: ['TreeMap', 'HashMap', 'Comparison'],
   }),
@@ -96,15 +102,19 @@ System.out.println(tm.subMap(1, 3));   // {1=A, 2=B} (from inclusive, to exclusi
       '- **`TreeMap` internals:** No backing array, no `hashCode()`, no load factor, no resize! Just `Entry<K, V> root` with `left`, `right`, `parent`, and `boolean color` (`RED`/`BLACK`).',
       '- **Memory note:** `TreeMap` never wastes unused array slots, though each `Entry` node is slightly larger than a plain `HashMap.Node` (extra `parent`/`left`/`right`/`color` fields).',
     ].join('\n'),
-    codeSnippet: `// TreeMap Entry node (no hash field, no backing bucket array!):
+    codeSnippet: `// TreeMap Entry node — NO hash field, NO backing bucket array, NO resizing!
 static final class Entry<K, V> implements Map.Entry<K, V> {
-    K key;
-    V value;
-    Entry<K, V> left;    // Smaller keys
-    Entry<K, V> right;   // Larger keys
-    Entry<K, V> parent;
-    boolean color = BLACK; // Red-Black balancing bit
-}`,
+    K key;                 // Compared via compareTo() or Comparator.compare()
+    V value;               // Stored payload
+    Entry<K, V> left;      // All keys strictly smaller than this.key
+    Entry<K, V> right;     // All keys strictly larger than this.key
+    Entry<K, V> parent;    // Helps Red-Black rotations & in-order successor()
+    boolean color = BLACK; // RED or BLACK balancing bit
+}
+
+// Contrast with HashMap.Node:
+//   HashMap.Node  = { final int hash, final K key, V value, Node<K,V> next }
+//   TreeMap.Entry = { K key, V value, left, right, parent, boolean color }`,
     rubric: ['Contrasts bucket array/hashing/resize vs root/left/right/color tree rotations'],
     tags: ['TreeMap', 'HashMap', 'Internals'],
   }),
@@ -124,11 +134,16 @@ static final class Entry<K, V> implements Map.Entry<K, V> {
       '  3. Every root-to-leaf path contains the **exact same count of `BLACK` nodes**.',
       '- **Payoff:** Height ≤ `2 × log₂(n + 1)` → guaranteed **`O(log n)`** worst case (even when inserting sorted keys!).',
     ].join('\n'),
-    codeSnippet: `// Even inserting keys in strictly sorted order stays balanced O(log n)!
+    codeSnippet: `// Why Red-Black Tree beats a plain unbalanced BST:
+// Inserting keys in strictly ascending order: 1, 2, 3, ..., 1,000,000
+//   - Plain BST:       becomes a skewed linked list! Depth = 1,000,000 -> O(n) lookup!
+//   - Red-Black Tree:  rotates & recolors automatically! Depth <= 40   -> O(log n) lookup!
+
 TreeMap<Integer, String> tm = new TreeMap<>();
 for (int i = 1; i <= 1_000_000; i++) {
-    tm.put(i, "val-" + i); // Plain BST would hit depth 1,000,000 (O(n))!
-}                          // Red-Black Tree stays depth <= ~40 (O(log n))!`,
+    tm.put(i, "val-" + i); // Stays balanced even on sorted input!
+}
+System.out.println("Found 999_999 in ~20 comparisons: " + tm.get(999_999));`,
     rubric: ['Names Red-Black Tree', 'Explains why it beats plain BST (and optional AVL rotation comparison)'],
     tags: ['TreeMap', 'Internals', 'DataStructures'],
   }),
@@ -150,10 +165,14 @@ for (int i = 1; i <= 1_000_000; i++) {
       '| **`containsValue(val)`** | `O(n)` | `O(n)` | `O(n)` |',
       '| **`firstKey()` / `lastKey()`** | N/A | N/A | **`O(log n)`** |',
     ].join('\n'),
-    codeSnippet: `// Practical scale numbers for 1,000,000 entries:
-// HashMap.get(key)  -> ~1 step   (O(1) avg)
-// TreeMap.get(key)  -> ~20 steps (log2(1,000,000) ≈ 20 — still microseconds!)
-// containsValue(v)  -> up to 1,000,000 steps (O(n) in BOTH maps!)`,
+    codeSnippet: `// Practical comparison at n = 1,000,000 entries:
+//   HashMap.get(key)        -> ~1 step       (O(1) average)
+//   TreeMap.get(key)        -> ~20 steps     (O(log n): log2(1,000,000) ≈ 20)
+//   HashMap.containsValue() -> ~1,000,000    (O(n) — values are NOT hashed!)
+//   TreeMap.containsValue() -> ~1,000,000    (O(n) — values are NOT sorted!)
+//
+// Takeaway: TreeMap is still very fast (microseconds), just slightly slower than
+// HashMap — choose TreeMap whenever sorted order or range queries are needed!`,
     rubric: ['Exact Big-O table including HashMap avg vs worst (Java 8+) and containsValue O(n)'],
     tags: ['TreeMap', 'HashMap', 'Complexity'],
   }),
@@ -170,17 +189,23 @@ for (int i = 1; i <= 1_000_000; i++) {
       '2. **Balancing rotations:** `fixAfterInsertion()` recolors and rotates nodes to keep depth `O(log n)` *without* breaking left-to-right order.',
       '3. **Sorted iteration:** `entrySet()`/`keySet()` use **in-order traversal** (`successor(Entry)`), always visiting keys from smallest (`firstEntry()`) to largest (`lastEntry()`).',
     ].join('\n'),
-    codeSnippet: `// Random insertion order:
+    codeSnippet: `// Keys inserted in RANDOM order:
 TreeMap<String, Integer> scores = new TreeMap<>();
 scores.put("Zara", 88);
 scores.put("Asha", 95);
 scores.put("Ravi", 91);
 
-// Tree invariant keeps:       "Ravi"
-//                            /      \
-//                        "Asha"    "Zara"
-// In-order traversal prints: Asha=95, Ravi=91, Zara=88!
-scores.forEach((k, v) -> System.out.println(k + "=" + v));`,
+// Red-Black BST maintains: left < node < right
+//          "Ravi"
+//         /      \\
+//     "Asha"    "Zara"
+//
+// In-order traversal (left -> node -> right) ALWAYS prints sorted keys:
+scores.forEach((k, v) -> System.out.println(k + " = " + v));
+// Output:
+//   Asha = 95
+//   Ravi = 91
+//   Zara = 88`,
     rubric: ['Explains BST left < root < right + rotation preservation + in-order traversal'],
     tags: ['TreeMap', 'Internals', 'Sorting'],
   }),
@@ -197,14 +222,20 @@ scores.forEach((k, v) -> System.out.println(k + "=" + v));`,
       '- **`new TreeMap<>(Comparator)`:** Uses **`Comparator.compare()`** — overrides `Comparable` even if keys implement it!',
       '- **Never used by `TreeMap`:** `hashCode()` (and `equals()` is ignored for key matching!).',
     ].join('\n'),
-    codeSnippet: `// 1. Natural ordering (String implements Comparable):
+    codeSnippet: `// 1. Default no-arg constructor: relies on key's Comparable.compareTo()
 TreeMap<String, Integer> natural = new TreeMap<>();
+natural.put("banana", 1);
+natural.put("Apple", 2);
+System.out.println("Natural (UTF-16): " + natural.keySet()); // [Apple, banana] ('A'=65 < 'b'=98)
 
-// 2. Custom Comparator (reverse order, case-insensitive — overrides String.compareTo!):
+// 2. Custom Comparator constructor: OVERRIDES Comparable completely!
 TreeMap<String, Integer> custom = new TreeMap<>(String.CASE_INSENSITIVE_ORDER.reversed());
 custom.put("apple", 1);
 custom.put("Banana", 2);
-System.out.println(custom.keySet()); // [Banana, apple]`,
+System.out.println("Custom reversed:  " + custom.keySet());  // [Banana, apple]
+
+// 3. Key NOT implementing Comparable with no Comparator -> throws ClassCastException!
+// new TreeMap<Object, String>().put(new Object(), "x"); // CRASH: ClassCastException!`,
     rubric: ['Contrasts no-arg Comparable vs Comparator constructor', 'Notes ClassCastException for non-Comparable keys'],
     tags: ['TreeMap', 'Comparable', 'Comparator'],
   }),
@@ -224,13 +255,24 @@ System.out.println(custom.keySet()); // [Banana, apple]`,
       '| **`TreeMap` (`nullsFirst` Comparator)** | **Yes (1 max)** | **Yes (many)** | Custom comparator explicitly handles `null` |',
     ].join('\n'),
     codeSnippet: `TreeMap<String, String> tm = new TreeMap<>();
-tm.put("A", null);      // ALLOWED! null VALUES are never compared
-tm.put("B", null);      // ALLOWED! Multiple null values OK
-// tm.put(null, "X");   // Throws NullPointerException immediately!
+tm.put("A", null);      // ALLOWED! Values are NEVER compared
+tm.put("B", null);      // ALLOWED! Multiple null values are fine!
+System.out.println("TreeMap with null values: " + tm); // {A=null, B=null}
 
-// Exception: custom null-safe Comparator explicitly permits 1 null key:
-TreeMap<String, String> nullSafe = new TreeMap<>(Comparator.nullsFirst(Comparator.naturalOrder()));
-nullSafe.put(null, "default"); // Works!`,
+// Default TreeMap rejects null KEYS immediately (even on 1st put!):
+try {
+    tm.put(null, "X");  // Calls compareTo() on null -> NullPointerException!
+} catch (NullPointerException ex) {
+    System.out.println("Default TreeMap rejected null key with NPE!");
+}
+
+// Exception: passing a null-safe custom Comparator permits 1 null key!
+TreeMap<String, String> nullSafe = new TreeMap<>(
+    Comparator.nullsFirst(Comparator.naturalOrder())
+);
+nullSafe.put(null, "default");
+nullSafe.put("A", "first");
+System.out.println("Null-safe TreeMap: " + nullSafe); // {null=default, A=first}`,
     rubric: ['TreeMap: no null key, yes null values', 'Contrasts with HashMap + optional nullsFirst Comparator nuance'],
     tags: ['TreeMap', 'HashMap', 'NullHandling'],
   }),
@@ -249,11 +291,19 @@ nullSafe.put(null, "default"); // Works!`,
       '- **Keep-existing alternative:** `map.putIfAbsent(k, v)`.',
     ].join('\n'),
     codeSnippet: `TreeMap<Integer, String> ranks = new TreeMap<>();
-System.out.println(ranks.put(1, "Asha"));  // null (brand new key)
-System.out.println(ranks.put(1, "Ravi"));  // "Asha" (previous value overwritten & returned!)
 
-System.out.println(ranks.size());          // 1
-System.out.println(ranks.get(1));          // "Ravi"`,
+// 1st insert: key 1 is NEW -> inserts "Asha", returns null
+System.out.println("1st put returned: " + ranks.put(1, "Asha")); // null
+
+// 2nd insert: key 1 ALREADY EXISTS (compareTo == 0) -> overwrites with "Ravi", returns "Asha"!
+System.out.println("2nd put returned: " + ranks.put(1, "Ravi")); // "Asha"
+
+System.out.println("size:    " + ranks.size());  // 1 (no duplicates!)
+System.out.println("rank #1: " + ranks.get(1));  // "Ravi"
+
+// Want to KEEP "Asha" instead of overwriting? Use putIfAbsent():
+ranks.putIfAbsent(1, "Kiran");
+System.out.println("after putIfAbsent: " + ranks.get(1)); // Still "Ravi"!`,
     rubric: ['States no duplicates, overwrite + returns old value, matched via compareTo/compare == 0'],
     tags: ['TreeMap', 'Sorting'],
   }),
@@ -271,13 +321,21 @@ System.out.println(ranks.get(1));          // "Ravi"`,
       '- **`TreeMap`:** **Always sorted** by key (`Comparable` or `Comparator`), independent of insert order.',
       '- **`LinkedHashMap` (bonus):** Preserves **exact insertion order** (or access order).',
     ].join('\n'),
-    codeSnippet: `List<Integer> random = List.of(42, 7, 100, 15, 3);
-Map<Integer, String> hm = new HashMap<>();
-Map<Integer, String> tm = new TreeMap<>();
-for (int k : random) { hm.put(k, "v"); tm.put(k, "v"); }
+    codeSnippet: `List<Integer> randomOrder = List.of(42, 7, 100, 15, 3);
 
-System.out.println(hm.keySet()); // Unpredictable hash order (e.g., [100, 3, 7, 42, 15])
-System.out.println(tm.keySet()); // Always sorted: [3, 7, 15, 42, 100]!`,
+Map<Integer, String> hashMap       = new HashMap<>();
+Map<Integer, String> linkedHashMap = new LinkedHashMap<>();
+Map<Integer, String> treeMap       = new TreeMap<>();
+
+for (int k : randomOrder) {
+    hashMap.put(k, "v");
+    linkedHashMap.put(k, "v");
+    treeMap.put(k, "v");
+}
+
+System.out.println("HashMap:       " + hashMap.keySet());       // Unpredictable hash order!
+System.out.println("LinkedHashMap: " + linkedHashMap.keySet()); // [42, 7, 100, 15, 3] (insertion!)
+System.out.println("TreeMap:       " + treeMap.keySet());       // [3, 7, 15, 42, 100] (sorted!)`,
     rubric: ['HashMap unpredictable vs TreeMap sorted vs LinkedHashMap insertion order'],
     tags: ['TreeMap', 'HashMap', 'Scenario'],
   }),
@@ -293,14 +351,20 @@ System.out.println(tm.keySet()); // Always sorted: [3, 7, 15, 42, 100]!`,
       '- **Frequent sorted reads / range queries:** **`TreeMap<Integer, Employee>`** (always sorted, `O(log n)` lookup, `subMap()`/`ceilingKey()` built in).',
       '- **Lookup-heavy, rare sorted display:** **`HashMap<Integer, Employee>`** (`O(1)` reads) + sort once via `entrySet().stream().sorted(Map.Entry.comparingByKey())`.',
     ].join('\n'),
-    codeSnippet: `// Always sorted by employee ID:
-TreeMap<Integer, Employee> employees = new TreeMap<>();
-employees.put(105, emp105);
-employees.put(101, emp101);
-employees.put(103, emp103);
+    codeSnippet: `// Option A: Frequent sorted reads / range queries -> TreeMap (always sorted in O(log n)!)
+TreeMap<Integer, String> employees = new TreeMap<>();
+employees.put(105, "Zara");
+employees.put(101, "Asha");
+employees.put(103, "Ravi");
 
-// Iterates strictly in order: 101 -> 103 -> 105
-employees.values().forEach(System.out::println);`,
+System.out.println("Always sorted by ID: " + employees); // {101=Asha, 103=Ravi, 105=Zara}
+System.out.println("IDs 101..103:        " + employees.subMap(101, true, 103, true));
+
+// Option B: 99% single-ID lookups, rare report export -> HashMap + sort once!
+Map<Integer, String> fastMap = new HashMap<>(employees);
+List<Map.Entry<Integer, String>> sortedOnce = fastMap.entrySet().stream()
+    .sorted(Map.Entry.comparingByKey())
+    .toList();`,
     rubric: ['Picks TreeMap for continuous sorting + notes HashMap + sort-on-demand alternative'],
     tags: ['TreeMap', 'HashMap', 'Scenario'],
   }),
@@ -428,12 +492,19 @@ record EmployeeIdKey(int id) implements Comparable<EmployeeIdKey> {
       '  - Weakly consistent iterators (no CME); forbids `null` keys & values.',
       '- **Simple alternative:** `Collections.synchronizedSortedMap(new TreeMap<>())` — single coarse mutex, *requires manual `synchronized (map)` when iterating*.',
     ].join('\n'),
-    codeSnippet: `// Best concurrent replacement for TreeMap (sorted + lock-free O(log n)!):
-ConcurrentNavigableMap<Long, Order> ordersByTime = new ConcurrentSkipListMap<>();
-ordersByTime.put(System.currentTimeMillis(), order);
+    codeSnippet: `// Best concurrent sorted replacement for TreeMap: ConcurrentSkipListMap!
+//   - Implements ConcurrentNavigableMap (supports subMap, ceilingKey, floorKey!)
+//   - Lock-free skip list -> O(log n) concurrent reads & writes
+//   - Weakly consistent iterators -> NEVER throws ConcurrentModificationException!
+//   - Note: forbids null keys AND null values (just like ConcurrentHashMap)!
+ConcurrentNavigableMap<Long, String> eventsByTime = new ConcurrentSkipListMap<>();
+eventsByTime.put(1000L, "order-created");
+eventsByTime.put(2000L, "payment-done");
+eventsByTime.put(3000L, "shipped");
 
-// Safe concurrent range query with ZERO ConcurrentModificationException:
-var recent = ordersByTime.tailMap(cutoffTimestamp, true);`,
+// Safe range query even while other threads keep inserting new events!
+NavigableMap<Long, String> recent = eventsByTime.tailMap(2000L, true);
+System.out.println("Recent events: " + recent); // {2000=payment-done, 3000=shipped}`,
     rubric: ['States TreeMap is not thread-safe', 'Recommends ConcurrentSkipListMap (+ synchronizedSortedMap fallback)'],
     tags: ['TreeMap', 'Concurrency', 'Scenario'],
   }),
@@ -447,9 +518,19 @@ var recent = ordersByTime.tailMap(cutoffTimestamp, true);`,
     mentalModel:
       'Because `subMap(100, true, 200, true)` returns a **live backed view constrained to `[100, 200]`**, trying to insert key **`50`** (outside `[100, 200]`) immediately throws **`IllegalArgumentException: key out of range`**! (Conversely, inserting `150` succeeds and appears in *both* `slice` and `treeMap`!)',
     answerMarkdown: 'Throws **`IllegalArgumentException: key out of range`**. Valid keys inserted into `slice` must fall within `[100, 200]` and mutate the backing `treeMap` directly.',
-    codeSnippet: `NavigableMap<Integer, String> slice = treeMap.subMap(100, true, 200, true);
-slice.put(150, "ok");  // Works! Appears in BOTH slice and treeMap!
-slice.put(50, "bad");  // Throws IllegalArgumentException: key out of range!`,
+    codeSnippet: `TreeMap<Integer, String> treeMap = new TreeMap<>(Map.of(100, "A", 150, "B", 200, "C"));
+
+// subMap returns a LIVE BACKED VIEW restricted to [100, 200]:
+NavigableMap<Integer, String> slice = treeMap.subMap(100, true, 200, true);
+
+slice.put(120, "ok");   // INSIDE range -> succeeds & appears in BOTH slice and treeMap!
+System.out.println("treeMap now: " + treeMap); // {100=A, 120=ok, 150=B, 200=C}
+
+try {
+    slice.put(50, "bad"); // OUTSIDE [100, 200] -> throws IllegalArgumentException!
+} catch (IllegalArgumentException ex) {
+    System.out.println("Caught: " + ex.getMessage()); // "key out of range"
+}`,
     options: [
       { id: 'A', text: 'Adds `50` to `treeMap` only, not `slice`' },
       { id: 'B', text: 'Silently ignores the insert and returns `null`' },
@@ -489,9 +570,13 @@ slice.put(50, "bad");  // Throws IllegalArgumentException: key out of range!`,
     mentalModel:
       'Think of a room: **floor** is directly *below* (or equal to) you (`≤ 25` → **`20`**), and **ceiling** is directly *above* (or equal to) you (`≥ 25` → **`30`**)! (`lowerKey(20)` would return `10`, strictly less than `20`; `floorKey(20)` returns `20`!)',
     answerMarkdown: '`floorKey(25)` returns **`20`** (the greatest key `<= 25`). `ceilingKey(25)` returns `30`.',
-    codeSnippet: `// Keys: {10, 20, 30, 40}
-// floorKey(25)   -> 20 (<= 25)    |  lowerKey(20)  -> 10 (< 20)
-// ceilingKey(25) -> 30 (>= 25)    |  higherKey(20) -> 30 (> 20)`,
+    codeSnippet: `TreeMap<Integer, String> map = new TreeMap<>(Map.of(10, "A", 20, "B", 30, "C", 40, "D"));
+
+// Remember the 4 NavigableMap boundary methods:
+System.out.println("floorKey(25):   " + map.floorKey(25));   // 20 (greatest key <= 25)
+System.out.println("lowerKey(20):   " + map.lowerKey(20));   // 10 (strictly < 20)
+System.out.println("ceilingKey(25): " + map.ceilingKey(25)); // 30 (least key >= 25)
+System.out.println("higherKey(20):  " + map.higherKey(20));  // 30 (strictly > 20)`,
     options: [
       { id: 'A', text: '`10`' },
       { id: 'B', text: '`20`' },

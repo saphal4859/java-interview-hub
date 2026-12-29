@@ -124,14 +124,20 @@ public final class Money {
       '4. **Defensive copy IN (constructor):** Copy mutable parameters (`List.copyOf()`, `new Date(d.getTime())`, `arr.clone()`).',
       '5. **Defensive copy OUT (getters):** Return copies or truly unmodifiable views (`List.copyOf()`).',
     ].join('\n'),
-    codeSnippet: `// WITH Java 16+ record (concise — still copy mutable fields in compact constructor!):
+    codeSnippet: `// WITH Java 16+ record (concise — auto-final, private final fields, no setters!)
+// STILL add a compact constructor to defensively copy mutable fields like List!
 public record OrderSnapshot(String orderId, Instant createdAt, List<String> skus) {
     public OrderSnapshot {
-        Objects.requireNonNull(orderId);
-        Objects.requireNonNull(createdAt);
-        skus = List.copyOf(skus); // Prevents external list mutation!
+        Objects.requireNonNull(orderId, "orderId required");
+        Objects.requireNonNull(createdAt, "createdAt required");
+        skus = List.copyOf(skus); // Defensive copy IN -> unmodifiable snapshot!
     }
-}`,
+}
+
+List<String> inputSkus = new ArrayList<>(List.of("SKU-1", "SKU-2"));
+OrderSnapshot snap = new OrderSnapshot("ORD-1", Instant.now(), inputSkus);
+inputSkus.add("HACKED");                // Mutates caller's list ONLY
+System.out.println(snap.skus());        // [SKU-1, SKU-2] — completely protected!`,
     rubric: ['Lists all 5 classic rules clearly', 'Includes defensive copy both IN and OUT', 'Mentions Java 16+ record tip'],
     tags: ['Immutability', 'Java17'],
   }),
@@ -182,8 +188,8 @@ public final class SafeImmutable {
       '- **`final` (Java Memory Model):** Guarantees **safe publication** — other threads never see half-initialized default values (`0` or `null`) for properly constructed `final` fields!',
       '- **Crucial nuance:** `final` locks the *reference*, **not** the contents of a mutable object (`private final List<String> list` can still have `.add()` called on it unless defensively copied!).',
     ].join('\n'),
-    codeSnippet: `// WITHOUT private/final: external code or internal bugs can mutate state
-// WITH private final: single assignment + JMM safe publication
+    codeSnippet: `// WITHOUT private/final: callers or internal methods can mutate fields!
+// WITH private final: assigned ONCE in constructor + JMM safe publication guarantee!
 public final class Config {
     private final String dbUrl;
     private final int maxPoolSize;
@@ -192,7 +198,11 @@ public final class Config {
         this.dbUrl = Objects.requireNonNull(dbUrl);
         this.maxPoolSize = maxPoolSize;
     }
-}`,
+
+    public String getDbUrl() { return dbUrl; }
+    public int getMaxPoolSize() { return maxPoolSize; }
+}
+// Once constructed (without leaking 'this'), every thread sees dbUrl & maxPoolSize safely!`,
     rubric: ['Separates private (access) vs final (reassignment + JMM visibility)', 'Notes final reference does not freeze mutable contents'],
     tags: ['Immutability', 'Final', 'JMM'],
   }),
@@ -207,13 +217,20 @@ public final class Config {
     answerMarkdown: [
       'Think of `java.time.LocalDate`: it has zero setters (`setDay` doesn’t exist). Instead, it has `withDayOfMonth(15)` and `plusDays(3)` — every call returns a **new `LocalDate`** while leaving the original unchanged.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT immutability (mutates existing object in place):
+    codeSnippet: `// WITHOUT immutability (mutates existing object in place — affects all holders!):
 // emp.setSalary(newSalary);
 
-// WITH immutable "wither" method:
-public Employee withSalary(BigDecimal newSalary) {
-    return new Employee(this.id, this.name, newSalary); // Original stays unchanged
-}`,
+// WITH immutable "wither" method (returns a brand-new instance, leaves original intact!):
+public record Employee(long id, String name, BigDecimal salary) {
+    public Employee withSalary(BigDecimal newSalary) {
+        return new Employee(this.id, this.name, Objects.requireNonNull(newSalary));
+    }
+}
+
+Employee before = new Employee(1, "Asha", new BigDecimal("80000"));
+Employee after  = before.withSalary(new BigDecimal("95000"));
+System.out.println(before.salary()); // 80000 (unchanged!)
+System.out.println(after.salary());  // 95000 (new object!)`,
     rubric: ['Explains contradiction with immutability + JMM/Map safety', 'Mentions returning a new instance (wither pattern)'],
     tags: ['Immutability', 'API'],
   }),
@@ -249,9 +266,11 @@ public Employee withSalary(BigDecimal newSalary) {
       'Everything else in Java relies on `String` being trustworthy — from `ClassLoader.loadClass(name)` to `System.getProperty(key)` to Spring configuration keys and HTTP headers. Mutability would break all of them simultaneously.',
     ].join('\n'),
     codeSnippet: `String original = "backend";
-String upper = original.toUpperCase();
-System.out.println(original); // "backend" (never altered)
-System.out.println(upper);    // "BACKEND" (new object)`,
+String upper = original.toUpperCase(); // Returns a BRAND-NEW String object
+
+System.out.println("original: " + original);      // backend (never modified!)
+System.out.println("upper:    " + upper);         // BACKEND
+System.out.println("same ref: " + (original == upper)); // false`,
     rubric: ['Confirms String is final & immutable', 'Names SCP, hashCode caching, thread safety, security'],
     tags: ['Immutability', 'String'],
   }),
@@ -265,11 +284,14 @@ System.out.println(upper);    // "BACKEND" (new object)`,
       'Yes — all primitive wrapper classes (`Integer`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Character`, `Boolean`) are **`final` and completely immutable**, each wrapping a `private final` primitive field with no setters. When code looks like it’s modifying an `Integer` (like `x++` or `x += 5`), Java is actually unboxing it to a primitive, computing the new value, autoboxing a **brand-new wrapper object**, and reassigning the variable reference.',
     answerMarkdown:
       'That’s why `IntegerCache` (`-128..127`) and `Boolean.TRUE` / `Boolean.FALSE` singletons can be safely shared across the entire JVM! *(If you ever need a mutable integer box, use `AtomicInteger`.)*',
-    codeSnippet: `Integer x = 10;
-Integer ref = x;
-x += 5; // Unboxes 10 -> adds 5 -> boxes NEW Integer(15) -> reassigns x!
-System.out.println(ref); // Still 10
-System.out.println(x);   // 15`,
+    codeSnippet: `// Wrappers are final & immutable — x += 5 creates and assigns a NEW Integer!
+Integer x = 10;
+Integer snapshot = x; // Points to Integer(10)
+
+x += 5;               // Unboxes 10 -> adds 5 -> boxes NEW Integer(15) -> reassigns x!
+System.out.println("snapshot: " + snapshot); // Still 10!
+System.out.println("x:        " + x);        // 15
+System.out.println("same ref: " + (snapshot == x)); // false`,
     options: [
       { id: 'A', text: 'No — operators like x++ mutate the wrapper object in place' },
       { id: 'B', text: 'Yes — all wrapper classes are final and immutable; x++ creates and assigns a new object' },
@@ -356,13 +378,17 @@ public final class Article {
       '- **Subtle distinction:** The *object* is thread-safe, though if you hold a shared **non-`volatile` variable** swapping references to *new* immutable objects across threads, publishing that variable still needs `volatile` or `AtomicReference`.',
     ].join('\n'),
     codeSnippet: `// WITH immutable config swapped via AtomicReference (lock-free hot reload!):
-private final AtomicReference<AppConfig> currentConfig = new AtomicReference<>(initial);
+record AppConfig(String endpoint, int timeoutMs) {}
 
-// Readers never block or see half-updated config:
-AppConfig cfg = currentConfig.get();
+AtomicReference<AppConfig> currentConfig =
+    new AtomicReference<>(new AppConfig("https://v1.api", 3000));
 
-// Reload atomically publishes a brand-new immutable AppConfig:
-currentConfig.set(loadFreshImmutableConfig());`,
+// Readers never block and NEVER see half-updated state:
+AppConfig read = currentConfig.get();
+System.out.println(read.endpoint() + " (" + read.timeoutMs() + "ms)");
+
+// Background reloader atomically swaps in a brand-new immutable instance:
+currentConfig.set(new AppConfig("https://v2.api", 2000));`,
     rubric: ['Confirms automatically thread-safe', 'Explains no locks/deadlocks', 'Mentions JMM final safe publication & not leaking this'],
     tags: ['Immutability', 'Concurrency', 'JMM'],
   }),
@@ -442,14 +468,25 @@ public final class Employee {
     mentalModel:
       'Yes — returning the internal `ArrayList` directly completely breaks immutability! Any caller can run `student.getSubjects().add("Hacked")` or `.clear()` and mutate the `Student`’s internal state directly. The fix is either to return a **defensive copy** (`new ArrayList<>(subjects)`) or, even cleaner in Java 10+, store and return **`List.copyOf(subjects)`**, which creates a compact, truly unmodifiable snapshot that throws `UnsupportedOperationException` on any mutation attempt.',
     answerMarkdown: 'Be careful: `Collections.unmodifiableList(this.subjects)` only wraps your internal list — if anything inside the class still holds a mutable reference to `this.subjects`, changes will leak through! **`List.copyOf()`** (Java 10+) avoids that trap.',
-    codeSnippet: `// WITHOUT fix (BROKEN!):
+    codeSnippet: `// WITHOUT fix (BROKEN — getter leaks internal mutable ArrayList!):
 // public List<String> getSubjects() { return subjects; }
-// student.getSubjects().clear(); // Wipes Student's internal data!
+// student.getSubjects().clear(); // Wipes Student's internal list!
 
-// WITH List.copyOf() (SAFE & concise):
-public List<String> getSubjects() {
-    return List.copyOf(subjects); // Throws UnsupportedOperationException on .add()/.clear()
-}`,
+// WITH List.copyOf() (SAFE & concise — truly unmodifiable snapshot!):
+class Student {
+    private final List<String> subjects;
+
+    Student(List<String> subjects) {
+        this.subjects = List.copyOf(subjects); // Copy IN!
+    }
+
+    public List<String> getSubjects() {
+        return subjects; // Already unmodifiable — .add() / .clear() throw UOE!
+    }
+}
+
+Student s = new Student(new ArrayList<>(List.of("Math", "Java")));
+// s.getSubjects().add("Hacked"); // Throws UnsupportedOperationException!`,
     options: [
       { id: 'A', text: 'No — because the field is marked private final' },
       { id: 'B', text: 'Yes — callers can call .add() or .clear() on the returned list; return List.copyOf() instead' },
@@ -472,12 +509,15 @@ public List<String> getSubjects() {
       '- **Reading fields:** Zero locks needed (safe publication guaranteed by `final` fields in JMM).',
       '- **Hot-reloading the reference:** Store the reference itself in a `volatile` field or `AtomicReference<Configuration>` so all threads immediately see the newly swapped config object.',
     ].join('\n'),
-    codeSnippet: `// No lock needed inside Configuration itself — all fields private final
-private final AtomicReference<Configuration> configRef = new AtomicReference<>(load());
+    codeSnippet: `// Inside Configuration: all fields are private final (zero locks needed to read!)
+record Configuration(int timeoutMs, String env) {}
 
-public int timeoutMs() {
-    return configRef.get().getTimeoutMs(); // Lock-free, thread-safe read
-}`,
+// Holding reference in AtomicReference lets a reload thread swap configs safely:
+AtomicReference<Configuration> configRef =
+    new AtomicReference<>(new Configuration(2500, "prod"));
+
+// Thread 1, Thread 2, ... read lock-free at full CPU speed:
+int timeout = configRef.get().timeoutMs(); // 2500 (zero synchronization!)`,
     rubric: ['Answers No for field reads', 'Distinguishes swapping the holder reference (volatile/AtomicReference)'],
     tags: ['Immutability', 'Scenario', 'Concurrency'],
   }),
@@ -621,13 +661,22 @@ System.out.println(snapshot); // [Asha, Sneaky] — unaffected!`,
     mentalModel:
       '**No — Java `record`s are only *shallowly* immutable!** The compiler automatically makes `name` and `members` `private final` with no setters, which prevents reassigning `members`. But if a caller passes a mutable `ArrayList` into `new Team("Core", list)`, both `list.add("X")` and `team.members().add("X")` will mutate the team’s member list! Fix it by adding a compact constructor: `members = List.copyOf(members);`.',
     answerMarkdown: 'Always remember: **`record` gives shallow immutability, NOT automatic deep immutability.**',
-    codeSnippet: `// WITHOUT compact constructor (shallow — mutable!):
+    codeSnippet: `// WITHOUT compact constructor (shallow immutability — mutable list leaks!):
 record BadTeam(String name, List<String> members) {}
+List<String> raw = new ArrayList<>(List.of("Asha"));
+BadTeam bad = new BadTeam("Core", raw);
+raw.add("Sneaky");
+System.out.println("BadTeam:  " + bad.members());  // [Asha, Sneaky] — mutated!
 
 // WITH compact constructor (deeply immutable for List<String>!):
 record GoodTeam(String name, List<String> members) {
-    GoodTeam { members = List.copyOf(members); }
-}`,
+    GoodTeam {
+        members = List.copyOf(members); // Defensive snapshot copy!
+    }
+}
+GoodTeam good = new GoodTeam("Core", raw);
+raw.add("Another");
+System.out.println("GoodTeam: " + good.members()); // [Asha, Sneaky] — protected!`,
     options: [
       { id: 'A', text: 'Yes — all Java records are automatically deeply immutable' },
       { id: 'B', text: 'No — records are only shallowly immutable; add members = List.copyOf(members) in a compact constructor' },
@@ -669,11 +718,17 @@ items.add("book");          // Allowed! Mutates the ArrayList on Heap
     mentalModel:
       'It throws a **`NullPointerException`**! `List.of()` and `List.copyOf()` (Java 9/10+) strictly forbid `null` elements, `null` keys, and `null` values. If your legacy input list can legitimately contain `null`, use `Collections.unmodifiableList(new ArrayList<>(existingList))` instead (or filter out nulls first).',
     answerMarkdown: 'Bonus fact: if `existingList` was *already* created via `List.of()` / `List.copyOf()`, calling `List.copyOf()` returns the exact same instance with zero copying!',
-    codeSnippet: `List<String> withNull = Arrays.asList("a", null);
-List.copyOf(withNull); // Throws NullPointerException!
+    codeSnippet: `List<String> withNull = Arrays.asList("a", null, "b");
 
-// Safe alternative if nulls must be allowed:
-List<String> safe = Collections.unmodifiableList(new ArrayList<>(withNull));`,
+try {
+    List<String> copy = List.copyOf(withNull); // Strictly forbids nulls!
+} catch (NullPointerException e) {
+    System.out.println("List.copyOf() rejected null with NPE!");
+}
+
+// Safe alternative when nulls MUST be preserved:
+List<String> safe = Collections.unmodifiableList(new ArrayList<>(withNull));
+System.out.println("Safe unmodifiable copy: " + safe); // [a, null, b]`,
     options: [
       { id: 'A', text: 'Copies the null element silently' },
       { id: 'B', text: 'Skips null elements automatically' },

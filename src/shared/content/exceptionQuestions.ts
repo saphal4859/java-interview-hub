@@ -686,18 +686,20 @@ public ResponseEntity<ErrorDto> handleAuth(InvalidCredentialsException ex) {
     mentalModel:
       '**No — it fails to compile!** Because `NullPointerException` inherits from `RuntimeException` which inherits from `Exception`, the first `catch (Exception e)` block already catches every possible `NullPointerException`. Java treats the second `catch` block as unreachable dead code and rejects it at compile time. Always place specific exceptions first and `Exception` last.',
     answerMarkdown: 'Exact `javac` error: `exception NullPointerException has already been caught`.',
-    codeSnippet: `// WITHOUT specific-first order (COMPILE ERROR!):
+    codeSnippet: `// 1. Classic error: catch (Exception) followed by catch (NullPointerException)
+//    -> COMPILE ERROR: exception NullPointerException has already been caught!
+//
 // try { work(); }
 // catch (Exception e) { ... }
-// catch (NullPointerException e) { ... } // already caught!
+// catch (NullPointerException e) { ... } // Unreachable!
 
-// WITH specific-first order (compiles cleanly!):
+// 2. Correct order: most specific (child) FIRST -> most general (parent) LAST!
 try {
     work();
 } catch (NullPointerException e) {
-    handleBug(e);
+    System.out.println("Specific bug caught first: " + e.getMessage());
 } catch (Exception e) {
-    handleGeneral(e);
+    System.out.println("Fallback general exception caught last: " + e.getMessage());
 }`,
     options: [
       { id: 'A', text: 'Yes — JVM picks the most specific catch at runtime' },
@@ -784,11 +786,24 @@ public class GlobalExceptionHandler {
     mentalModel:
       '**No — it fails to compile!** Java’s multi-catch syntax (`A | B`) forbids listing exceptions that have a **parent-child relationship**, because `IOException` already covers `FileNotFoundException` (making it redundant). Just write `catch (IOException e)` instead!',
     answerMarkdown: 'Also remember: inside a valid multi-catch like `catch (IOException | SQLException e)`, the variable `e` is **effectively `final`** — you cannot reassign `e = ...`.',
-    codeSnippet: `// WITHOUT fixing redundancy (COMPILE ERROR!):
-// catch (FileNotFoundException | IOException e) {}
+    codeSnippet: `// 1. Invalid multi-catch: parent & child share the same pipe -> COMPILE ERROR!
+// try { readFile(); }
+// catch (FileNotFoundException | IOException e) {} // Redundant subclass!
 
-// WITH clean parent catch (compiles!):
-catch (IOException e) { log.error("I/O error", e); }`,
+// 2. Valid: catch the parent directly if handling is identical
+try {
+    readFile();
+} catch (IOException e) {
+    System.out.println("I/O error: " + e.getMessage());
+}
+
+// 3. Valid multi-catch: UNRELATED exception types sharing identical handling
+try {
+    syncData();
+} catch (IOException | SQLException e) {
+    // Note: 'e' is effectively final inside multi-catch (cannot reassign e = ...)
+    System.out.println("Sync failed: " + e.getMessage());
+}`,
     options: [
       { id: 'A', text: 'Yes — handles both cleanly' },
       { id: 'B', text: 'No — fails to compile because subclasses cannot share a multi-catch with their parent class' },

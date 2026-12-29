@@ -101,12 +101,24 @@ Collections.sort(list); // Uses Employee.compareTo() automatically -> [101 Asha,
       '  3. Chain multi-field & null-safe rules (`thenComparing`, `reversed`, `nullsFirst`, `nullsLast`).',
       '  4. Keeps domain classes decoupled from UI/report-specific sorting.',
     ].join('\n'),
-    codeSnippet: `// Multiple external sorting strategies without modifying Employee!
-Comparator<Employee> byName   = Comparator.comparing(Employee::name);
-Comparator<Employee> bySalary = Comparator.comparingDouble(Employee::salary).reversed();
+    codeSnippet: `// Multiple external sorting strategies — Employee class itself is NEVER modified!
+Comparator<Employee> byName = Comparator.comparing(
+    Employee::name,
+    String.CASE_INSENSITIVE_ORDER
+);
+Comparator<Employee> bySalaryDesc = Comparator
+    .comparingDouble(Employee::salary)
+    .reversed();
 
-employees.sort(byName);   // Sort alphabetically
-employees.sort(bySalary); // Sort highest salary first`,
+// Sort the exact same list different ways on demand:
+employees.sort(byName);
+System.out.println("By name:     " + employees);
+
+employees.sort(bySalaryDesc);
+System.out.println("By salary v: " + employees);
+
+// Or return a sorted copy without mutating the original list:
+List<Employee> snapshot = employees.stream().sorted(byName).toList();`,
     rubric: ['States java.util functional interface & compare(T, T)', 'Lists multiple orders + unmodifiable classes + chaining'],
     tags: ['Comparator', 'Sorting'],
   }),
@@ -129,12 +141,16 @@ employees.sort(bySalary); // Sort highest salary first`,
       '| **Null / chaining helpers** | Manual inside `compareTo` | Built-in `nullsFirst()`, `nullsLast()`, `thenComparing()`, `reversed()` |',
       '| **Typical call** | `Collections.sort(list)` | `list.sort(comparator)` |',
     ].join('\n'),
-    codeSnippet: `// Comparable -> 1 natural order inside class
-Collections.sort(employees);
+    codeSnippet: `// Comparable: ONE single natural order baked inside Employee class
+Collections.sort(employees);    // Uses Employee.compareTo(other)
 
-// Comparator -> unlimited external orders via lambdas/method refs
+// Comparator: UNLIMITED external strategies defined outside Employee
 employees.sort(Comparator.comparing(Employee::name));
-employees.sort(Comparator.comparingDouble(Employee::salary).reversed());`,
+employees.sort(Comparator.comparingDouble(Employee::salary).reversed());
+
+// Key mental rule:
+//   - "What is the ONE default order of this object?" -> Comparable
+//   - "How do callers want to sort it in different UI/reports?" -> Comparator`,
     rubric: ['Covers package, method, location, single vs multiple, modification'],
     tags: ['Comparable', 'Comparator', 'Comparison'],
   }),
@@ -154,11 +170,18 @@ employees.sort(Comparator.comparingDouble(Employee::salary).reversed());`,
     ].join('\n'),
     codeSnippet: `class Order implements Comparable<Order> {
     private final long orderId;
-    Order(long orderId) { this.orderId = orderId; }
 
+    Order(long orderId) {
+        this.orderId = orderId;
+    }
+
+    // Only 1 parameter because it compares 'this' against 'other':
+    //   return < 0  -> this comes BEFORE other
+    //   return == 0 -> this and other have equal sort rank
+    //   return > 0  -> this comes AFTER other
     @Override
     public int compareTo(Order other) {
-        return Long.compare(this.orderId, other.orderId); // Compares 'this' vs 'other'
+        return Long.compare(this.orderId, other.orderId); // Overflow-safe!
     }
 }`,
     rubric: ['Exact signature compareTo(T o)', 'Explains this vs o + safe Integer/Long.compare'],
@@ -178,11 +201,18 @@ employees.sort(Comparator.comparingDouble(Employee::salary).reversed());`,
       '- **Why still a `@FunctionalInterface`?** Because `equals(Object)` is inherited from `java.lang.Object`, leaving `compare` as the single abstract method!',
       '- **Bonus Java 8+ static/default helpers:** `comparing()`, `comparingInt()`, `thenComparing()`, `reversed()`, `naturalOrder()`, `nullsFirst()`, `nullsLast()`.',
     ].join('\n'),
-    codeSnippet: `// Explicit lambda implementing the single abstract method compare(T o1, T o2):
+    codeSnippet: `// 1. Explicit lambda implementing Comparator's single abstract method compare(o1, o2):
 Comparator<String> byLength = (s1, s2) -> Integer.compare(s1.length(), s2.length());
 
-// Even cleaner Java 8+ factory equivalent:
-Comparator<String> byLengthClean = Comparator.comparingInt(String::length);`,
+// 2. Cleaner Java 8+ factory method equivalent:
+Comparator<String> byLengthClean = Comparator.comparingInt(String::length);
+
+List<String> words = new ArrayList<>(List.of("Spring", "Go", "Java", "Kubernetes"));
+words.sort(byLengthClean);
+System.out.println(words); // [Go, Java, Spring, Kubernetes]
+
+// Note: Comparator also declares boolean equals(Object),
+// yet stays a @FunctionalInterface because equals() is inherited from Object!`,
     rubric: ['Exact signature compare(T o1, T o2)', 'Explains @FunctionalInterface despite equals(Object)'],
     tags: ['Comparator'],
   }),
@@ -200,12 +230,15 @@ Comparator<String> byLengthClean = Comparator.comparingInt(String::length);`,
       '- **Used automatically by:** `Collections.sort(list)`, `Arrays.sort(arr)`, `stream().sorted()`, `TreeSet()`, `TreeMap()`, `PriorityQueue()`.',
       '- **Non-`Comparable` trap:** Calling `new TreeSet<>().add(obj)` on a class without `Comparable` throws **`ClassCastException`** at runtime!',
     ].join('\n'),
-    codeSnippet: `List<String> words = new ArrayList<>(List.of("banana", "Apple", "cherry"));
+    codeSnippet: `// Default natural ordering for String is UTF-16 code-unit order:
+//   'A'..'Z' (65..90) ALL come BEFORE 'a'..'z' (97..122)!
+List<String> words = new ArrayList<>(List.of("banana", "Apple", "cherry", "apricot"));
 Collections.sort(words);
-// Output: [Apple, banana, cherry] ('A' = 65 comes before 'b' = 98 in UTF-16 natural order!)
+System.out.println("Natural order:     " + words); // [Apple, apricot, banana, cherry]
 
-// Case-insensitive override using Comparator:
-words.sort(String.CASE_INSENSITIVE_ORDER); // [Apple, banana, cherry] even for "apple"!`,
+// Override natural order when you want human-friendly alphabetical sorting:
+words.sort(String.CASE_INSENSITIVE_ORDER);
+System.out.println("Case-insensitive:  " + words); // [Apple, apricot, banana, cherry]`,
     rubric: ['Defines natural order via Comparable', 'Mentions String UTF-16 quirk or TreeSet ClassCastException'],
     tags: ['Comparable', 'Sorting'],
   }),
@@ -222,15 +255,20 @@ words.sort(String.CASE_INSENSITIVE_ORDER); // [Apple, banana, cherry] even for "
       '- **Anti-pattern warning:** Never toggle `compareTo()` behavior using a mutable static flag (breaks thread safety & corrupts sorted sets/maps!).',
       '- **Right solution:** Keep one sensible natural order in `Comparable` (e.g., `id`) and create **`Comparator`** instances for every other sort strategy.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT Comparator — anti-pattern static flag breaks TreeSet & threads!
-// static String SORT_MODE = "SALARY"; // NEVER do this inside compareTo()!
+    codeSnippet: `// WITHOUT Comparator: trying to switch sort mode using a static flag inside compareTo()
+// breaks thread safety and silently corrupts any TreeSet/TreeMap using Employee!
+//   static String SORT_MODE = "SALARY"; // ANTI-PATTERN — never do this!
 
-// WITH Comparator — clean, stateless, thread-safe multiple strategies:
+// WITH Comparator: stateless, reusable, thread-safe strategy constants!
 class EmployeeSort {
+    static final Comparator<Employee> BY_ID     = Comparator.comparingInt(Employee::id);
     static final Comparator<Employee> BY_NAME   = Comparator.comparing(Employee::name);
     static final Comparator<Employee> BY_SALARY = Comparator.comparingDouble(Employee::salary);
-    static final Comparator<Employee> BY_ID     = Comparator.comparingInt(Employee::id);
-}`,
+}
+
+// Callers pick whichever strategy they need without touching Employee:
+employees.sort(EmployeeSort.BY_SALARY);
+employees.sort(EmployeeSort.BY_NAME);`,
     rubric: ['Clearly answers No', 'Warns against mutable flag hack & recommends Comparator'],
     tags: ['Comparable', 'Comparator', 'Design'],
   }),
@@ -254,15 +292,18 @@ class EmployeeSort {
       '2. **Transitive:** `a > b` and `b > c` ⇒ `a > c`',
       '3. **Consistent on zeros:** `compare(a, b) == 0` ⇒ `sgn(compare(a, c)) == sgn(compare(b, c))`',
     ].join('\n'),
-    codeSnippet: `// WITHOUT Integer.compare -> SILENT OVERFLOW BUG!
-// int bad = Integer.MIN_VALUE - 1; // Overflows to +2147483647 (WRONG sign!)
+    codeSnippet: `// 1. NEVER use subtraction (a - b) — signed 32-bit integer overflow flips the sign!
+int min = Integer.MIN_VALUE; // -2,147,483,648
+System.out.println("Buggy (min - 1):       " + (min - 1));              // +2147483647 (WRONG!)
+System.out.println("Safe Integer.compare:  " + Integer.compare(min, 1)); // -1 (CORRECT!)
 
-// WITH Integer.compare -> 100% overflow-safe!
-int safe = Integer.compare(Integer.MIN_VALUE, 1); // Returns -1 (correct!)
+// 2. NEVER check '== -1' or '== 1' — only the SIGN matters!
+//    String.compareTo() returns the char difference, NOT always -1 or +1:
+int diff = "a".compareTo("d");
+System.out.println("a.compareTo(d) = " + diff); // -3 (NOT -1!)
 
-// Never test exact -1 / +1 — check only the sign:
-if (a.compareTo(b) < 0) {
-    System.out.println("a comes before b");
+if (diff < 0) {
+    System.out.println("'a' comes before 'd'"); // Always test < 0, == 0, > 0!
 }`,
     rubric: ['Explains <0, ==0, >0 sign semantics', 'Warns against subtraction overflow & checking == -1/1'],
     tags: ['Comparable', 'Comparator', 'Trap'],
@@ -378,13 +419,17 @@ System.out.println(safe.size());              // 2!`,
       '- **Chaining nuance:** Place `.reversed()` *immediately* after the field you want reversed!',
     ].join('\n'),
     codeSnippet: `// Descending salary only:
-employees.sort(Comparator.comparing(Employee::salary).reversed());
+Comparator<Employee> salaryDesc = Comparator.comparing(Employee::salary).reversed();
+employees.sort(salaryDesc);
 
-// Descending salary, THEN ascending name for ties:
-employees.sort(
-    Comparator.comparing(Employee::salary).reversed()
-              .thenComparing(Employee::name) // Stays ASCENDING!
-);`,
+// WATCH OUT for .reversed() placement when chaining multiple fields:
+//   WRONG:  comparing(salary).thenComparing(name).reversed() -> reverses BOTH!
+//   RIGHT:  comparing(salary).reversed().thenComparing(name) -> salary DESC, name ASC!
+Comparator<Employee> salaryDescThenNameAsc = Comparator
+    .comparing(Employee::salary).reversed()
+    .thenComparing(Employee::name); // Stays ASCENDING!
+
+employees.sort(salaryDescThenNameAsc);`,
     rubric: ['Uses .reversed() cleanly', 'Highlights chaining placement of .reversed()'],
     tags: ['Comparator', 'Sorting', 'Scenario'],
   }),
@@ -456,12 +501,20 @@ employees.sort(nullSafe); // Puts null names last, AND null Employee objects ver
       '- **Why not `Comparable`?** Requires modifying the class definition directly (impossible for third-party JARs, compiled DTOs, or `final` classes).',
       '- **Alternative (rare):** Wrap the library object in your own `record` that implements `Comparable` — only if you control all call sites.',
     ].join('\n'),
-    codeSnippet: `// ThirdPartyOrder lives in an external JAR (read-only — cannot add 'implements Comparable')!
+    codeSnippet: `// ThirdPartyOrder comes from a compiled external JAR (cannot edit its source code!)
+//   -> Comparable is IMPOSSIBLE here; Comparator works purely from public getters!
+
+List<ThirdPartyOrder> externalOrders = fetchFromLibrary();
+
 Comparator<ThirdPartyOrder> byTotalDesc = Comparator
     .comparing(ThirdPartyOrder::getTotalAmount)
     .reversed();
 
-externalOrders.sort(byTotalDesc); // Zero changes to external library class!`,
+Comparator<ThirdPartyOrder> byDateThenTotal = Comparator
+    .comparing(ThirdPartyOrder::getCreatedAt)
+    .thenComparing(byTotalDesc);
+
+externalOrders.sort(byDateThenTotal); // Zero changes to third-party class!`,
     rubric: ['Chooses Comparator and explains why Comparable requires source modification'],
     tags: ['Comparator', 'Scenario', 'Design'],
   }),
@@ -475,8 +528,16 @@ externalOrders.sort(byTotalDesc); // Zero changes to external library class!`,
     mentalModel:
       'Classic integer overflow trap! `Integer.MIN_VALUE` is `-2,147,483,648`. Subtracting `10` **underflows/wraps around** to **`+2,147,483,638` (POSITIVE!)** — so the comparator falsely claims `Integer.MIN_VALUE > 10` and sorts the list **completely wrong**! Always use **`Integer.compare(a, b)`**.',
     answerMarkdown: '`(a, b) -> a - b` **overflows** on `Integer.MIN_VALUE - 10` (wraps positive!), breaking sort order. Use **`Integer.compare(a, b)`** instead.',
-    codeSnippet: `System.out.println(Integer.MIN_VALUE - 10);         // +2147483638 (WRONG sign!)
-System.out.println(Integer.compare(Integer.MIN_VALUE, 10)); // -1 (CORRECT!)`,
+    codeSnippet: `List<Integer> nums = new ArrayList<>(List.of(Integer.MIN_VALUE, 10, -5));
+
+// BUG: subtraction overflows signed 32-bit int!
+//   Integer.MIN_VALUE - 10 = -2147483648 - 10 = +2147483638 (POSITIVE -> WRONG!)
+nums.sort((a, b) -> a - b);
+System.out.println("Buggy sort: " + nums); // Wrong order!
+
+// FIX: ALWAYS use Integer.compare(a, b) (never overflows!):
+nums.sort(Integer::compare);
+System.out.println("Fixed sort: " + nums); // [-2147483648, -5, 10]`,
     options: [
       { id: 'A', text: 'Produces the exact sorted list `[MIN_VALUE, -5, 10]`' },
       { id: 'B', text: 'Throws `ArithmeticException: integer overflow`' },
@@ -496,8 +557,22 @@ System.out.println(Integer.compare(Integer.MIN_VALUE, 10)); // -1 (CORRECT!)`,
     mentalModel:
       'Without a `Comparator` passed to `new TreeSet<>(cmp)`, `TreeSet` casts your element to `Comparable` inside `TreeMap.put()` (`compare(key, key)`). Since `Item` doesn’t implement `Comparable`, it throws **`ClassCastException` immediately on the first `add()`**!',
     answerMarkdown: 'Throws **`ClassCastException: class Item cannot be cast to class java.lang.Comparable`** on the first `add()`.',
-    codeSnippet: `Set<Item> set = new TreeSet<>(); // No Comparator provided!
-set.add(new Item("A"));          // Throws ClassCastException immediately!`,
+    codeSnippet: `// Item does NOT implement Comparable<Item>
+class Item {
+    final String name;
+    Item(String name) { this.name = name; }
+}
+
+Set<Item> set = new TreeSet<>(); // No Comparator provided!
+try {
+    set.add(new Item("Book"));   // TreeMap tries (Comparable) key -> CRASH!
+} catch (ClassCastException ex) {
+    System.out.println("Caught ClassCastException: Item is not Comparable!");
+}
+
+// FIX: pass an external Comparator to TreeSet!
+Set<Item> fixed = new TreeSet<>(Comparator.comparing(i -> i.name));
+fixed.add(new Item("Book")); // Works cleanly!`,
     options: [
       { id: 'A', text: 'Uses `hashCode()` as a fallback sort order' },
       { id: 'B', text: 'Throws `ClassCastException` at runtime' },
@@ -517,11 +592,19 @@ set.add(new Item("A"));          // Throws ClassCastException immediately!`,
     mentalModel:
       '`.reversed()` flips the **ENTIRE comparator chain built before it** — NOT just `thenComparing(Emp::salary)`! So **both** `dept` AND `salary` flip to descending: `(IT, 50)`, `(HR, 100)`, `(HR, 80)`. To keep `dept` ascending and reverse *only* `salary`, write `.thenComparing(Emp::salary, Comparator.reverseOrder())`!',
     answerMarkdown: 'Trailing `.reversed()` flips **both** `dept` and `salary` → **`[(IT, 50), (HR, 100), (HR, 80)]`**!',
-    codeSnippet: `// Reverses BOTH dept AND salary!
-Comparator.comparing(Emp::dept).thenComparing(Emp::salary).reversed();
+    codeSnippet: `record Emp(String dept, int salary) {}
+List<Emp> emps = new ArrayList<>(List.of(
+    new Emp("HR", 100), new Emp("IT", 50), new Emp("HR", 80)
+));
 
-// Reverses ONLY salary (dept stays ascending!):
-Comparator.comparing(Emp::dept).thenComparing(Emp::salary, Comparator.reverseOrder());`,
+// TRAP: trailing .reversed() flips the ENTIRE comparator chain (dept AND salary)!
+emps.sort(Comparator.comparing(Emp::dept).thenComparingInt(Emp::salary).reversed());
+System.out.println("Both reversed:     " + emps); // [(IT, 50), (HR, 100), (HR, 80)]
+
+// FIX: keep dept ASC, reverse ONLY salary!
+emps.sort(Comparator.comparing(Emp::dept)
+    .thenComparing(Emp::salary, Comparator.reverseOrder()));
+System.out.println("Dept ASC, Sal DESC:" + emps); // [(HR, 100), (HR, 80), (IT, 50)]`,
     options: [
       { id: 'A', text: '`[(HR, 100), (HR, 80), (IT, 50)]` (dept ASC, salary DESC)' },
       { id: 'B', text: '`[(IT, 50), (HR, 100), (HR, 80)]` (dept DESC, salary DESC)' },
@@ -541,10 +624,17 @@ Comparator.comparing(Emp::dept).thenComparing(Emp::salary, Comparator.reverseOrd
     mentalModel:
       'One of Java’s most famous financial-app traps! **`BigDecimal.equals()` checks BOTH value AND scale** — so `10.0.equals(10.00)` is **`false`**! Meanwhile **`BigDecimal.compareTo()` compares numeric value only** — returning **`0`**! That means `HashSet<BigDecimal>` treats `10.0` and `10.00` as **2 different elements**, whereas **`TreeSet<BigDecimal>`** treats them as **1 element** (a classic example of natural ordering being *inconsistent with `equals()`*!).',
     answerMarkdown: '`BigDecimal.compareTo()` compares **numeric value only** (`10.0` == `10.00` → `0`), whereas `BigDecimal.equals()` also checks **scale** (`false`).',
-    codeSnippet: `BigDecimal a = new BigDecimal("10.0");
-BigDecimal b = new BigDecimal("10.00");
-System.out.println(a.equals(b));    // false (different scale!)
-System.out.println(a.compareTo(b)); // 0     (same numeric value!)`,
+    codeSnippet: `BigDecimal a = new BigDecimal("10.0");  // scale = 1
+BigDecimal b = new BigDecimal("10.00"); // scale = 2
+
+System.out.println("equals():    " + a.equals(b));    // false (different scale!)
+System.out.println("compareTo(): " + a.compareTo(b)); // 0     (same numeric value!)
+
+// Consequence in Java Collections:
+Set<BigDecimal> hashSet = new HashSet<>(List.of(a, b));
+Set<BigDecimal> treeSet = new TreeSet<>(List.of(a, b));
+System.out.println("HashSet size: " + hashSet.size()); // 2 (uses equals!)
+System.out.println("TreeSet size: " + treeSet.size()); // 1 (uses compareTo() == 0!)`,
     options: [
       { id: 'A', text: '`equals()` is slower; both return the exact same result' },
       { id: 'B', text: '`equals()` compares both value and scale (`10.0 != 10.00`), while `compareTo()` compares value only' },

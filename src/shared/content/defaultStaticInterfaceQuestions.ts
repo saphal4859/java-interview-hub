@@ -66,15 +66,19 @@ export const DEFAULT_STATIC_INTERFACE_QUESTIONS: Question[] = [
       '2. **`static` methods → Co-located utility/factory methods:** Eliminates the need for separate helper classes (e.g., `Comparator.comparing()`, `Predicate.not()`, `Stream.of()`).',
       '3. **Bonus (Java 9+):** Added **`private` and `private static`** interface methods to share logic cleanly inside interfaces without exposing it publicly!',
     ].join('\n'),
-    codeSnippet: `// Real JDK example — Java 8 added stream() to Collection WITHOUT breaking custom classes:
-public interface Collection<E> extends Iterable<E> {
+    codeSnippet: `// WITHOUT default methods: adding stream() to Collection in Java 8 would have
+// broken millions of existing custom List/Set classes across the world!
+interface Collection<E> extends Iterable<E> {
     default Stream<E> stream() {
         return StreamSupport.stream(spliterator(), false);
     }
 }
 
-// Static factory lives right on Comparator itself (no separate Comparators class needed!):
-Comparator<String> cmp = Comparator.comparingInt(String::length);`,
+// Static factory co-located right on Comparator (no separate Comparators class needed!):
+Comparator<String> byLength = Comparator.comparingInt(String::length);
+List<String> words = new ArrayList<>(List.of("spring", "ai", "java"));
+words.sort(byLength);
+System.out.println(words); // [ai, java, spring]`,
     rubric: ['Explains backward-compatible interface evolution (stream/forEach/sort)', 'Explains co-located static utility/factory methods'],
     tags: ['Interfaces', 'Java8', 'Fundamentals'],
   }),
@@ -93,14 +97,23 @@ Comparator<String> cmp = Comparator.comparingInt(String::length);`,
       '- **Overridable** by implementing classes (with `public` visibility!).',
       '- Can call other abstract, `default`, `static`, and `private` (Java 9+) methods on the interface.',
     ].join('\n'),
-    codeSnippet: `public interface PaymentGateway {
-    void charge(BigDecimal amount); // Abstract (must be implemented)
+    codeSnippet: `interface PaymentGateway {
+    void charge(BigDecimal amount); // Abstract (every implementer MUST define)
 
-    // Default method: inherited automatically, optionally overridden!
+    // Default method: inherited automatically & optionally overridden!
     default void refund(BigDecimal amount) {
         System.out.println("Standard refund initiated: ₹" + amount);
     }
-}`,
+}
+
+class UpiGateway implements PaymentGateway {
+    public void charge(BigDecimal amount) { System.out.println("UPI charge: ₹" + amount); }
+    // Inherits refund() automatically without writing a single line!
+}
+
+PaymentGateway gw = new UpiGateway();
+gw.charge(new BigDecimal("500")); // UPI charge: ₹500
+gw.refund(new BigDecimal("200")); // Standard refund initiated: ₹200`,
     rubric: ['Explains public concrete method inside interface, inherited and optionally overridden'],
     tags: ['Interfaces', 'DefaultMethods'],
   }),
@@ -209,11 +222,16 @@ class ConsoleLogger implements Logger {
       '- **JDK proof:** `Comparator<T>` has 1 abstract method and 10+ `default` methods!',
     ].join('\n'),
     codeSnippet: `interface Auditable {
-    String id();
+    String id(); // The ONE abstract method (still a valid @FunctionalInterface!)
+
     default String createdTag() { return "CREATED:" + id(); }
     default String updatedTag() { return "UPDATED:" + id(); }
     default String deletedTag() { return "DELETED:" + id(); }
-}`,
+}
+
+Auditable order = () -> "ORD-42";
+System.out.println(order.createdTag()); // CREATED:ORD-42
+System.out.println(order.updatedTag()); // UPDATED:ORD-42`,
     rubric: ['Answers Yes + notes FunctionalInterface compatibility / JDK example'],
     tags: ['Interfaces', 'DefaultMethods'],
   }),
@@ -361,13 +379,20 @@ new Child().greet(); // Prints: "Hello from Base class"!`,
       '- **Indirect access (standard pattern):** Call an abstract getter method on the interface (e.g., `default boolean isActive() { return getStatus() == Status.ACTIVE; }`).',
     ].join('\n'),
     codeSnippet: `interface Account {
-    BigDecimal getBalance(); // Abstract getter exposes implementing class's state
+    BigDecimal getBalance(); // Abstract getter exposes implementing class's private field
 
     default boolean isOverdrawn() {
-        // Cannot access 'this.balance' directly — calls getBalance() instead!
+        // Interface cannot touch 'this.balance' directly -> delegates to abstract getter!
         return getBalance().compareTo(BigDecimal.ZERO) < 0;
     }
-}`,
+}
+
+class CheckingAccount implements Account {
+    private BigDecimal balance = new BigDecimal("-50.00");
+    public BigDecimal getBalance() { return balance; }
+}
+
+System.out.println(new CheckingAccount().isOverdrawn()); // true`,
     rubric: ['No direct access (no instance state in interfaces)', 'Shows abstract getter workaround'],
     tags: ['Interfaces', 'DefaultMethods'],
   }),
@@ -543,9 +568,19 @@ System.out.println(ref.percent()); // 20 (runtime object's override executes!)`,
     codeSnippet: `interface ReportService {
     void generate();
 
-    // Safely added in v2 — ALL existing v1 implementations keep working automatically!
-    default String format() { return "PDF"; }
-}`,
+    // Safely added in v2 — ALL existing v1 classes keep compiling & running!
+    default String format() {
+        return "PDF";
+    }
+}
+
+class SalesReport implements ReportService {
+    public void generate() { System.out.println("Generating sales report..."); }
+    // Didn't need to edit SalesReport at all to support format()!
+}
+
+ReportService svc = new SalesReport();
+System.out.println("Default format: " + svc.format()); // Default format: PDF`,
     rubric: ['Explains backward compatibility + notes rare diamond/signature clash edge case'],
     tags: ['Interfaces', 'DefaultMethods', 'Scenario'],
   }),
@@ -585,8 +620,12 @@ class OrderTracker implements AuditLog, Metrics {
       'Classic Java 8 interview gotcha! **NO — it fails to compile** with **`A default method cannot override a method from java.lang.Object`!** Why? Because every implementing class already extends `Object`, so under the “Class wins over Interface” rule, `Object`’s version would *always* beat the interface’s `default` method — making it completely unreachable dead code!',
     answerMarkdown: '**Compile error** — a `default` method **cannot** override `Object`’s `equals`, `hashCode`, or `toString` (because every class inherits from `Object`, so the default would never win).',
     codeSnippet: `interface Broken {
-    // default String toString() { return "x"; } // COMPILE ERROR!
-}`,
+    // COMPILE ERROR: A default method cannot override a method from java.lang.Object!
+    // default String toString() { return "x"; }
+    // default boolean equals(Object o) { return false; }
+    // default int hashCode() { return 1; }
+}
+// Why? Because every class extends Object, so Object's method would ALWAYS win!`,
     options: [
       { id: 'A', text: 'Yes — it overrides `Object.toString()` for all implementing classes' },
       { id: 'B', text: 'No — compile error: a `default` method cannot override a method from `java.lang.Object`' },
@@ -606,10 +645,16 @@ class OrderTracker implements AuditLog, Metrics {
     mentalModel:
       'No conflict! Because **`B extends A`**, `B` is strictly **more specific** than `A` — so Java automatically selects **`B.hi()`** without forcing `C` to override it!',
     answerMarkdown: 'Compiles cleanly and runs **`B.hi()`** — the most-specific sub-interface wins automatically.',
-    codeSnippet: `interface A { default String hi() { return "A"; } }
-interface B extends A { @Override default String hi() { return "B"; } }
-class C implements A, B {}
-// new C().hi() -> "B"`,
+    codeSnippet: `interface A {
+    default String hi() { return "A"; }
+}
+interface B extends A {
+    @Override
+    default String hi() { return "B"; } // More specific sub-interface!
+}
+class C implements A, B {} // NO conflict! B extends A -> B wins automatically!
+
+System.out.println(new C().hi()); // Output: B`,
     options: [
       { id: 'A', text: 'Compile error: unrelated defaults for `hi()`' },
       { id: 'B', text: 'Compiles and executes `B.hi()` (most-specific interface wins)' },
@@ -632,7 +677,9 @@ class C implements A, B {}
     codeSnippet: `interface Logger {
     default void info(String m)  { log("INFO", m); }
     default void error(String m) { log("ERROR", m); }
-    private void log(String level, String msg) { // Java 9+!
+
+    // Java 9+ private helper avoids duplicating formatting logic WITHOUT exposing it publicly!
+    private void log(String level, String msg) {
         System.out.println("[" + level + "] " + msg);
     }
 }`,

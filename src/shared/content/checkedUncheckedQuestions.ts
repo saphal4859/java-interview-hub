@@ -71,24 +71,20 @@ export const CHECKED_UNCHECKED_QUESTIONS: Question[] = [
       '- `RuntimeException` = **bugs / invalid arguments**: `NullPointerException`, `IllegalArgumentException`, `ArithmeticException`, `ArrayIndexOutOfBoundsException`.',
       '- `Error` = **serious JVM failures** (don’t catch): `OutOfMemoryError`, `StackOverflowError`.',
     ].join('\n'),
-    codeSnippet: `import java.io.FileReader;
-import java.io.IOException;
-
-public class CheckedVsUncheckedDemo {
-    // CHECKED: compiler FORCES 'throws IOException' or try-catch
-    public void readConfig() throws IOException {
-        try (FileReader reader = new FileReader("app.properties")) {
-            System.out.println(reader.read()); // May fail due to missing file / disk error
-        }
+    codeSnippet: `// CHECKED exception: compiler FORCES 'throws IOException' or try-catch!
+String readConfig() throws IOException {
+    try (FileReader reader = new FileReader("app.properties")) {
+        int ch = reader.read(); // May fail due to missing file / disk error
+        return ch == -1 ? "" : String.valueOf((char) ch);
     }
+}
 
-    // UNCHECKED: compiler does NOT force handling
-    public int divide(int a, int b) {
-        if (b == 0) {
-            throw new IllegalArgumentException("Divisor cannot be zero"); // RuntimeException
-        }
-        return a / b; // Without guard, throws ArithmeticException at runtime
+// UNCHECKED exception: compiler does NOT force handling
+int divide(int a, int b) {
+    if (b == 0) {
+        throw new IllegalArgumentException("Divisor cannot be zero"); // RuntimeException
     }
+    return a / b; // Without guard, throws ArithmeticException at runtime
 }`,
     followUps: [
       {
@@ -606,14 +602,18 @@ public ResponseEntity<ErrorResponse> handleDbFailure(DataAccessResourceFailureEx
     mentalModel:
       'One of the **most famous Spring Boot interview traps**! By default, `@Transactional` rolls back **only** on unchecked exceptions (`RuntimeException` and `Error`). If a method throws a checked exception like `IOException`, Spring **commits the transaction anyway** unless you explicitly write `@Transactional(rollbackFor = Exception.class)` (or wrap it in a `RuntimeException`).',
     answerMarkdown: 'Default rollback covers only `RuntimeException` and `Error`. Add `@Transactional(rollbackFor = Exception.class)` whenever a transactional method can throw checked exceptions.',
-    codeSnippet: `@Transactional // TRAP: IOException will NOT trigger rollback!
+    codeSnippet: `// Spring @Transactional default rollback trap!
+@Transactional // TRAP: IOException is CHECKED -> does NOT trigger rollback by default!
 public void saveAndUpload(Order order) throws IOException {
-    orderRepo.save(order);   // STAYS COMMITTED in DB!
+    orderRepo.save(order);   // STAYS COMMITTED in DB even if upload fails!
     storage.upload(order);   // Throws checked IOException
 }
 
-@Transactional(rollbackFor = Exception.class) // FIX!
-public void saveAndUploadSafe(Order order) throws IOException { ... }`,
+@Transactional(rollbackFor = Exception.class) // FIX: roll back on checked exceptions too!
+public void saveAndUploadSafe(Order order) throws IOException {
+    orderRepo.save(order);   // Properly ROLLED BACK if upload throws IOException!
+    storage.upload(order);
+}`,
     options: [
       { id: 'A', text: 'Spring rolls back the transaction automatically' },
       { id: 'B', text: 'Spring commits the saved entity unless `rollbackFor` is specified' },
@@ -659,10 +659,16 @@ class ChildProcessor extends BaseProcessor {
     mentalModel:
       'Interviewers love slipping `ClassNotFoundException` or `InterruptedException` alongside `NoClassDefFoundError` and `IllegalArgumentException`! **`InterruptedException`** extends `Exception` directly (checked). `NullPointerException` and `IllegalArgumentException` extend `RuntimeException` (unchecked), and `StackOverflowError` extends `Error` (unchecked).',
     answerMarkdown: '`InterruptedException` is checked (thrown by `Thread.sleep()`, `BlockingQueue.take()`, etc.). Always restore the interrupt flag via `Thread.currentThread().interrupt()` when catching it.',
-    codeSnippet: `try {
+    codeSnippet: `// InterruptedException is a CHECKED exception (extends Exception directly!)
+// Thrown by blocking calls: Thread.sleep(), Object.wait(), BlockingQueue.take()
+try {
     Thread.sleep(500);
-} catch (InterruptedException e) { // CHECKED!
-    Thread.currentThread().interrupt(); // Restore interrupted status
+} catch (InterruptedException e) {
+    // IMPORTANT: catching InterruptedException CLEARS the interrupt flag!
+    // Always restore it so higher-level code knows cancellation was requested:
+    Thread.currentThread().interrupt();
+    System.out.println("Sleep interrupted; flag restored = "
+        + Thread.currentThread().isInterrupted()); // true
 }`,
     options: [
       { id: 'A', text: '`NullPointerException`' },

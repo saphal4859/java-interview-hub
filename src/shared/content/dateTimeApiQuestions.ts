@@ -67,10 +67,14 @@ export const DATE_TIME_API_QUESTIONS: Question[] = [
       '- **Why introduced:** Legacy `Date`/`Calendar`/`SimpleDateFormat` were mutable, thread-unsafe, 0-indexed-month confusing, and lacked clean time-zone & DST handling.',
     ].join('\n'),
     codeSnippet: `// WITHOUT java.time (legacy pain — mutable, year offset 1900, month 0-indexed!):
-Date old = new Date(126, 11, 29); // Year = 1900+126 = 2026, Month 11 = DECEMBER! (Confusing!)
+Date legacy = new Date(126, 11, 29); // Year = 1900 + 126 = 2026, Month 11 = DECEMBER!
+legacy.setMonth(0);                  // Mutates the object in place! (hidden shared-state bug)
 
-// WITH java.time (immutable, thread-safe, 1-indexed months, readable!):
-LocalDate today = LocalDate.of(2026, Month.DECEMBER, 29); // Or LocalDate.of(2026, 12, 29)`,
+// WITH java.time (immutable, thread-safe, 1-indexed months, crystal clear!):
+LocalDate today = LocalDate.of(2026, Month.DECEMBER, 29); // or LocalDate.of(2026, 12, 29)
+LocalDate nextWeek = today.plusDays(7);                   // Returns NEW object!
+System.out.println(today);    // 2026-12-29 (unchanged!)
+System.out.println(nextWeek); // 2027-01-05`,
     rubric: ['Names java.time / JSR-310', 'Explains flaws of Date/Calendar/SimpleDateFormat'],
     tags: ['DateTime', 'Java8', 'Fundamentals'],
   }),
@@ -92,12 +96,17 @@ LocalDate today = LocalDate.of(2026, Month.DECEMBER, 29); // Or LocalDate.of(202
       '| **Time zones / DST** | Confusing, error-prone | Clean `ZoneId`, `ZonedDateTime`, `OffsetDateTime` |',
       '| **API design** | Imperative `cal.add(...)` | Fluent `date.plusDays(7).withYear(2027)` |',
     ].join('\n'),
-    codeSnippet: `// Safe to share globally across ALL threads in Spring Boot!
+    codeSnippet: `// Thread-safe reusable formatter (unlike SimpleDateFormat which corrupts dates under load!)
 private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;
 
-// Immutable chaining (original 'base' stays completely unchanged!):
+// Immutable fluent chaining — original 'base' stays completely untouched!
 LocalDate base = LocalDate.of(2026, 12, 1);
-LocalDate nextBilling = base.plusMonths(1).withDayOfMonth(15); // 2027-01-15`,
+LocalDate nextBilling = base
+    .plusMonths(1)       // 2027-01-01
+    .withDayOfMonth(15); // 2027-01-15
+
+System.out.println("Original: " + base.format(ISO_DATE));        // 2026-12-01
+System.out.println("Next:     " + nextBilling.format(ISO_DATE)); // 2027-01-15`,
     rubric: ['Covers immutability, thread-safe formatter, 1-indexed months, nanosecond precision, and time zones'],
     tags: ['DateTime', 'Comparison'],
   }),
@@ -116,11 +125,16 @@ LocalDate nextBilling = base.plusMonths(1).withDayOfMonth(15); // 2027-01-15`,
       '| **`LocalTime`** | `HH:mm:ss.nnn` | No | Office hours, daily cron cutoffs |',
       '| **`LocalDateTime`** | `YYYY-MM-DDTHH:mm:ss.nnn` | No | Local calendar appointment (combine with `ZoneId`!) |',
     ].join('\n'),
-    codeSnippet: `LocalDate date = LocalDate.of(2026, 12, 29);                // 2026-12-29
-LocalTime time = LocalTime.of(14, 30, 0);                   // 14:30
-LocalDateTime dt = LocalDateTime.of(date, time);            // 2026-12-29T14:30
+    codeSnippet: `// None of the "Local*" classes carry a time zone or UTC offset!
+LocalDate date = LocalDate.of(2026, 12, 29);        // Date only: 2026-12-29
+LocalTime time = LocalTime.of(14, 30, 0);           // Time only: 14:30
+LocalDateTime dt = LocalDateTime.of(date, time);    // Combined:  2026-12-29T14:30
 
-// Tip: For database audit columns (created_at, updated_at), prefer Instant or OffsetDateTime!`,
+// You can also extract parts easily:
+System.out.println(dt.toLocalDate()); // 2026-12-29
+System.out.println(dt.toLocalTime()); // 14:30
+
+// Backend tip: for DB audit columns (created_at, updated_at), prefer Instant or OffsetDateTime!`,
     rubric: ['Distinguishes date, time, datetime + stresses none carry a time zone'],
     tags: ['DateTime', 'Comparison'],
   }),
@@ -139,13 +153,18 @@ LocalDateTime dt = LocalDateTime.of(date, time);            // 2026-12-29T14:30
       '| **Handles DST rules?** | **No** (fixed offset forever) | **Yes** (auto-adjusts offset on DST!) |',
       '| **Best for** | **REST JSON payloads, DB `TIMESTAMPTZ`, Kafka events** | **User calendars, flight times, recurring reminders** |',
     ].join('\n'),
-    codeSnippet: `// OffsetDateTime: fixed offset (+05:30) — great for REST APIs & SQL TIMESTAMPTZ!
+    codeSnippet: `// OffsetDateTime: fixed UTC offset (+05:30) — NO DST rules!
+// Ideal for REST JSON payloads, Kafka events, and SQL TIMESTAMPTZ columns.
 OffsetDateTime odt = OffsetDateTime.of(2026, 12, 29, 10, 0, 0, 0, ZoneOffset.of("+05:30"));
+System.out.println(odt); // 2026-12-29T10:00+05:30
 
-// ZonedDateTime: full region rules — handles Daylight Saving Time automatically!
+// ZonedDateTime: full IANA region rules — handles DST automatically!
 ZoneId ny = ZoneId.of("America/New_York");
-ZonedDateTime beforeDst = ZonedDateTime.of(2026, 3, 7, 12, 0, 0, 0, ny);  // -05:00 (EST)
-ZonedDateTime afterDst  = beforeDst.plusDays(1);                          // -04:00 (EDT)!`,
+ZonedDateTime beforeDst = ZonedDateTime.of(2026, 3, 7, 12, 0, 0, 0, ny); // -05:00 (EST)
+ZonedDateTime afterDst  = beforeDst.plusDays(1);                         // -04:00 (EDT)!
+
+System.out.println("Before DST: " + beforeDst); // 2026-03-07T12:00-05:00[America/New_York]
+System.out.println("After DST:  " + afterDst);  // 2026-03-08T12:00-04:00[America/New_York]`,
     rubric: ['Fixed ZoneOffset vs full IANA ZoneId + DST handling', 'Backend use case guidance (DB/API vs calendar)'],
     tags: ['DateTime', 'TimeZones', 'Comparison'],
   }),
@@ -163,12 +182,20 @@ ZonedDateTime afterDst  = beforeDst.plusDays(1);                          // -04
       '- **Conversion:** `instant.atZone(ZoneId.of("Asia/Kolkata"))` → `ZonedDateTime`.',
       '- **Limitation:** Does **not** support calendar units like `plusMonths()` or `plusYears()` (throws **`UnsupportedTemporalTypeException`** — convert to `ZonedDateTime` first!).',
     ].join('\n'),
-    codeSnippet: `Instant now = Instant.now();                       // e.g. 2026-12-29T06:18:43.123Z
+    codeSnippet: `// Instant = unambiguous UTC machine timestamp (seconds + nanos since 1970-01-01T00:00:00Z)
+Instant now = Instant.now();                          // e.g. 2026-12-29T06:18:43.123Z
 long epochMillis = now.toEpochMilli();
-Instant expiresAt = now.plus(Duration.ofMinutes(15)); // JWT expiration!
+Instant expiresAt = now.plus(Duration.ofMinutes(15)); // e.g. JWT expiry time
 
-// Convert UTC Instant to user's timezone ONLY for display:
-ZonedDateTime ist = now.atZone(ZoneId.of("Asia/Kolkata"));`,
+System.out.println("UTC now: " + now);
+System.out.println("Expired? " + Instant.now().isAfter(expiresAt)); // false
+
+// Convert UTC Instant to a human timezone ONLY at the display edge:
+ZonedDateTime ist = now.atZone(ZoneId.of("Asia/Kolkata"));
+System.out.println("IST display: " + ist);
+
+// TRAP: Instant does NOT support calendar months/years:
+// now.plus(1, ChronoUnit.MONTHS); // Throws UnsupportedTemporalTypeException!`,
     rubric: ['Explains UTC epoch point (seconds+nanos)', 'Mentions backend storage + no month/year arithmetic'],
     tags: ['DateTime', 'Instant'],
   }),
@@ -188,16 +215,21 @@ ZonedDateTime ist = now.atZone(ZoneId.of("Asia/Kolkata"));`,
       '| **DST / Leap-year aware?** | **Yes** (`plus(Period.ofDays(1))` = next calendar day!) | Fixed 24h (`plus(Duration.ofDays(1))` = exact 86,400s!) |',
       '| **Typical use** | Age calculation, subscription term | HTTP timeouts, cache TTLs, latency |',
     ].join('\n'),
-    codeSnippet: `// Period: date-based (calendar units)
+    codeSnippet: `// Period: HUMAN CALENDAR units (years, months, days) — use with LocalDate
 Period age = Period.between(LocalDate.of(1998, 5, 10), LocalDate.of(2026, 12, 29));
-// age.getYears() == 28, age.getMonths() == 7, age.getDays() == 19
+System.out.printf("%dy %dm %dd%n", age.getYears(), age.getMonths(), age.getDays());
+// Output: 28y 7m 19d
 
-// Duration: time-based (exact elapsed seconds/nanos)
-Duration timeout = Duration.ofSeconds(30);
-Duration elapsed = Duration.between(startInstant, endInstant);
-long ms = elapsed.toMillis();
+// Duration: EXACT ELAPSED TIME (hours, minutes, seconds, nanos) — use with Instant/LocalTime
+Instant start = Instant.now();
+// ... simulate work ...
+Instant end = start.plusMillis(250);
+Duration elapsed = Duration.between(start, end);
+System.out.println("Latency ms: " + elapsed.toMillis()); // Latency ms: 250
 
-// TRAP: Duration.between(LocalDate, LocalDate) throws UnsupportedTemporalTypeException!`,
+// TRAP: Duration cannot measure LocalDate (no seconds/nanos field!)
+// Duration.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 2));
+// -> Throws UnsupportedTemporalTypeException!`,
     rubric: ['Distinguishes date-based Period vs time-based Duration + DST nuance + trap'],
     tags: ['DateTime', 'Period', 'Duration', 'Comparison'],
   }),
@@ -215,14 +247,24 @@ long ms = elapsed.toMillis();
       '- **Thread-safe:** Share as **`private static final`** (replaces thread-unsafe `SimpleDateFormat`!).',
       '- **Case traps:** `yyyy` (NOT `YYYY`!) · `MM` = month (`mm` = minutes!) · `HH` = 24-hour (`hh` = 12-hour!).',
     ].join('\n'),
-    codeSnippet: `// Thread-safe reusable constant:
+    codeSnippet: `// Safe to declare once and share across ALL threads in your app!
+// Pattern watch-outs:
+//   yyyy = calendar year (NOT YYYY week-year!)
+//   MM   = month 01..12  (mm = minutes 00..59!)
+//   HH   = 24-hour 00..23 (hh = 12-hour 01..12!)
 private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
 
-// Format: LocalDateTime -> String
-String text = LocalDateTime.of(2026, 12, 29, 14, 30).format(FMT); // "29-12-2026 14:30"
+// 1. Format: LocalDateTime -> String
+LocalDateTime dt = LocalDateTime.of(2026, 12, 29, 14, 30);
+String text = dt.format(FMT);
+System.out.println("Formatted: " + text);   // Formatted: 29-12-2026 14:30
 
-// Parse: String -> LocalDateTime (throws DateTimeParseException if invalid!)
-LocalDateTime parsed = LocalDateTime.parse("29-12-2026 14:30", FMT);`,
+// 2. Parse: String -> LocalDateTime
+LocalDateTime parsed = LocalDateTime.parse("29-12-2026 14:30", FMT);
+System.out.println("Parsed:    " + parsed); // Parsed:    2026-12-29T14:30
+
+// Bad input throws DateTimeParseException (unchecked!)
+// LocalDateTime.parse("not-a-date", FMT);`,
     rubric: ['Shows format() and parse() + thread-safety + yyyy/MM/HH case traps'],
     tags: ['DateTime', 'DateTimeFormatter', 'Trap'],
   }),
@@ -239,12 +281,16 @@ LocalDateTime parsed = LocalDateTime.parse("29-12-2026 14:30", FMT);`,
       '- **Thread-safe?** **Yes** — safe to share freely across threads (including `DateTimeFormatter`!).',
       '- **Common bug:** Ignoring the return value (`d.plusDays(1);` is a no-op!).',
     ].join('\n'),
-    codeSnippet: `LocalDate d = LocalDate.of(2026, 12, 29);
-d.plusDays(5);                   // Ignored! Return value discarded!
-System.out.println(d);           // STILL 2026-12-29!
+    codeSnippet: `LocalDate original = LocalDate.of(2026, 12, 29);
 
-LocalDate updated = d.plusDays(5); // Must assign the new immutable instance!
-System.out.println(updated);     // 2027-01-03`,
+// BUG: calling plusDays() WITHOUT capturing the returned object does NOTHING!
+original.plusDays(5);
+System.out.println("Still unchanged: " + original); // 2026-12-29!
+
+// FIX: always assign the returned immutable instance!
+LocalDate updated = original.plusDays(5);
+System.out.println("Updated:         " + updated);  // 2027-01-03
+System.out.println("Original intact: " + original); // 2026-12-29`,
     rubric: ['Confirms immutable & thread-safe + warns about ignoring return value'],
     tags: ['DateTime', 'Immutability', 'Concurrency'],
   }),
@@ -263,11 +309,18 @@ System.out.println(updated);     // 2027-01-03`,
     ].join('\n'),
     codeSnippet: `LocalDate today = LocalDate.of(2026, 12, 29);
 
-LocalDate inTwoWeeks  = today.plusWeeks(2);         // 2027-01-12 (relative +)
-LocalDate lastQuarter = today.minusMonths(3);       // 2026-09-29 (relative -)
-LocalDate monthStart  = today.withDayOfMonth(1);    // 2026-12-01 (absolute set)
-LocalDate monthEnd    = today.with(TemporalAdjusters.lastDayOfMonth()); // 2026-12-31
-LocalDate nextMonday  = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY));`,
+// Relative shifts (plus / minus):
+LocalDate inTwoWeeks  = today.plusWeeks(2);    // 2027-01-12
+LocalDate lastQuarter = today.minusMonths(3);  // 2026-09-29
+
+// Absolute replacement (with*):
+LocalDate monthStart  = today.withDayOfMonth(1); // 2026-12-01
+LocalDate nextYear    = today.withYear(2027);    // 2027-12-29
+
+// Smart calendar rules using TemporalAdjusters:
+LocalDate monthEnd   = today.with(TemporalAdjusters.lastDayOfMonth());      // 2026-12-31
+LocalDate nextMonday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY));// 2027-01-04
+System.out.println(monthEnd + " | " + nextMonday);`,
     rubric: ['Distinguishes relative plus/minus vs absolute with + TemporalAdjusters'],
     tags: ['DateTime', 'API'],
   }),
@@ -286,12 +339,19 @@ LocalDate nextMonday  = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY));`,
       '| **DST / historical rules?** | **No** (constant offset) | **Yes** (`ZoneRules` tracks DST!) |',
       '| **Used by** | `OffsetDateTime`, `OffsetTime` | `ZonedDateTime`, `Instant.atZone()` |',
     ].join('\n'),
-    codeSnippet: `ZoneOffset offset = ZoneOffset.of("+05:30");         // Fixed offset (no DST rules)
-ZoneId istZone    = ZoneId.of("Asia/Kolkata");       // IANA region ID
-ZoneId nyZone     = ZoneId.of("America/New_York");   // -05:00 in winter, -04:00 in summer!
+    codeSnippet: `// ZoneOffset: FIXED numeric delta from UTC (extends ZoneId, NO DST rules)
+ZoneOffset offset = ZoneOffset.of("+05:30");
 
-System.out.println(nyZone.getRules().getOffset(Instant.parse("2026-01-15T00:00:00Z"))); // -05:00
-System.out.println(nyZone.getRules().getOffset(Instant.parse("2026-07-15T00:00:00Z"))); // -04:00`,
+// ZoneId: full IANA region carrying historical & DST offset rules
+ZoneId istZone = ZoneId.of("Asia/Kolkata");       // Always +05:30 (no DST)
+ZoneId nyZone  = ZoneId.of("America/New_York");   // Changes between -05:00 and -04:00!
+
+Instant winter = Instant.parse("2026-01-15T00:00:00Z");
+Instant summer = Instant.parse("2026-07-15T00:00:00Z");
+
+System.out.println("NY winter offset: " + nyZone.getRules().getOffset(winter)); // -05:00 (EST)
+System.out.println("NY summer offset: " + nyZone.getRules().getOffset(summer)); // -04:00 (EDT)
+System.out.println("IST winter offset: " + istZone.getRules().getOffset(winter)); // +05:30`,
     rubric: ['Notes ZoneOffset extends ZoneId', 'Contrasts fixed delta vs IANA region/DST rules'],
     tags: ['DateTime', 'TimeZones', 'Comparison'],
   }),
@@ -312,10 +372,14 @@ System.out.println(nyZone.getRules().getOffset(Instant.parse("2026-07-15T00:00:0
     codeSnippet: `LocalDate start = LocalDate.of(2026, 1, 1);
 LocalDate end   = LocalDate.of(2026, 3, 1);
 
-long totalDays = ChronoUnit.DAYS.between(start, end); // 59 (CORRECT total days!)
+// CORRECT: ChronoUnit.DAYS.between() counts ALL elapsed days across months!
+long totalDays = ChronoUnit.DAYS.between(start, end);
+System.out.println("Total days (ChronoUnit): " + totalDays); // 59
 
-// TRAP: Period.getDays() returns ONLY the days remainder component!
-int trapDays = Period.between(start, end).getDays();  // 0 (P2M0D — WRONG for total days!)`,
+// TRAP: Period.between().getDays() returns ONLY the days remainder!
+Period p = Period.between(start, end);
+System.out.println("Period object:           " + p);           // P2M (2 months, 0 days)
+System.out.println("p.getDays() (WRONG!):    " + p.getDays()); // 0!`,
     rubric: ['Uses ChronoUnit.DAYS.between()', 'Warns against Period.between().getDays() trap'],
     tags: ['DateTime', 'ChronoUnit', 'Scenario', 'Trap'],
   }),
@@ -331,10 +395,16 @@ int trapDays = Period.between(start, end).getDays();  // 0 (P2M0D — WRONG for 
       '- **Basic:** `LocalDate.now().plusDays(30)`.',
       '- **Production best practice:** Pass explicit **`ZoneId`** (or inject `java.time.Clock` for deterministic unit tests!).',
     ].join('\n'),
-    codeSnippet: `LocalDate in30Days = LocalDate.now().plusDays(30);
+    codeSnippet: `// Basic (uses JVM default timezone — risky in UTC Docker/Kubernetes pods!)
+LocalDate in30Days = LocalDate.now().plusDays(30);
 
-// Production-safe on UTC cloud servers (explicit timezone):
-LocalDate in30DaysIst = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(30);`,
+// Production-safe: pass explicit business ZoneId
+LocalDate in30DaysIst = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(30);
+
+// Best for unit tests: inject Clock so tests never flake at midnight!
+Clock fixedClock = Clock.fixed(Instant.parse("2026-12-29T00:00:00Z"), ZoneOffset.UTC);
+LocalDate deterministic = LocalDate.now(fixedClock).plusDays(30);
+System.out.println(deterministic); // Always 2027-01-28!`,
     rubric: ['Uses plusDays(30)', 'Mentions explicit ZoneId / injectable Clock'],
     tags: ['DateTime', 'LocalDate', 'Scenario'],
   }),
@@ -354,12 +424,16 @@ LocalDate in30DaysIst = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(30);`,
     2026, 12, 29, 18, 30, 0, 0, ZoneId.of("Asia/Kolkata")
 );
 
-// Convert SAME moment in time to New York (shifts clock from 18:30 to 08:00 EST):
+// RIGHT: withZoneSameInstant() keeps the SAME global moment and shifts the clock!
 ZonedDateTime nyTime = istTime.withZoneSameInstant(ZoneId.of("America/New_York"));
-// istTime.toInstant().equals(nyTime.toInstant()) == true!
+System.out.println("IST: " + istTime); // 2026-12-29T18:30+05:30[Asia/Kolkata]
+System.out.println("NY:  " + nyTime);  // 2026-12-29T08:00-05:00[America/New_York]
+System.out.println("Same instant? " + istTime.toInstant().equals(nyTime.toInstant())); // true!
 
-// Compare with withZoneSameLocal (keeps 18:30, DIFFERENT instant!):
-ZonedDateTime wrong = istTime.withZoneSameLocal(ZoneId.of("America/New_York")); // 18:30 EST!`,
+// WRONG for conversion: withZoneSameLocal() keeps 18:30 digits (DIFFERENT moment!)
+ZonedDateTime shifted = istTime.withZoneSameLocal(ZoneId.of("America/New_York"));
+System.out.println("Same local: " + shifted); // 2026-12-29T18:30-05:00[America/New_York]
+System.out.println("Same instant? " + istTime.toInstant().equals(shifted.toInstant())); // false!`,
     rubric: ['Uses withZoneSameInstant()', 'Contrasts withZoneSameLocal()'],
     tags: ['DateTime', 'TimeZones', 'Scenario', 'Trap'],
   }),
@@ -376,7 +450,7 @@ ZonedDateTime wrong = istTime.withZoneSameLocal(ZoneId.of("America/New_York")); 
       '- **Validation:** Reject `dob == null` or `dob.isAfter(today)`.',
       '- **Full breakdown:** `p.getYears()`, `p.getMonths()`, `p.getDays()`.',
     ].join('\n'),
-    codeSnippet: `public static int calculateAge(LocalDate dob, LocalDate today) {
+    codeSnippet: `int calculateAge(LocalDate dob, LocalDate today) {
     Objects.requireNonNull(dob, "dob must not be null");
     if (dob.isAfter(today)) {
         throw new IllegalArgumentException("Date of birth cannot be in the future");
@@ -384,7 +458,13 @@ ZonedDateTime wrong = istTime.withZoneSameLocal(ZoneId.of("America/New_York")); 
     return Period.between(dob, today).getYears();
 }
 
-// Born 1995-12-30, today 2026-12-29 -> returns 30 (birthday tomorrow -> turns 31 next day!)`,
+LocalDate today = LocalDate.of(2026, 12, 29);
+System.out.println(calculateAge(LocalDate.of(1995, 12, 28), today)); // 31 (birthday passed)
+System.out.println(calculateAge(LocalDate.of(1995, 12, 30), today)); // 30 (birthday tomorrow!)
+
+// Full breakdown (years, months, days):
+Period full = Period.between(LocalDate.of(1995, 12, 30), today);
+System.out.printf("%dy %dm %dd%n", full.getYears(), full.getMonths(), full.getDays()); // 30y 11m 29d`,
     rubric: ['Uses Period.between(dob, today).getYears()', 'Includes future-date / null guard'],
     tags: ['DateTime', 'Period', 'Scenario'],
   }),
@@ -401,12 +481,17 @@ ZonedDateTime wrong = istTime.withZoneSameLocal(ZoneId.of("America/New_York")); 
       '2. Format: `String iso = date.format(DateTimeFormatter.ISO_LOCAL_DATE);` → **`"2026-12-29"`**.',
       '3. **Gotcha:** Always lowercase **`yyyy`** (never `YYYY`!) and uppercase **`MM`** (never `mm`!).',
     ].join('\n'),
-    codeSnippet: `private static final DateTimeFormatter INPUT_FMT  = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+    codeSnippet: `// Reusable, thread-safe formatters (always lowercase yyyy, uppercase MM!)
+private static final DateTimeFormatter INPUT_FMT  = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 private static final DateTimeFormatter OUTPUT_FMT = DateTimeFormatter.ISO_LOCAL_DATE; // yyyy-MM-dd
 
-public static String reformat(String input) {
-    LocalDate date = LocalDate.parse(input, INPUT_FMT); // Throws DateTimeParseException on bad text
-    return date.format(OUTPUT_FMT);                     // "29-12-2026" -> "2026-12-29"
+String raw = "29-12-2026";
+try {
+    LocalDate date = LocalDate.parse(raw, INPUT_FMT);
+    String iso = date.format(OUTPUT_FMT);
+    System.out.println(raw + " -> " + iso); // 29-12-2026 -> 2026-12-29
+} catch (DateTimeParseException e) {
+    System.out.println("Invalid date input: " + raw);
 }`,
     rubric: ['Parses dd-MM-yyyy into LocalDate', 'Formats to yyyy-MM-dd via ISO_LOCAL_DATE / ofPattern'],
     tags: ['DateTime', 'DateTimeFormatter', 'Scenario'],
@@ -421,10 +506,13 @@ public static String reformat(String input) {
     mentalModel:
       'From `2026-01-01` to `2026-03-01` is **exact 2 months, 0 days** (`P2M`). So `.getDays()` returns **`0`**, **NOT `59`**! Always use `ChronoUnit.DAYS.between(start, end)` for total elapsed days.',
     answerMarkdown: 'Returns **`0`** (`P2M0D`). Use **`ChronoUnit.DAYS.between(start, end)`** to get **`59`** total days.',
-    codeSnippet: `Period p = Period.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 1));
-System.out.println(p);            // P2M
-System.out.println(p.getDays());  // 0! (NOT 59!)
-System.out.println(ChronoUnit.DAYS.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 1))); // 59!`,
+    codeSnippet: `LocalDate start = LocalDate.of(2026, 1, 1);
+LocalDate end   = LocalDate.of(2026, 3, 1);
+
+Period p = Period.between(start, end);
+System.out.println(p);                                  // P2M
+System.out.println("p.getDays(): " + p.getDays());      // 0! (remainder only!)
+System.out.println("Total days:  " + ChronoUnit.DAYS.between(start, end)); // 59!`,
     options: [
       { id: 'A', text: '`59`' },
       { id: 'B', text: '`60`' },
@@ -444,9 +532,15 @@ System.out.println(ChronoUnit.DAYS.between(LocalDate.of(2026, 1, 1), LocalDate.o
     mentalModel:
       'One of the **most expensive real-world Java date bugs**! Uppercase **`YYYY`** is **week-based year**, NOT calendar year! For dates in the last week of December (like Dec 29, 2026 in US locale where that week contains Jan 1, 2027), **`"dd-MM-YYYY"` prints `"29-12-2027"`** — jumping **1 full year into the future!** Always use lowercase **`yyyy`**!',
     answerMarkdown: 'Uppercase **`YYYY`** is **week-based year**, causing late-December dates to format with **next year** (e.g., `2027` instead of `2026`). Always use lowercase **`yyyy`**!',
-    codeSnippet: `LocalDate d = LocalDate.of(2026, 12, 29);
-// DateTimeFormatter.ofPattern("dd-MM-YYYY", Locale.US).format(d) -> "29-12-2027" (BUG!)
-// DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.US).format(d) -> "29-12-2026" (CORRECT!)`,
+    codeSnippet: `LocalDate dec29 = LocalDate.of(2026, 12, 29);
+
+// BUG: uppercase YYYY = week-based year (can jump Dec 29 into NEXT year!)
+String wrong = DateTimeFormatter.ofPattern("dd-MM-YYYY", Locale.US).format(dec29);
+System.out.println("WRONG (YYYY): " + wrong); // 29-12-2027!
+
+// CORRECT: lowercase yyyy = calendar year!
+String right = DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.US).format(dec29);
+System.out.println("RIGHT (yyyy): " + right); // 29-12-2026!`,
     options: [
       { id: 'A', text: 'It prints a 2-digit year instead of 4 digits' },
       { id: 'B', text: '`YYYY` is the week-based year, which can jump late-December dates into the next year' },
@@ -466,12 +560,18 @@ System.out.println(ChronoUnit.DAYS.between(LocalDate.of(2026, 1, 1), LocalDate.o
     mentalModel:
       'Sneaky validation trap! With `DateTimeFormatter.ofPattern(...)`, the default resolver style is **`SMART`**, which silently adjusts invalid dates like `"30-02-2026"` down to **`2026-02-28`** instead of rejecting them! To strictly reject impossible dates (like Feb 30), chain **`.withResolverStyle(ResolverStyle.STRICT)`** — **and use `uuuu` instead of `yyyy`** (since `STRICT` requires era `G` with `y`!).',
     answerMarkdown: 'Default `ResolverStyle.SMART` on `ofPattern()` **silently clamps `"30-02-2026"` to `2026-02-28`**. Use **`ResolverStyle.STRICT`** (with `uuuu`) to reject impossible dates!',
-    codeSnippet: `DateTimeFormatter smart = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+    codeSnippet: `// Default resolver is SMART: silently clamps impossible dates like Feb 30 -> Feb 28!
+DateTimeFormatter smart = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 System.out.println(LocalDate.parse("30-02-2026", smart)); // 2026-02-28 (silently clamped!)
 
+// STRICT rejects impossible dates (NOTE: use 'uuuu' instead of 'yyyy' with STRICT!)
 DateTimeFormatter strict = DateTimeFormatter.ofPattern("dd-MM-uuuu")
     .withResolverStyle(ResolverStyle.STRICT);
-// LocalDate.parse("30-02-2026", strict); // Throws DateTimeParseException!`,
+try {
+    LocalDate.parse("30-02-2026", strict);
+} catch (DateTimeParseException e) {
+    System.out.println("STRICT properly rejected Feb 30!");
+}`,
     options: [
       { id: 'A', text: '`ofPattern()` defaults to `STRICT` and rejects Feb 30' },
       { id: 'B', text: '`ofPattern()` defaults to `SMART` and silently clamps `"30-02-2026"` to `2026-02-28`' },
@@ -491,8 +591,15 @@ DateTimeFormatter strict = DateTimeFormatter.ofPattern("dd-MM-uuuu")
     mentalModel:
       '`Duration` works strictly on **time-based** temporals (with seconds/nanos). Because `LocalDate` has **no time component**, calling `Duration.between()` on two `LocalDate`s throws **`UnsupportedTemporalTypeException: Unsupported unit: Seconds`**! Use **`Period.between()`** or **`ChronoUnit.DAYS.between()`** instead.',
     answerMarkdown: 'Throws **`UnsupportedTemporalTypeException: Unsupported unit: Seconds`** — use `Period.between()` or `ChronoUnit.DAYS.between()` for `LocalDate`.',
-    codeSnippet: `// Duration.between(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 2));
-// Throws: UnsupportedTemporalTypeException: Unsupported unit: Seconds!`,
+    codeSnippet: `LocalDate d1 = LocalDate.of(2026, 1, 1);
+LocalDate d2 = LocalDate.of(2026, 1, 2);
+
+// Duration requires time units (seconds/nanos) -> fails on LocalDate at runtime!
+// Duration.between(d1, d2); // Throws UnsupportedTemporalTypeException: Unsupported unit: Seconds
+
+// Use Period.between() or ChronoUnit.DAYS.between() instead:
+System.out.println(Period.between(d1, d2));            // P1D
+System.out.println(ChronoUnit.DAYS.between(d1, d2));   // 1`,
     options: [
       { id: 'A', text: 'Returns `PT24H`' },
       { id: 'B', text: 'Returns `P1D`' },

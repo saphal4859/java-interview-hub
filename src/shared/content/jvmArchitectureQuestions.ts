@@ -128,15 +128,15 @@ System.out.println(System.getProperty("java.version"));    // 21`,
       '  2. **Visibility:** Child can see parent-loaded classes; **parent cannot see child-loaded classes**.',
       '  3. **Uniqueness:** A class is loaded **at most once** by the same ClassLoader.',
     ].join('\n'),
-    codeSnippet: `// Inspect the Parent Delegation chain live:
+    codeSnippet: `// Inspect the Parent Delegation chain live at runtime:
 ClassLoader app = JVMArchitecture.class.getClassLoader();
 ClassLoader platform = app.getParent();
-ClassLoader bootstrap = platform.getParent(); // null (implemented in native C++!)
+ClassLoader bootstrap = platform.getParent(); // Implemented in native C++ -> prints null!
 
-System.out.println(app);       // jdk.internal.loader.ClassLoaders$AppClassLoader
-System.out.println(platform);  // jdk.internal.loader.ClassLoaders$PlatformClassLoader
-System.out.println(bootstrap); // null
-System.out.println(String.class.getClassLoader()); // null (loaded by Bootstrap!)`,
+System.out.println("App:       " + app);       // jdk.internal.loader.ClassLoaders$AppClassLoader
+System.out.println("Platform:  " + platform);  // jdk.internal.loader.ClassLoaders$PlatformClassLoader
+System.out.println("Bootstrap: " + bootstrap); // null
+System.out.println("String CL: " + String.class.getClassLoader()); // null (Bootstrap!)`,
     rubric: ['Explains lazy loading + Parent Delegation Model', 'Covers security benefit (prevents spoofing java.lang.String)'],
     tags: ['JVM', 'ClassLoader'],
   }),
@@ -186,8 +186,15 @@ System.out.println(String.class.getClassLoader()); // null (loaded by Bootstrap!
     ].join('\n'),
     codeSnippet: `// Classic Preparation vs Initialization distinction:
 class PrepInitDemo {
-    static int x = 10;          // Preparation: x = 0   |  Initialization: x = 10
-    static boolean ready = true;// Preparation: false   |  Initialization: true
+    // Preparation phase:    x = 0, ready = false  (default zero values!)
+    // Initialization phase: x = 10, ready = true  (real assigned values!)
+    static int x = 10;
+    static boolean ready = true;
+
+    static {
+        // Runs during Initialization AFTER assignments above:
+        System.out.println("x=" + x + ", ready=" + ready); // x=10, ready=true
+    }
 }`,
     rubric: ['Distinguishes static field state and error types across all 3 phases'],
     tags: ['JVM', 'ClassLoader', 'Comparison'],
@@ -208,9 +215,10 @@ class PrepInitDemo {
       '| **Application (System)** | Platform | Java | Your app classes & Maven/Gradle JARs on classpath |',
       '| **Custom** *(optional)* | Application | Java | Plugin systems, Tomcat WAR isolation, Spring Boot `LaunchedClassLoader` |',
     ].join('\n'),
-    codeSnippet: `System.out.println(Object.class.getClassLoader());                 // null (Bootstrap)
-System.out.println(java.sql.Connection.class.getClassLoader());    // PlatformClassLoader
-System.out.println(MyApp.class.getClassLoader());                  // AppClassLoader`,
+    codeSnippet: `// Each built-in ClassLoader tier is responsible for a different module/classpath scope:
+System.out.println(Object.class.getClassLoader());              // null (Bootstrap -> java.base)
+System.out.println(java.sql.Connection.class.getClassLoader()); // PlatformClassLoader (java.sql)
+System.out.println(MyApp.class.getClassLoader());               // AppClassLoader (-classpath)`,
     rubric: ['Names all 3 tiers + Java 9 Extension->Platform rename + Bootstrap returns null'],
     tags: ['JVM', 'ClassLoader'],
   }),
@@ -231,10 +239,15 @@ System.out.println(MyApp.class.getClassLoader());                  // AppClassLo
       '  - **PC Register** → Address of current bytecode instruction.',
       '  - **Native Method Stack** → Frames for native C/C++ methods via JNI.',
     ].join('\n'),
-    codeSnippet: `// Quick ownership map:
-// [Thread 1: PC | JVM Stack | Native Stack] --\
-// [Thread 2: PC | JVM Stack | Native Stack] ---+--> [SHARED: Heap | Metaspace]
-// (Thread-local = safe; Shared Heap = needs synchronization + GC!)`,
+    codeSnippet: `// Quick JVM Runtime Data Area ownership map:
+//
+//   Thread 1 (PRIVATE): [ PC Register | JVM Stack | Native Method Stack ] --\
+//                                                                            +--> SHARED:
+//   Thread 2 (PRIVATE): [ PC Register | JVM Stack | Native Method Stack ] --/     [ Heap | Metaspace ]
+//
+// Key rule:
+//   - Stack / PC / Native Stack = thread-private (inherently thread-safe!)
+//   - Heap / Metaspace          = shared across ALL threads (needs sync + GC!)`,
     rubric: ['Accurately groups 2 shared vs 3 per-thread areas + error types'],
     tags: ['JVM', 'Memory'],
   }),
@@ -257,9 +270,12 @@ System.out.println(MyApp.class.getClassLoader());                  // AppClassLo
       '| **Error when full** | **`OutOfMemoryError: Java heap space`** | **`StackOverflowError`** |',
     ].join('\n'),
     codeSnippet: `void calculate() {
-    int count = 5;                        // Primitive '5' stored directly in STACK frame!
-    User u = new User("Asha");            // Ref 'u' on STACK  --->  User object on HEAP!
-} // Method exits: stack frame ('count' & 'u') popped instantly; User becomes GC-eligible!`,
+    int count = 5;              // Primitive '5' stored directly inside STACK frame
+    User u = new User("Asha");  // Reference 'u' on STACK  --->  User object on HEAP!
+}
+// When calculate() returns:
+//   1. Its Stack frame ('count' & 'u') pops INSTANTLY (zero GC needed!)
+//   2. The User object on the Heap now has no reachable reference -> GC-eligible!`,
     rubric: ['Compares contents, thread-sharing, lifetime, flags (-Xmx/-Xss), and OOM vs StackOverflow'],
     tags: ['JVM', 'Memory', 'Comparison'],
   }),
@@ -278,9 +294,12 @@ System.out.println(MyApp.class.getClassLoader());                  // AppClassLo
       '- **HotSpot implementation:** **PermGen** (Java ≤ 7) → **Metaspace** (Java 8+).',
     ].join('\n'),
     codeSnippet: `class OrderService {
-    static final int MAX_ITEMS = 50;      // Constant pool metadata in Metaspace
-    static List<String> cache = new ArrayList<>(); // Ref in Class<?> on Heap; List on Heap!
-    void placeOrder() { /* Bytecode lives in Method Area / Metaspace */ }
+    static final int MAX_ITEMS = 50;             // Constant metadata in Metaspace
+    static List<String> cache = new ArrayList<>();// Java 8+: ref in Class<?> on Heap; List on Heap!
+
+    void placeOrder() {
+        // Method bytecode lives in Method Area (HotSpot Metaspace)!
+    }
 }`,
     rubric: ['Explains Method Area as spec concept + contents + Java 8 static var location'],
     tags: ['JVM', 'Memory', 'Metaspace'],
@@ -305,7 +324,12 @@ System.out.println(MyApp.class.getClassLoader());                  // AppClassLo
       '*(Note: **String Pool** moved from PermGen to the **main Heap** back in **Java 7**!)*',
     ].join('\n'),
     codeSnippet: `# Good Kubernetes/container practice — always cap Metaspace explicitly!
-java -Xms512m -Xmx2g -XX:MaxMetaspaceSize=512m -jar app.jar`,
+# Without -XX:MaxMetaspaceSize, a ClassLoader leak can consume ALL container RAM
+# and trigger an OS OOM-Kill instead of a clean java.lang.OutOfMemoryError!
+java -Xms512m -Xmx2g \\
+  -XX:MaxMetaspaceSize=512m \\
+  -XX:+HeapDumpOnOutOfMemoryError \\
+  -jar app.jar`,
     codeLang: 'bash',
     rubric: ['Distinguishes spec (Method Area) vs HotSpot impl (PermGen -> Metaspace)', 'Mentions native memory + MaxMetaspaceSize + String Pool moved in Java 7'],
     tags: ['JVM', 'Metaspace', 'Comparison'],
@@ -324,9 +348,13 @@ java -Xms512m -Xmx2g -XX:MaxMetaspaceSize=512m -jar app.jar`,
       '- **Native method:** Value is **`undefined`**.',
       '- **Cannot overflow / OOM** (fixed tiny pointer size).',
     ].join('\n'),
-    codeSnippet: `// When OS switches CPU from Thread-1 to Thread-2:
-// Thread-1's PC Register remembers line bytecode #14 (e.g., invokevirtual)
-// When Thread-1 resumes, execution picks up EXACTLY at bytecode #14!`,
+    codeSnippet: `// Context-switch walkthrough using PC Register:
+//   1. Thread-1 runs bytecode #14 (invokevirtual) in OrderService.placeOrder()
+//   2. OS scheduler pauses Thread-1 to let Thread-2 run
+//   3. Thread-1's private PC Register saves bytecode offset #14
+//   4. When Thread-1 resumes, it continues EXACTLY at bytecode #14!
+//
+// Note: if Thread-1 is inside a 'native' C/C++ method, PC Register = undefined.`,
     rubric: ['Per-thread next bytecode instruction + undefined for native + no OOM'],
     tags: ['JVM', 'Memory'],
   }),
@@ -346,10 +374,14 @@ java -Xms512m -Xmx2g -XX:MaxMetaspaceSize=512m -jar app.jar`,
       '  3. **Frame Data** (link to runtime constant pool + return info + exception handlers).',
       '- **Errors:** **`StackOverflowError`** (depth exceeded) or **`OutOfMemoryError`** (cannot allocate new thread’s stack!).',
     ].join('\n'),
-    codeSnippet: `int add(int a, int b) {
-    int c = a + b; // Local var array: [0]=this, [1]=a, [2]=b, [3]=c
-    return c;      // Operand stack: pushes a, pushes b, executes 'iadd', pops sum -> c
-} // Frame popped immediately on return!`,
+    codeSnippet: `// Stack Frame created for add(3, 4):
+//   1. Local Variable Array: [0]=this, [1]=a(3), [2]=b(4), [3]=c(7)
+//   2. Operand Stack:        push 3 -> push 4 -> execute 'iadd' -> pop 7 -> store in c
+//   3. Frame Data:           constant-pool ref + return address + exception table
+int add(int a, int b) {
+    int c = a + b;
+    return c; // Stack Frame popped IMMEDIATELY on return!
+}`,
     rubric: ['Describes per-thread LIFO frames + 3 frame parts + StackOverflowError'],
     tags: ['JVM', 'Memory', 'Internals'],
   }),
@@ -366,10 +398,10 @@ java -Xms512m -Xmx2g -XX:MaxMetaspaceSize=512m -jar app.jar`,
       '- **Stores:** Call frames for **`native` C/C++ methods** bridged via JNI.',
       '- **Errors:** `StackOverflowError` / `OutOfMemoryError`.',
     ].join('\n'),
-    codeSnippet: `// Native method declarations inside java.lang.Object & java.lang.Thread
-// execute on the thread's Native Method Stack (via JNI):
-public native int hashCode();
-private native void start0();`,
+    codeSnippet: `// Example native methods declared inside JDK classes:
+// When called, their C/C++ frames run on the thread's Native Method Stack (via JNI):
+public native int hashCode();    // java.lang.Object
+private native void start0();    // java.lang.Thread (creates OS thread!)`,
     rubric: ['Explains per-thread stack for native C/C++ JNI calls'],
     tags: ['JVM', 'Memory', 'JNI'],
   }),
@@ -387,10 +419,12 @@ private native void start0();`,
       '3. **HotSpot Profiler:** Tracks method invocation & loop-back-edge counters to trigger JIT compilation.',
       '4. **Garbage Collector:** Reclaims dead Heap objects (e.g., G1 GC, ZGC).',
     ].join('\n'),
-    codeSnippet: `// Tiered Compilation in HotSpot JVM:
-// Startup  -> Interpreter (zero compile pause, fast boot)
-// Warm     -> C1 Compiler (fast compilation, basic optimizations)
-// Hot code -> C2 Compiler (aggressive inlining, escape analysis, loop unrolling!)`,
+    codeSnippet: `// HotSpot Tiered Compilation progression:
+//   Startup   -> Interpreter (executes bytecode line-by-line; instant boot!)
+//   Warm code -> C1 Compiler (fast compilation, light profiling optimizations)
+//   Hot code  -> C2 Compiler (aggressive inlining, escape analysis, loop unrolling!)
+//
+// All compiled native code is cached in the JVM Code Cache!`,
     rubric: ['Names Interpreter, JIT Compiler (+ profiler), and Garbage Collector'],
     tags: ['JVM', 'ExecutionEngine'],
   }),
@@ -407,12 +441,13 @@ private native void start0();`,
       '- **Weakness:** Slower steady-state throughput (re-interprets repeated instructions in loops/hot methods).',
       '- **JVM solution:** Hands hot methods off to the **JIT Compiler**.',
     ].join('\n'),
-    codeSnippet: `// Pure interpreter would re-translate this loop body 1,000,000 times!
-// HotSpot triggers JIT compilation after the hot-loop threshold is hit:
+    codeSnippet: `// Pure Interpreter would re-decode this loop body 1,000,000 times!
+// HotSpot tracks the loop-back-edge counter and hands it to JIT mid-execution:
 long sum = 0;
 for (int i = 0; i < 1_000_000; i++) {
-    sum += i; // Compiled to native machine code by JIT mid-execution!
-}`,
+    sum += i; // Compiled to native CPU instructions by JIT once threshold is crossed!
+}
+System.out.println("Sum: " + sum);`,
     rubric: ['Fast startup + repeated-interpretation drawback + handoff to JIT'],
     tags: ['JVM', 'ExecutionEngine'],
   }),
@@ -434,10 +469,12 @@ for (int i = 0; i < 1_000_000; i++) {
       '  - **Dead Code Elimination & Loop Unrolling**.',
       '- **Backend implication:** This is why **microservices need warm-up** after boot before hitting peak latency!',
     ].join('\n'),
-    codeSnippet: `// Example: JIT Escape Analysis optimization
+    codeSnippet: `// JIT Escape Analysis + Scalar Replacement example:
+record Point(int x, int y) {}
+
 int computePointSum() {
-    Point p = new Point(3, 4); // Never escapes this method!
-    return p.x + p.y;          // JIT can scalar-replace p onto CPU registers — ZERO Heap alloc!
+    Point p = new Point(3, 4); // NEVER returned or stored in a field (does not escape!)
+    return p.x() + p.y();      // JIT eliminates Heap allocation entirely — uses CPU registers!
 }`,
     rubric: ['Explains runtime compilation + Code Cache + Tiered C1/C2', 'Names inlining, escape analysis, and warm-up'],
     tags: ['JVM', 'JIT', 'Performance'],
@@ -564,11 +601,12 @@ java -Xmx512m MyApp`,
     mentalModel:
       'Huge real-world debugging question! **`ClassNotFoundException`** (checked `Exception`) occurs when you explicitly try to load a class by string name at runtime (e.g., **`Class.forName("com.bad.Driver")`**) and it’s not on the classpath. **`NoClassDefFoundError`** (unchecked `Error`) happens when the class **WAS present during compilation** (or loaded earlier), **but is missing from the runtime classpath** — OR its **`static {}` initializer threw an error earlier**, poisoning it for every future reference!',
     answerMarkdown: '`ClassNotFoundException` is a **checked exception** from dynamic loading (`Class.forName`). `NoClassDefFoundError` is a **`LinkageError`** when a compile-time-known class is **missing at runtime** (or previously failed static initialization).',
-    codeSnippet: `// ClassNotFoundException (checked):
-// Class.forName("com.mysql.cj.jdbc.MissingDriver");
-
-// NoClassDefFoundError (Error):
-// Compiled against Foo.class, then Foo.class deleted before running 'java App'!`,
+    codeSnippet: `# 1. ClassNotFoundException (checked Exception) — dynamic load by string name:
+#    Class.forName("com.mysql.cj.jdbc.MissingDriver");
+#
+# 2. NoClassDefFoundError (unchecked Error) — class existed at COMPILE time,
+#    but is MISSING from the runtime classpath (or its static {} failed earlier!):
+#    Compiled against Foo.class, then Foo.class deleted before running 'java App'!`,
     options: [
       { id: 'A', text: 'Both are identical unchecked errors' },
       { id: 'B', text: '`ClassNotFoundException` is a checked exception from dynamic loading; `NoClassDefFoundError` is an `Error` when a compiled class is missing (or failed init) at runtime' },

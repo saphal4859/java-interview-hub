@@ -72,16 +72,24 @@ export const WRAPPER_QUESTIONS: Question[] = [
       '3. **Utility helpers:** Parsing (`Integer.parseInt`), formatting (`Integer.toHexString`), min/max constants (`Integer.MAX_VALUE`).',
       '4. **Object-based APIs:** Synchronization, reflection, Jackson/JPA entity mappings.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT Wrapper classes:
-// List<int> scores = new ArrayList<>(); // Compile error! Generics require objects!
-// int age = null;                       // Compile error! Primitives can't be null!
+    codeSnippet: `// WITHOUT Wrapper classes (Java rejects both lines at compile time!):
+// List<int> scores = new ArrayList<>(); // Error: Generics only accept reference types (objects)!
+// int age = null;                       // Error: Primitives can never hold null!
 
 // WITH Wrapper classes:
 List<Integer> scores = new ArrayList<>();
-scores.add(95);                           // Autoboxed to Integer.valueOf(95)
+scores.add(95);                          // Compiler writes: scores.add(Integer.valueOf(95));
+scores.add(88);
+int topScore = scores.get(0);            // Compiler writes: scores.get(0).intValue() -> 95
 
-record UpdateProfileDto(Integer age) {}   // null = "don't update age", 0 = "set age to 0"
-Integer parsed = Integer.parseInt("42");  // Useful parsing helper`,
+// Real backend DTO use case — distinguishing "not provided" vs "explicitly zero":
+record UpdateProfileDto(Integer age) {}
+UpdateProfileDto keepOld = new UpdateProfileDto(null); // Client omitted 'age' -> keep DB value
+UpdateProfileDto setZero = new UpdateProfileDto(0);    // Client explicitly sent 0 -> update DB!
+
+// Built-in parsing helpers (impossible on raw int):
+int parsed = Integer.parseInt("42");     // String -> primitive int (42)
+String hex = Integer.toHexString(255);   // "ff"`,
     rubric: ['Names Wrapper pairs', 'Covers Collections/Generics, nullability, utilities, and Object APIs'],
     tags: ['Wrappers', 'Fundamentals'],
   }),
@@ -190,17 +198,18 @@ System.out.println(cached == same);        // true (both in -128..127)`,
       '- **`Integer`:** Can be `null` (defaults to `null`), ~16 bytes on Heap, works in Generics, compare with **`.equals()`**!',
     ].join('\n'),
     codeSnippet: `// Real Spring Boot REST & JPA decision:
-public class ProductFilter {
-    private Integer minPrice; // Optional query param: null means "no minimum filter"!
-    private int pageSize = 20; // Always present: defaults safely to 20
+class ProductFilter {
+    private Integer minPrice;  // Optional query param: null means "no minimum filter"!
+    private int pageSize = 20; // Always required: defaults safely to 20 (never null)
 }
 
-// Equality trap:
-Integer x = 200;
-Integer y = 200;
-// WRONG: x == y        -> false!
-// RIGHT: x.equals(y)   -> true!
-// ALSO SAFE: Objects.equals(x, y) -> true (even if one or both are null!)`,
+// Equality trap — ALWAYS use .equals() or Objects.equals() for Integer!
+Integer x = 200; // Outside default cache (-128..127) -> new Heap object
+Integer y = 200; // Another new Heap object!
+
+System.out.println("x == y:            " + (x == y));            // false! (compares memory address!)
+System.out.println("x.equals(y):       " + x.equals(y));         // true!  (compares numeric value)
+System.out.println("Objects.equals():  " + Objects.equals(x, y)); // true!  (ALSO null-safe!)`,
     rubric: ['Covers memory, nullability, equality, and Spring/JPA use cases'],
     tags: ['Wrappers', 'Comparison', 'Spring'],
   }),
@@ -242,14 +251,22 @@ counter.incrementAndGet(); // Safely mutates to 101 across threads`,
       'It compiles cleanly without any warning — and then throws a **`NullPointerException` at runtime**! That’s because assigning an `Integer` to a primitive `int` triggers **automatic unboxing**, so `javac` silently rewrites `int value = count;` into `int value = count.intValue();`. Calling `.intValue()` on `null` crashes immediately. This is one of the most frequent production bugs in Java when reading nullable database columns or optional JSON fields — always check for `null` (or use `Optional.ofNullable(count).orElse(0)`) before unboxing!',
     answerMarkdown:
       'Watch out for sneaky places unboxing hides too: `if (boolWrapper)` calls `.booleanValue()`, `map.get("missing") + 1` calls `.intValue()`, and `intArr[0] = wrapper` calls `.intValue()`!',
-    codeSnippet: `// WITHOUT null guard (compiles cleanly, CRASHES at runtime!):
-Integer count = null;          // e.g., nullable DB column
-// int value = count;          // javac writes: count.intValue() -> NullPointerException!
+    codeSnippet: `// 1. WITHOUT null guard (compiles cleanly, CRASHES at runtime!):
+Integer count = null;          // Imagine this came from a nullable DB column
+// int value = count;          // javac silently writes: count.intValue() -> NullPointerException!
 
-// WITH null-safe default before unboxing:
-int safe1 = (count != null) ? count : 0;                  // classic guard -> 0
-int safe2 = Objects.requireNonNullElse(count, 0);         // Java 9+ -> 0
-int safe3 = Optional.ofNullable(count).orElse(0);         // Optional style -> 0`,
+// 2. WITH null-safe defaults BEFORE unboxing:
+int safe1 = (count != null) ? count : 0;            // Classic null check -> 0
+int safe2 = Objects.requireNonNullElse(count, 0);   // Java 9+ built-in   -> 0
+int safe3 = Optional.ofNullable(count).orElse(0);   // Optional style     -> 0
+
+System.out.println("safe1=" + safe1 + ", safe2=" + safe2 + ", safe3=" + safe3); // 0, 0, 0
+
+// 3. Sneaky places where null unboxing ALSO crashes:
+// Boolean isActive = null;
+// if (isActive) { ... }       // Compiles to isActive.booleanValue() -> NPE!
+// Integer prev = map.get("missing");
+// int next = prev + 1;        // Compiles to prev.intValue() + 1 -> NPE!`,
     options: [
       { id: 'A', text: 'Assigns default value 0 to value' },
       { id: 'B', text: 'Fails to compile' },
@@ -274,15 +291,20 @@ int safe3 = Optional.ofNullable(count).orElse(0);         // Optional style -> 0
       '- **Not cached:** `Float` and `Double` (too many fractional values!).',
       '- **Tuning note:** The upper bound of `IntegerCache` can actually be raised via JVM flag `-XX:AutoBoxCacheMax=<size>`, though you should **never** rely on caching for equality — always use `.equals()`!',
     ].join('\n'),
-    codeSnippet: `// Autoboxing invokes Integer.valueOf(n):
-Integer a = 127; // hits IntegerCache[-128..127]
-Integer b = 127; // returns the EXACT SAME cached instance!
-Integer c = 128; // outside cache -> allocates new Integer(128) on Heap
-Integer d = 128; // allocates ANOTHER new Integer(128) on Heap
+    codeSnippet: `// What javac generates for autoboxing: Integer.valueOf(n)
+// Inside Integer.valueOf(int i):
+//   if (i >= IntegerCache.low (-128) && i <= IntegerCache.high (127))
+//       return IntegerCache.cache[i + 128]; // Reuses shared object!
+//   return new Integer(i);                  // Allocates brand-new Heap object!
 
-System.out.println(a == b);      // true  (same cached reference)
-System.out.println(c == d);      // false (different Heap references!)
-System.out.println(c.equals(d)); // true  (ALWAYS use .equals() for wrappers!)`,
+Integer a = 127; // Hits IntegerCache[-128..127] -> object #1
+Integer b = 127; // Hits IntegerCache[-128..127] -> SAME object #1!
+Integer c = 128; // Outside cache -> new Integer(128) object #2
+Integer d = 128; // Outside cache -> new Integer(128) object #3
+
+System.out.println("a == b:      " + (a == b));       // true  (same cached reference!)
+System.out.println("c == d:      " + (c == d));       // false (different Heap objects!)
+System.out.println("c.equals(d): " + c.equals(d));    // true  (ALWAYS use .equals()!)`,
     options: [
       { id: 'A', text: 'true, true' },
       { id: 'B', text: 'false, false' },
@@ -304,16 +326,18 @@ System.out.println(c.equals(d)); // true  (ALWAYS use .equals() for wrappers!)`,
     answerMarkdown: [
       '- **Note on high-volume numerical lists:** If you’re holding *millions* of ints in memory, `ArrayList<Integer>` wastes ~4x more RAM than a plain `int[]` (or `IntStream` / primitive collections like Eclipse Collections `IntArrayList` / fastutil).',
     ].join('\n'),
-    codeSnippet: `// WITHOUT autoboxing (won't compile with primitive generic):
-// ArrayList<int> nums = new ArrayList<>(); // Compile error!
+    codeSnippet: `// WITHOUT autoboxing (cannot use primitives inside Generics because of type erasure!):
+// ArrayList<int> nums = new ArrayList<>(); // Compile error! Internally ArrayList uses Object[]
 
 // WITH Wrapper + autoboxing (clean everyday Java):
 List<Integer> nums = new ArrayList<>();
-nums.add(10);          // Autoboxed: Integer.valueOf(10)
-int first = nums.get(0); // Unboxed: nums.get(0).intValue()
+nums.add(10);                // javac writes: nums.add(Integer.valueOf(10));
+nums.add(20);                // javac writes: nums.add(Integer.valueOf(20));
+int first = nums.get(0);     // javac writes: nums.get(0).intValue(); -> 10
+int sum = first + nums.get(1); // Both unboxed automatically -> 30
 
-// For millions of numbers (compact, zero boxing overhead):
-int[] rawNums = new int[1_000_000]; // ~4 MB vs ~16-20 MB for ArrayList<Integer>!`,
+// Memory tip for MILLIONS of numbers (avoid ~4x Wrapper object overhead):
+int[] rawNums = new int[1_000_000]; // ~4 MB contiguous RAM (vs ~16-20 MB for ArrayList<Integer>!)`,
     rubric: ['Explains type erasure -> Object[] cannot hold primitives', 'Shows autoboxing ergonomics + int[] perf note'],
     tags: ['Autoboxing', 'Scenario', 'Generics'],
   }),
@@ -361,11 +385,22 @@ int total = orders.stream().mapToInt(Order::itemCount).sum();`,
     codeSnippet: `boolean flag = false;
 Integer a = null;
 
-// WITHOUT matching branch types (CRASHES with NPE when flag == false!):
-// Integer bad = flag ? 1 : a; // Type is 'int' -> tries a.intValue() -> NPE!
+// WITHOUT matching branch types:
+// When one branch is primitive (1) and the other is Integer (a), Java promotes the WHOLE
+// ternary expression to primitive 'int' — so when flag is false, it calls a.intValue()!
+// Integer bad = flag ? 1 : a; // Compiles cleanly -> CRASHES with NullPointerException!
 
-// WITH matching Integer branch (safe — returns null cleanly):
-Integer good = flag ? Integer.valueOf(1) : a; // returns null, NO exception!`,
+// WITH matching Integer branches (no primitive promotion, NO unboxing!):
+Integer good = flag ? Integer.valueOf(1) : a; // Returns null safely!
+System.out.println("good = " + good); // null
+
+// Even clearer & impossible to misread:
+Integer clearest = flag ? 1 : null; //Wait: use if/else when either side can be null!
+if (flag) {
+    clearest = 1;
+} else {
+    clearest = a; // null, zero unboxing!
+}`,
     options: [
       { id: 'A', text: 'Both return null safely when flag is false' },
       { id: 'B', text: 'flag ? 1 : a throws NullPointerException when flag is false due to unboxing promotion to int' },
@@ -387,11 +422,17 @@ Integer good = flag ? Integer.valueOf(1) : a; // returns null, NO exception!`,
     answerMarkdown: 'Classic Java interview trick testing overload resolution vs autoboxing.',
     codeSnippet: `List<Integer> list = new ArrayList<>(List.of(10, 20, 30));
 
-// Removes by INDEX (int matches remove(int) without boxing):
-list.remove(1);                    // Removes 20 -> [10, 30]
+// List<E> has TWO overloaded methods:
+//   1. remove(int index)   -> exact primitive match (NO autoboxing needed!)
+//   2. remove(Object o)    -> requires autoboxing int -> Integer
 
-// Removes by VALUE (explicitly pass Integer object):
-list.remove(Integer.valueOf(10));  // Removes 10 -> [30]`,
+// Java ALWAYS prefers an exact match over autoboxing:
+list.remove(1);                    // Calls remove(int index=1) -> removes 20!
+System.out.println(list);          // [10, 30]
+
+// To remove the VALUE 10 instead of index 10, pass an Integer explicitly:
+list.remove(Integer.valueOf(10));  // Calls remove(Object o=10) -> removes value 10!
+System.out.println(list);          // [30]`,
     options: [
       { id: 'A', text: 'Tries to remove value 1 (list unchanged)' },
       { id: 'B', text: 'Removes element at index 1 (20), leaving [10, 30]' },
@@ -411,11 +452,19 @@ list.remove(Integer.valueOf(10));  // Removes 10 -> [30]`,
     mentalModel:
       '**`Double` and `Float` do NOT cache values** — every call to `Double.valueOf(1.0)` creates a new Heap object! By contrast, `Integer`, `Byte`, `Short`, and `Long` cache `-128..127`, `Character` caches `0..127`, and `Boolean` caches `TRUE` and `FALSE`.',
     answerMarkdown: 'Quick memory trick: **integral/char/boolean wrappers cache; floating-point wrappers don’t.**',
-    codeSnippet: `Boolean b1 = true, b2 = true;
-System.out.println(b1 == b2); // true  (Boolean.TRUE singleton)
+    codeSnippet: `// Integral, Character (0..127), and Boolean wrappers ALL cache common values:
+Boolean b1 = true, b2 = true;
+System.out.println("Boolean cache: " + (b1 == b2));   // true (Boolean.TRUE singleton)
 
+Integer i1 = 100, i2 = 100;
+System.out.println("Integer cache: " + (i1 == i2));   // true (inside -128..127)
+
+// Floating-point wrappers (Float & Double) NEVER cache — too many fractional values!
 Double d1 = 1.0, d2 = 1.0;
-System.out.println(d1 == d2); // false (Double does NOT cache!)`,
+Float f1 = 1.0f, f2 = 1.0f;
+System.out.println("Double cache:  " + (d1 == d2));   // false (always new Heap object!)
+System.out.println("Float cache:   " + (f1 == f2));   // false (always new Heap object!)
+System.out.println("Double equals: " + d1.equals(d2)); // true (always use .equals()!)`,
     options: [
       { id: 'A', text: 'Boolean' },
       { id: 'B', text: 'Long' },
@@ -435,8 +484,18 @@ System.out.println(d1 == d2); // false (Double does NOT cache!)`,
     mentalModel:
       '`Double.NaN == Double.NaN` is **`false`** (per IEEE-754 floating-point rules), whereas **`Double.valueOf(NaN).equals(Double.valueOf(NaN))` returns `true`**! Why did Java make that intentional exception? Because the **`Object.equals()` reflexive contract** requires `x.equals(x)` to always be `true` — otherwise a `Double.NaN` key inserted into a `HashMap` could never be retrieved again!',
     answerMarkdown: 'Bonus: `Double.valueOf(-0.0).equals(Double.valueOf(+0.0))` is `false` for the same consistent-hashing reason (while `-0.0 == +0.0` is `true`).',
-    codeSnippet: `System.out.println(Double.NaN == Double.NaN); // false (IEEE-754)
-System.out.println(Double.valueOf(Double.NaN).equals(Double.valueOf(Double.NaN))); // true (equals contract!)`,
+    codeSnippet: `// 1. Primitive IEEE-754 floating-point rule: NaN is NEVER equal to anything, even itself!
+System.out.println("NaN == NaN: " + (Double.NaN == Double.NaN)); // false
+
+// 2. Wrapper Double.equals() breaks IEEE-754 intentionally to obey Object.equals() contract:
+//    (reflexive: x.equals(x) MUST be true so HashMap/HashSet lookups actually work!)
+Double nan1 = Double.valueOf(Double.NaN);
+Double nan2 = Double.valueOf(Double.NaN);
+System.out.println("nan1.equals(nan2): " + nan1.equals(nan2)); // true!
+
+// 3. Opposite surprise for -0.0 vs +0.0:
+System.out.println("-0.0 == +0.0: " + (-0.0 == +0.0));                             // true
+System.out.println("Double(-0.0).equals(+0.0): " + Double.valueOf(-0.0).equals(+0.0)); // false!`,
     options: [
       { id: 'A', text: 'Both return false' },
       { id: 'B', text: 'equals() returns true; == returns false' },

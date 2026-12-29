@@ -99,9 +99,12 @@ NotificationSender email = (to, msg) -> System.out.println("Email -> " + to + ":
       '3. **Standardize functional building blocks** in `java.util.function` (powering `Stream`, `Optional`, `CompletableFuture`).',
       '4. **Reduce boilerplate** — replace anonymous inner classes with crisp composable behavior.',
     ].join('\n'),
-    codeSnippet: `// Pre-Java 8 interface works with Java 8 lambdas automatically — ZERO changes needed!
+    codeSnippet: `// Pre-Java 8 interface (Runnable) works seamlessly with Java 8+ lambdas!
 ExecutorService pool = Executors.newSingleThreadExecutor();
-pool.submit(() -> System.out.println("Runs via existing Runnable interface!"));`,
+pool.submit(() -> {
+    System.out.println("Running on: " + Thread.currentThread().getName());
+});
+pool.shutdown();`,
     rubric: ['Explains mapping lambdas onto nominal SAM interfaces', 'Covers backward compatibility & standard java.util.function'],
     tags: ['FunctionalInterface', 'Java8'],
   }),
@@ -119,12 +122,15 @@ pool.submit(() -> System.out.println("Runs via existing Runnable interface!"));`
       '- **Design documentation:** Signals intent in code & Javadoc that callers should expect lambda/method-reference compatibility.',
     ].join('\n'),
     codeSnippet: `@FunctionalInterface
-public interface TaxRule {
-    BigDecimal compute(BigDecimal subtotal);
+interface TaxRule {
+    BigDecimal compute(BigDecimal subtotal); // Must remain EXACTLY 1 abstract method!
 
-    // Adding a 2nd abstract method triggers an immediate COMPILE ERROR!
+    // Uncommenting a 2nd abstract method triggers an immediate COMPILE ERROR!
     // String regionCode();
-}`,
+}
+
+TaxRule gst = subtotal -> subtotal.multiply(new BigDecimal("0.18"));
+System.out.println("Tax: " + gst.compute(new BigDecimal("1000"))); // Tax: 180.00`,
     rubric: ['States optional', 'Explains 0 or >=2 compile check + API documentation'],
     tags: ['FunctionalInterface', 'Annotations'],
   }),
@@ -142,10 +148,15 @@ public interface TaxRule {
     ].join('\n'),
     codeSnippet: `@FunctionalInterface
 interface ValidSam {
-    void execute();
-    boolean equals(Object o); // Inherited from Object -> does NOT violate SAM!
-    String toString();        // Inherited from Object -> does NOT violate SAM!
-}`,
+    void execute();           // The ONE non-Object abstract method
+
+    boolean equals(Object o); // Redeclared from java.lang.Object -> does NOT count as #2!
+    int hashCode();           // Same -> still valid @FunctionalInterface!
+    String toString();        // Same -> still valid @FunctionalInterface!
+}
+
+ValidSam task = () -> System.out.println("Executed!");
+task.execute();`,
     rubric: ['Answers No cleanly', 'Cites java.lang.Object method exception'],
     tags: ['FunctionalInterface', 'Trap'],
   }),
@@ -162,12 +173,17 @@ interface ValidSam {
       '- **`static` methods:** **Yes** — factory/utility helpers (`Function.identity()`, `Predicate.not()`, `Comparator.comparing()`).',
       '- **`private` methods (Java 9+):** **Yes** — avoids duplicated logic across `default`/`static` helpers.',
     ].join('\n'),
-    codeSnippet: `Function<String, String> trim  = String::trim;
+    codeSnippet: `// default & static methods make Functional Interfaces super composable!
+Function<String, String> trim  = String::trim;
 Function<String, String> upper = String::toUpperCase;
-Function<String, String> clean = trim.andThen(upper); // 'andThen' is a default method!
 
+// 'andThen()' is a default method on Function -> chains left-to-right!
+Function<String, String> clean = trim.andThen(upper);
 System.out.println(clean.apply("  java 21  ")); // "JAVA 21"
-Function<String, String> same = Function.identity();  // 'identity' is a static method!`,
+
+// 'identity()' is a static method on Function -> returns input unchanged
+Function<String, String> same = Function.identity();
+System.out.println(same.apply("unchanged"));    // "unchanged"`,
     rubric: ['Answers Yes for default, static, and Java 9 private methods with JDK examples'],
     tags: ['FunctionalInterface', 'Java8'],
   }),
@@ -253,14 +269,19 @@ SuccessOnlyHandler handler = data -> System.out.println("OK: " + data);`,
       '| **`default` / `static` / `private`?** | Yes | Yes |',
       '| **Typical role** | Single action / strategy / callback (`Predicate`, `Comparator`) | Multi-operation contract (`List`, `Repository`, `Service`) |',
     ].join('\n'),
-    codeSnippet: `// Functional Interface -> single behavior (lambda-ready)
+    codeSnippet: `// Functional Interface -> single unit of behavior (lambda-ready!)
 @FunctionalInterface
-interface PriceFilter { boolean test(BigDecimal price); }
+interface PriceFilter {
+    boolean test(BigDecimal price);
+}
 
-// Normal Interface -> multi-method contract (needs implementing class)
+PriceFilter underThousand = price -> price.compareTo(new BigDecimal("1000")) < 0;
+System.out.println(underThousand.test(new BigDecimal("499"))); // true
+
+// Normal Interface -> multi-method contract (needs an implementing class)
 interface OrderService {
-    Order create(OrderCmd cmd);
-    Order findById(String id);
+    String create(String sku, int qty);
+    String findById(String id);
     void cancel(String id);
 }`,
     rubric: ['Contrasts SAM vs multi-method contract, lambdas, and design roles'],
@@ -279,9 +300,13 @@ interface OrderService {
       '- Lambda Expression = **concrete inline body** implementing that single abstract method.',
       '- **No target = compile error:** `var f = x -> x + 1;` fails because there is no Functional Interface to infer from.',
     ].join('\n'),
-    codeSnippet: `// Target type supplies 'String' parameter type and 'int' return type automatically!
+    codeSnippet: `// Target Functional Interface supplies param type (String) & return type (Integer)!
 Function<String, Integer> lengthOf = s -> s.length();
-System.out.println(lengthOf.apply("Spring")); // 6`,
+System.out.println(lengthOf.apply("Spring")); // 6
+
+// Same syntax with a different target Functional Interface:
+ToIntFunction<String> primitiveLen = s -> s.length(); // Avoids boxing Integer!
+System.out.println(primitiveLen.applyAsInt("Spring")); // 6`,
     rubric: ['Explains target typing contract vs inline implementation'],
     tags: ['FunctionalInterface', 'Lambda'],
   }),
@@ -302,11 +327,14 @@ System.out.println(lengthOf.apply("Spring")); // 6`,
       '| **Primitive (no boxing!)** | `IntPredicate`, `ToIntFunction<T>`, `IntConsumer`, `IntSupplier`, `IntBinaryOperator` *(+ `Long`/`Double`)* | `test`, `applyAsInt`, `accept`, `getAsInt`, `applyAsInt` |',
       '| **Pre-Java 8** | `Runnable`, `Callable<V>`, `Comparator<T>` | `run`, `call`, `compare` |',
     ].join('\n'),
-    codeSnippet: `// Primitive specialization avoids boxing 1,000,000 ints into Integers!
-IntPredicate isEven = n -> (n & 1) == 0;
-IntBinaryOperator add = Integer::sum;
+    codeSnippet: `// Primitive specializations avoid boxing 1,000,000 ints into heap Integer objects!
+IntPredicate isEven    = n -> (n & 1) == 0;
+IntBinaryOperator add  = Integer::sum;
+ToIntFunction<String> len = String::length;
+
 System.out.println(isEven.test(42));      // true (zero boxing!)
-System.out.println(add.applyAsInt(3, 7)); // 10`,
+System.out.println(add.applyAsInt(3, 7)); // 10   (zero boxing!)
+System.out.println(len.applyAsInt("hi")); // 2    (zero boxing!)`,
     rubric: ['Covers Core 4, Bi-variants, Operators, and Primitive specializations'],
     tags: ['FunctionalInterface', 'Java8'],
   }),
@@ -350,11 +378,14 @@ if (isPositive.test(random.get())) {
       '- **`BiPredicate<T, U>`:** `boolean test(T t, U u)` — 2 inputs of same or different types (e.g., `(user, minAge) -> user.age() >= minAge`).',
       '- **Shared helpers:** `and()`, `or()`, `negate()`.',
     ].join('\n'),
-    codeSnippet: `Predicate<String> isLong = s -> s.length() > 5;
-System.out.println(isLong.test("Spring"));         // true
+    codeSnippet: `// Predicate<T>: T -> boolean (test)
+Predicate<String> isLong = s -> s.length() > 5;
+System.out.println("isLong: " + isLong.test("Spring"));         // true
 
+// BiPredicate<T, U>: (T, U) -> boolean (test)
 BiPredicate<String, Integer> longerThan = (s, min) -> s.length() > min;
-System.out.println(longerThan.test("Spring", 4));  // true`,
+System.out.println("longerThan: " + longerThan.test("Spring", 4)); // true
+System.out.println("longerThan: " + longerThan.test("Java", 4));   // false`,
     rubric: ['Contrasts 1-arg vs 2-arg test() returning boolean'],
     tags: ['FunctionalInterface', 'Predicate'],
   }),
@@ -374,12 +405,14 @@ System.out.println(longerThan.test("Spring", 4));  // true`,
       '| **Chaining** | `andThen()` **and `compose()`** | `andThen()` **only** |',
       '| **JDK example** | `Stream.map()` | `Map.compute()`, `Map.merge()` |',
     ].join('\n'),
-    codeSnippet: `Function<String, Integer> len = String::length;
-System.out.println(len.apply("Java"));                  // 4
+    codeSnippet: `// Function<T, R>: 1 input -> 1 output
+Function<String, Integer> len = String::length;
+System.out.println("length: " + len.apply("Java")); // 4
 
+// BiFunction<T, U, R>: 2 inputs -> 1 output (used by Map.merge & Map.compute!)
 BiFunction<BigDecimal, BigDecimal, BigDecimal> addTax =
     (price, rate) -> price.multiply(BigDecimal.ONE.add(rate));
-System.out.println(addTax.apply(new BigDecimal("100"), new BigDecimal("0.18"))); // 118.00`,
+System.out.println("with tax: " + addTax.apply(new BigDecimal("100"), new BigDecimal("0.18"))); // 118.00`,
     rubric: ['Compares 1-arg vs 2-arg apply()', 'Bonus: notes BiFunction lacks compose()'],
     tags: ['FunctionalInterface', 'Function'],
   }),
@@ -400,10 +433,14 @@ System.out.println(addTax.apply(new BigDecimal("100"), new BigDecimal("0.18")));
       '| **Chaining** | `andThen(Consumer)` | None |',
       '| **Typical use** | Print, log, persist, notify | Lazy default, factory, random/ID generator |',
     ].join('\n'),
-    codeSnippet: `Consumer<String> log = msg -> System.out.println("[LOG] " + msg); // Input, no return
-Supplier<String> id  = () -> UUID.randomUUID().toString();         // No input, returns value
+    codeSnippet: `// Consumer<T>: takes 1 input, returns void (side effects: log/print/save)
+Consumer<String> log = msg -> System.out.println("[LOG] " + msg);
 
-log.accept("Created order " + id.get());`,
+// Supplier<T>: takes NO input, returns T (lazy factory/generator)
+Supplier<String> idGen = () -> UUID.randomUUID().toString();
+
+String orderId = idGen.get();
+log.accept("Created order " + orderId);`,
     rubric: ['Contrasts input/output direction, accept() vs get(), and lazy vs side-effect uses'],
     tags: ['FunctionalInterface', 'Consumer', 'Supplier'],
   }),
@@ -454,16 +491,12 @@ interface IntAdder {
     int add(int a, int b);
 }
 
-public class SumDemo {
-    public static void main(String[] args) {
-        IntAdder adder = (a, b) -> a + b;      // Or Integer::sum
-        System.out.println(adder.add(15, 25)); // 40
+IntAdder adder = (a, b) -> a + b;            // Or method ref: Integer::sum
+System.out.println(adder.add(15, 25));       // 40
 
-        // Built-in JDK equivalent (zero custom interface needed):
-        IntBinaryOperator jdkAdder = Integer::sum;
-        System.out.println(jdkAdder.applyAsInt(15, 25)); // 40
-    }
-}`,
+// Built-in JDK equivalent (zero custom interface needed, zero boxing!):
+IntBinaryOperator jdkAdder = Integer::sum;
+System.out.println(jdkAdder.applyAsInt(15, 25)); // 40`,
     rubric: ['Valid @FunctionalInterface + lambda/Integer::sum', 'Mentions built-in IntBinaryOperator'],
     tags: ['FunctionalInterface', 'Scenario'],
   }),
@@ -580,9 +613,16 @@ int n = fastRandom.getAsInt();`,
     mentalModel:
       'Easy way to never confuse these two: **`andThen`** reads left-to-right (`f` **and then** `g`), so `g(f(4)) = (4 + 2) * 3 = 18`. **`compose`** reads mathematically (`f ∘ g`, i.e., `f(g(x))`), running `g` **first**, so `f(g(4)) = (4 * 3) + 2 = 14`! Output: **`14, 18`**.',
     answerMarkdown: '`f.compose(g).apply(4)` = `f(g(4))` = `(4 × 3) + 2` = **`14`**. `f.andThen(g).apply(4)` = `g(f(4))` = `(4 + 2) × 3` = **`18`**.',
-    codeSnippet: `// f(x) = x + 2, g(x) = x * 3
-// f.compose(g).apply(4) -> g(4) = 12 -> f(12) = 14
-// f.andThen(g).apply(4) -> f(4) = 6  -> g(6)  = 18`,
+    codeSnippet: `Function<Integer, Integer> f = x -> x + 2;
+Function<Integer, Integer> g = x -> x * 3;
+
+// f.compose(g): runs g FIRST, THEN f  ->  f(g(4)) = (4 * 3) + 2 = 14
+int composed = f.compose(g).apply(4);
+
+// f.andThen(g): runs f FIRST, THEN g  ->  g(f(4)) = (4 + 2) * 3 = 18
+int chained  = f.andThen(g).apply(4);
+
+System.out.println(composed + ", " + chained); // Output: 14, 18`,
     options: [
       { id: 'A', text: '`18, 14`' },
       { id: 'B', text: '`14, 18`' },
@@ -602,8 +642,12 @@ int n = fastRandom.getAsInt();`,
     mentalModel:
       'Java generics work on **reference types only** (`Predicate<Integer>`), forcing every primitive `int` to be **boxed into a ~16B heap `Integer` and unboxed back**! Primitive functional interfaces (`IntPredicate`, `IntFunction`, `ToIntFunction`, `IntBinaryOperator`) operate directly on raw **`int` / `long` / `double`**, eliminating massive heap allocation and GC churn!',
     answerMarkdown: 'To **avoid autoboxing/unboxing overhead** and heap allocations when working with `int`, `long`, and `double` primitives.',
-    codeSnippet: `// Avoids boxing 1,000,000 ints into heap Integer objects:
-IntPredicate even = n -> (n & 1) == 0;`,
+    codeSnippet: `// Avoids boxing 1,000,000 ints into heap Integer objects!
+IntPredicate even = n -> (n & 1) == 0;
+long count = IntStream.range(0, 1_000_000)
+    .filter(even) // Stays primitive int the entire time!
+    .count();
+System.out.println("Even count: " + count); // 500000`,
     options: [
       { id: 'A', text: 'Because generics cannot be used inside `java.util.function`' },
       { id: 'B', text: 'To avoid autoboxing/unboxing overhead and extra heap allocations for primitives' },
@@ -623,9 +667,12 @@ IntPredicate even = n -> (n & 1) == 0;`,
     mentalModel:
       '`BiFunction` has **`andThen(Function<? super R, ? extends V>)`** — because once `BiFunction` produces its **single** output `R`, a regular `Function` can transform `R → V`. It does **NOT** have `compose()`, because a single function returns only 1 value, not the 2 separate inputs `(T, U)` a `BiFunction` needs!',
     answerMarkdown: '`BiFunction` provides **`andThen()`** (taking a `Function` on its single return value) and does **not** have `compose()`.',
-    codeSnippet: `BiFunction<Integer, Integer, Integer> sum = Integer::sum;
+    codeSnippet: `// BiFunction HAS andThen() (chains a Function onto its single return value R):
+BiFunction<Integer, Integer, Integer> sum = Integer::sum;
 BiFunction<Integer, Integer, String> sumText = sum.andThen(n -> "Sum=" + n);
-System.out.println(sumText.apply(3, 4)); // "Sum=7"`,
+System.out.println(sumText.apply(3, 4)); // "Sum=7"
+
+// BiFunction does NOT have compose() (a single Function cannot supply 2 args!)`,
     options: [
       { id: 'A', text: '`BiFunction` has both `compose()` and `andThen()`' },
       { id: 'B', text: '`BiFunction` has `andThen()` only, not `compose()`' },
@@ -645,11 +692,20 @@ System.out.println(sumText.apply(3, 4)); // "Sum=7"`,
     mentalModel:
       'Huge real-world Streams & `ExecutorService` gotcha! `Runnable`, `Supplier`, `Function`, `Consumer`, and `Predicate` do **NOT** declare checked exceptions — so throwing `IOException` inside them fails to compile! **`Callable<V>`** declares **`V call() throws Exception;`**, making it the go-to interface for tasks submitted to `ExecutorService.submit()` that throw checked exceptions!',
     answerMarkdown: '**`Callable<V>`** (`V call() throws Exception;`) allows checked exceptions directly; `Runnable`, `Supplier`, and `Consumer` do **not**.',
-    codeSnippet: `// Compiles cleanly (Callable.call throws Exception!):
+    codeSnippet: `// Compiles cleanly — Callable.call() declares 'throws Exception'!
 Callable<String> readTask = () -> Files.readString(Path.of("data.txt"));
 
-// Does NOT compile (Supplier.get has NO throws clause!):
-// Supplier<String> bad = () -> Files.readString(Path.of("data.txt"));`,
+// Does NOT compile — Supplier.get() has NO throws clause!
+// Supplier<String> bad = () -> Files.readString(Path.of("data.txt"));
+
+// Workaround inside Streams/Supplier: wrap checked IOException in UncheckedIOException
+Supplier<String> wrapped = () -> {
+    try {
+        return Files.readString(Path.of("data.txt"));
+    } catch (IOException e) {
+        throw new UncheckedIOException(e);
+    }
+};`,
     options: [
       { id: 'A', text: '`Runnable`' },
       { id: 'B', text: '`Supplier<T>`' },

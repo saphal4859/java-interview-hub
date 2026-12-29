@@ -67,17 +67,28 @@ export const HASHSET_INTERNAL_QUESTIONS: Question[] = [
       '- **Defaults inherited from `HashMap`:** Initial capacity **`16`**, load factor **`0.75`**, resize threshold **`12`**, Java 8+ treeification at **`8` nodes & capacity `64`**.',
       '- **Operations:** `add(e)` → `map.put(e, PRESENT) == null`, `contains(o)` → `map.containsKey(o)`, `remove(o)` → `map.remove(o) == PRESENT`, `iterator()` → `map.keySet().iterator()`.',
     ].join('\n'),
-    codeSnippet: `// Exact core pattern inside OpenJDK java.util.HashSet:
-public class SimpleHashSet<E> {
+    codeSnippet: `// Core pattern inside OpenJDK java.util.HashSet:
+class SimpleHashSet<E> {
+    // 1. Every element is stored as a KEY inside this backing HashMap:
     private transient HashMap<E, Object> map = new HashMap<>();
-    private static final Object PRESENT = new Object(); // Single shared dummy object!
 
-    public boolean add(E e)      { return map.put(e, PRESENT) == null; }
-    public boolean remove(Object o) { return map.remove(o) == PRESENT; }
+    // 2. Every key maps to this SINGLE shared dummy object (allocated ONCE per JVM!):
+    private static final Object PRESENT = new Object();
+
+    public boolean add(E e) {
+        // map.put() returns null if key is NEW, or PRESENT if key ALREADY existed!
+        return map.put(e, PRESENT) == null;
+    }
+
+    public boolean remove(Object o)   { return map.remove(o) == PRESENT; }
     public boolean contains(Object o) { return map.containsKey(o); }
-    public int size()            { return map.size(); }
-    public Iterator<E> iterator(){ return map.keySet().iterator(); }
-}`,
+    public int size()                 { return map.size(); }
+    public Iterator<E> iterator()     { return map.keySet().iterator(); }
+}
+
+// Trace:
+//   set.add("Java") -> map.put("Java", PRESENT) returns null    -> add() returns true
+//   set.add("Java") -> map.put("Java", PRESENT) returns PRESENT -> add() returns false!`,
     rubric: ['Explains HashMap<E, Object> backing + shared PRESENT dummy object', 'Maps add/remove/contains/iterator directly to map'],
     tags: ['HashSet', 'Internals'],
   }),
@@ -95,17 +106,24 @@ public class SimpleHashSet<E> {
       '- **Why `map.put()` instead of custom array?** Reuses `HashMap`’s battle-tested hashing, resizing, and Java 8+ Red-Black Tree collision handling.',
       '- **Bonus OpenJDK trick:** `LinkedHashSet` extends `HashSet` and swaps the backing map to `LinkedHashMap` via a package-private constructor!',
     ].join('\n'),
-    codeSnippet: `// OpenJDK HashSet constructors:
+    codeSnippet: `// Standard HashSet constructors delegate straight to HashMap:
 public HashSet() {
-    map = new HashMap<>();
+    map = new HashMap<>(); // default cap 16, loadFactor 0.75
 }
+
 public HashSet(int initialCapacity, float loadFactor) {
     map = new HashMap<>(initialCapacity, loadFactor);
 }
-// Package-private constructor used exclusively by LinkedHashSet:
+
+// BONUS OpenJDK secret: LinkedHashSet extends HashSet and calls this
+// package-private constructor to swap the backing map to LinkedHashMap!
 HashSet(int initialCapacity, float loadFactor, boolean dummy) {
-    map = new LinkedHashMap<>(initialCapacity, loadFactor); // Preserves insertion order!
-}`,
+    map = new LinkedHashMap<>(initialCapacity, loadFactor); // Insertion order!
+}
+
+// Memory bonus:
+//   Even if you have 1,000 HashSets with 100,000 elements each,
+//   ALL entries point to the exact same static final PRESENT object!`,
     rubric: ['Element stored as key, PRESENT as value', 'Notes LinkedHashSet reuses HashSet with LinkedHashMap'],
     tags: ['HashSet', 'HashMap', 'Internals'],
   }),
@@ -125,13 +143,22 @@ HashSet(int initialCapacity, float loadFactor, boolean dummy) {
     ].join('\n'),
     codeSnippet: `Set<String> tags = new HashSet<>();
 
-// Call 1: "java" not found -> inserts Node(hash, "java", PRESENT), put() returns null
-boolean first  = tags.add("java"); // (null == null) -> true!
+// Call 1: tags.add("java")
+//   1. Calls map.put("java", PRESENT) == null
+//   2. hash("java") -> bucket index -> bucket is EMPTY
+//   3. Stores Node(hash, "java", PRESENT, null)
+//   4. put() returns null (no previous value) -> (null == null) -> returns true!
+boolean first = tags.add("java");
 
-// Call 2: "java" found -> keeps original key, put() returns PRESENT (not null!)
-boolean second = tags.add("java"); // (PRESENT == null) -> false! (Ignored)
+// Call 2: tags.add("java") (duplicate!)
+//   1. Same hash -> same bucket -> equals() returns true
+//   2. Leaves ORIGINAL "java" key untouched, replaces PRESENT with PRESENT
+//   3. put() returns old value (PRESENT, which is NOT null!)
+//   4. (PRESENT == null) -> returns false!
+boolean second = tags.add("java");
 
-System.out.println(first + ", " + second + ", size=" + tags.size()); // true, false, size=1`,
+System.out.println("1st=" + first + ", 2nd=" + second + ", size=" + tags.size());
+// Output: 1st=true, 2nd=false, size=1`,
     rubric: ['Traces full add() -> map.put(e, PRESENT) == null path', 'Explains why true is returned for new & false for duplicate'],
     tags: ['HashSet', 'Internals'],
   }),
@@ -150,16 +177,19 @@ System.out.println(first + ", " + second + ", size=" + tags.size()); // true, fa
       '- **Original kept:** Unlike some maps where values overwrite, `HashSet` retains the **first** inserted object instance when a duplicate arrives.',
     ].join('\n'),
     codeSnippet: `Set<String> set = new HashSet<>();
-String s1 = new String("Spring"); // Heap object #1
-String s2 = new String("Spring"); // Heap object #2 (same text, different reference!)
+String s1 = new String("Spring"); // Heap object #1 (address 0x100)
+String s2 = new String("Spring"); // Heap object #2 (address 0x200 — same text!)
 
-set.add(s1);                      // Added!
-boolean added = set.add(s2);      // Same hashCode() AND s2.equals(s1) == true -> false!
-System.out.println(added);        // false
-System.out.println(set.size());   // 1
+// Stage 1: hashCode() sends both s1 and s2 to the SAME bucket
+// Stage 2: inside that bucket, s2.equals(s1) returns true -> DUPLICATE!
+System.out.println("Added s1: " + set.add(s1)); // true
+System.out.println("Added s2: " + set.add(s2)); // false (duplicate rejected!)
+System.out.println("Size:     " + set.size());  // 1
 
-// Proof that the FIRST instance (s1) stays inside the set:
-System.out.println(set.iterator().next() == s1); // true!`,
+// Important subtlety: the FIRST inserted instance (s1) stays in the set!
+String stored = set.iterator().next();
+System.out.println("Stored == s1: " + (stored == s1)); // true
+System.out.println("Stored == s2: " + (stored == s2)); // false`,
     rubric: ['Explains 2-stage hashCode -> equals filter', 'Notes equals() is skipped on different buckets', 'Notes original object is retained'],
     tags: ['HashSet', 'Internals', 'Duplicates'],
   }),
@@ -177,17 +207,25 @@ System.out.println(set.iterator().next() == s1); // true!`,
       '- **Mandatory contract:** `a.equals(b) == true` ⇒ **`a.hashCode() == b.hashCode()`**.',
       '- **Performance impact:** Poor `hashCode()` (e.g., always returning `1`) crams everything into 1 bucket → slows from `O(1)` down to `O(log n)` (Java 8+) or `O(n)`!',
     ].join('\n'),
-    codeSnippet: `// Java record automatically generates consistent immutable equals() & hashCode():
+    codeSnippet: `// Java 16+ record automatically gives you:
+//   - final immutable fields
+//   - consistent equals() & hashCode() using all fields
 record UserEmail(String email) {
+    // Compact constructor normalizes case ONCE at creation time:
     UserEmail {
-        email = email.trim().toLowerCase(Locale.ROOT); // Normalize once!
+        email = email.trim().toLowerCase(Locale.ROOT);
     }
 }
 
 Set<UserEmail> users = new HashSet<>();
-users.add(new UserEmail("Asha@Example.com"));
-users.add(new UserEmail("asha@example.com")); // Same hashCode() & equals() -> deduplicated!
-System.out.println(users.size());             // 1`,
+UserEmail u1 = new UserEmail("Asha@Example.com"); // stored as "asha@example.com"
+UserEmail u2 = new UserEmail("asha@example.com"); // SAME normalized email!
+
+// Step 1: u1.hashCode() == u2.hashCode() -> SAME bucket!
+// Step 2: u1.equals(u2) == true          -> DUPLICATE caught cleanly!
+System.out.println("add u1: " + users.add(u1)); // true
+System.out.println("add u2: " + users.add(u2)); // false
+System.out.println("size:   " + users.size());  // 1`,
     rubric: ['Clearly separates hashCode (bucket) and equals (identity)', 'States contract and poor-hash performance impact'],
     tags: ['HashSet', 'Contract', 'equalsHashCode'],
   }),
@@ -207,11 +245,21 @@ System.out.println(users.size());             // 1`,
       '- **Idiomatic Java trick:** `if (!seen.add(item))` detects and inserts in **one** hash lookup instead of two (`contains` + `add`)!',
     ].join('\n'),
     codeSnippet: `Set<String> ids = new HashSet<>();
-System.out.println(ids.add("TXN-1")); // true  -> size is 1
-System.out.println(ids.add("TXN-1")); // false -> duplicate ignored, size is STILL 1
 
-// Idiomatic duplicate check in 1 single O(1) lookup (not contains() + add()):
-if (!ids.add("TXN-1")) {
+// Adding the same element twice: NO exception thrown!
+System.out.println("1st add: " + ids.add("TXN-1")); // true  -> size is 1
+System.out.println("2nd add: " + ids.add("TXN-1")); // false -> ignored, size stays 1
+System.out.println("size:    " + ids.size());       // 1
+
+// WITHOUT idiom (2 separate hash lookups — wasteful):
+if (ids.contains("TXN-2")) {
+    System.out.println("Duplicate!");
+} else {
+    ids.add("TXN-2");
+}
+
+// WITH idiom (1 single O(1) hash lookup — cleaner & faster!):
+if (!ids.add("TXN-2")) {
     System.out.println("Duplicate transaction skipped!");
 }`,
     rubric: ['States size=1, first true / second false, no exception', 'Shows single-lookup !set.add(x) idiom'],
@@ -230,14 +278,20 @@ if (!ids.add("TXN-1")) {
       '- **Internal layout:** Both occupy the same bucket of the backing `HashMap` (linked list → Red-Black Tree at ≥ 8 nodes & capacity ≥ 64).',
       '- **Why legal?** The `hashCode()` contract only requires equal objects to share a hash — unequal objects are *allowed* to collide.',
     ].join('\n'),
-    codeSnippet: `// "FB" and "Ea" have the exact same hashCode() (2236) in Java!
-Set<String> set = new HashSet<>();
-System.out.println("FB".hashCode() == "Ea".hashCode()); // true  (collision!)
-System.out.println("FB".equals("Ea"));                  // false (not equal!)
+    codeSnippet: `// "FB" and "Ea" produce the EXACT SAME hashCode (2236) in Java!
+System.out.println("FB hashCode: " + "FB".hashCode());    // 2236
+System.out.println("Ea hashCode: " + "Ea".hashCode());    // 2236 (collision!)
+System.out.println("FB.equals(Ea): " + "FB".equals("Ea")); // false (NOT duplicates!)
 
-System.out.println(set.add("FB")); // true
-System.out.println(set.add("Ea")); // true  -> BOTH stored in same bucket!
-System.out.println(set.size());    // 2`,
+Set<String> set = new HashSet<>();
+// Both land in the same bucket inside backing HashMap.
+// Because equals() is false, HashMap chains "Ea" next to "FB":
+System.out.println("add FB: " + set.add("FB")); // true
+System.out.println("add Ea: " + set.add("Ea")); // true  (NOT rejected!)
+System.out.println("size:   " + set.size());    // 2!
+
+// Both can still be retrieved/checked normally:
+System.out.println(set.contains("FB") && set.contains("Ea")); // true`,
     rubric: ['Confirms both stored (size=2)', 'Explains chaining & Red-Black Tree inside same bucket'],
     tags: ['HashSet', 'Collisions', 'Scenario'],
   }),
@@ -287,17 +341,25 @@ System.out.println(goodSet.size()); // 1 (Deduplicated correctly!)`,
       '- **Same-reference duplicate hazard:** Adding `emp` again inserts it into the *new* bucket — now `set.size() == 2` with the **same object twice**!',
       '- **Fix:** Make fields used in `hashCode()`/`equals()` **`final` and immutable** (e.g., Java `record`).',
     ].join('\n'),
-    codeSnippet: `// WITHOUT immutability -> object becomes unreachable "ghost" in HashSet!
+    codeSnippet: `// WITHOUT immutability -> object becomes an unreachable "ghost" in HashSet!
 Set<Employee> set = new HashSet<>();
 Employee e = new Employee(101);
-set.add(e);                        // Stored in bucket for hash(101), Node.hash = hash(101)
+set.add(e);                           // Filed in bucket for hash(101) with Node.hash = hash(101)
 
-e.setId(999);                      // MUTATED!
-System.out.println(set.contains(e)); // false! (Wrong bucket / stale Node.hash!)
-System.out.println(set.remove(e));   // false! (Cannot be removed -> memory leak!)
+e.setId(999);                         // MUTATED key field AFTER adding to HashSet!
 
-set.add(e);                        // Even WORSE: inserts SAME object a 2nd time!
-System.out.println(set.size());      // 2! (Set contract completely broken!)`,
+// Even passing the exact same reference fails!
+System.out.println("contains(e): " + set.contains(e)); // false! (Wrong bucket / stale hash!)
+System.out.println("remove(e):   " + set.remove(e));   // false! (Cannot delete -> memory leak!)
+
+// Even worse: re-adding the EXACT SAME object inserts it a 2nd time!
+set.add(e);
+System.out.println("size():      " + set.size());      // 2! (Same ref stored TWICE!)
+
+// Yet iterating still finds BOTH copies:
+for (Employee emp : set) {
+    System.out.println("Found while iterating: id=" + emp.getId()); // prints 999 twice!
+}`,
     rubric: ['Predicts contains/remove return false', 'Mentions memory leak + duplicate same-reference re-add hazard', 'Recommends immutable key fields'],
     tags: ['HashSet', 'Immutability', 'Scenario', 'Trap'],
   }),
@@ -315,12 +377,19 @@ System.out.println(set.size());      // 2! (Set contract completely broken!)`,
       '- **Contrast:** `LinkedHashSet` also allows **1 `null`**; `TreeSet` throws **`NullPointerException`** immediately.',
     ].join('\n'),
     codeSnippet: `Set<String> set = new HashSet<>();
-System.out.println(set.add(null)); // true  (bucket 0 in backing HashMap)
-System.out.println(set.add(null)); // false (duplicate null ignored!)
-System.out.println(set.add(null)); // false
 
-System.out.println(set.size());         // 1
-System.out.println(set.contains(null)); // true`,
+// 1st add(null): backing HashMap calls hash(null) = 0 -> stores in bucket 0!
+System.out.println("1st add(null): " + set.add(null)); // true  (added to table[0])
+
+// Subsequent add(null): finds existing null key in bucket 0 -> treated as duplicate!
+System.out.println("2nd add(null): " + set.add(null)); // false (ignored!)
+System.out.println("3rd add(null): " + set.add(null)); // false (ignored!)
+
+System.out.println("size:          " + set.size());         // 1
+System.out.println("contains null: " + set.contains(null)); // true
+
+// Contrast with TreeSet (sorted via compareTo -> cannot compare null):
+// new TreeSet<String>().add(null); // Throws NullPointerException immediately!`,
     rubric: ['First true, subsequent false, size 1', 'Explains bucket 0 via hash(null)==0'],
     tags: ['HashSet', 'NullHandling', 'Scenario'],
   }),
@@ -334,9 +403,16 @@ System.out.println(set.contains(null)); // true`,
     mentalModel:
       'A great conceptual interview question! In a `Map`, you pass a `key` to look up a *different* `value`. In a `Set`, there is **only one element** (the value slot is the dummy `PRESENT` object). If you wanted to check membership, `contains(o)` already gives `true`/`false` in `O(1)` — though in rare cases where you need the *canonical stored instance* (like object interning), you’d just use a `HashMap<E, E>`!',
     answerMarkdown: 'A `Set` only tracks **membership** (no separate value slot to return — backing map stores dummy `PRESENT`). Use `Map<E, E>` if you need to retrieve the canonical existing instance.',
-    codeSnippet: `// To get back the canonical stored instance (interning), use Map<E, E>:
+    codeSnippet: `// Why HashSet has contains() instead of get():
+//   HashSet<E> stores (element -> PRESENT). There is NO separate value to return!
+//   If you just need "is it already in here?", contains() returns true/false in O(1).
+
+// Workaround when you DO want the original canonical instance back (interning pattern):
 Map<OrderKey, OrderKey> pool = new HashMap<>();
-OrderKey canonical = pool.computeIfAbsent(incomingKey, k -> k);`,
+OrderKey incoming = new OrderKey("ORD-1");
+// Returns existing canonical OrderKey if present, or stores & returns incoming!
+OrderKey canonical = pool.computeIfAbsent(incoming, k -> k);
+System.out.println("Canonical instance: " + canonical);`,
     options: [
       { id: 'A', text: 'Because `HashSet` lookup is `O(n)` and too slow for `get()`' },
       { id: 'B', text: 'Because `Set` stores only keys (dummy `PRESENT` value) and tracks membership via `contains()`' },
@@ -356,12 +432,23 @@ OrderKey canonical = pool.computeIfAbsent(incomingKey, k -> k);`,
     mentalModel:
       'One of the **most famous Java autoboxing + `HashSet` traps**! `s.add(i)` boxes `short` → **`Short`**. Inside `s.remove(i - 1)`, subtracting `int 1` from `short i` **promotes the result to `int`**, which autoboxes to **`Integer`** — NOT `Short`! Because `remove(Object o)` accepts any `Object`, it compiles cleanly — and **`Integer.equals(Short)` is ALWAYS `false`!** So **nothing is ever removed**, and **`s.size()` is `10`**!',
     answerMarkdown: '`i - 1` promotes to `int` → autoboxes to **`Integer`**. A `HashSet<Short>` contains **`Short`** objects, and `Short.equals(Integer)` is always `false` — so `remove()` never deletes anything (`size() == 10`)!',
-    codeSnippet: `Set<Short> s = new HashSet<>();
+    codeSnippet: `// FAMOUS JAVA PUZZLER: autoboxing + numeric promotion inside HashSet!
+Set<Short> s = new HashSet<>();
+
 for (short i = 0; i < 10; i++) {
-    s.add(i);           // Boxes to Short
-    s.remove(i - 1);    // i - 1 is int -> boxes to Integer! NEVER matches Short!
+    s.add(i);           // Autoboxes short  -> Short object
+    s.remove(i - 1);    // BUG: (short - int) promotes to int -> autoboxes to Integer!
+                        // Short.equals(Integer) is ALWAYS false -> NOTHING removed!
 }
-System.out.println(s.size()); // 10! (Fix: s.remove((short) (i - 1));)`,
+System.out.println("Buggy size: " + s.size()); // 10 (expected 1!)
+
+// FIX: explicitly cast back to (short) so remove() looks up a Short object!
+Set<Short> fixed = new HashSet<>();
+for (short i = 0; i < 10; i++) {
+    fixed.add(i);
+    fixed.remove((short) (i - 1)); // Boxes to Short -> matches & removes properly!
+}
+System.out.println("Fixed size: " + fixed.size()); // 1 (only 9 remains!)`,
     options: [
       { id: 'A', text: '`0`' },
       { id: 'B', text: '`1`' },
@@ -381,9 +468,18 @@ System.out.println(s.size()); // 10! (Fix: s.remove((short) (i - 1));)`,
     mentalModel:
       '`HashSet` iterates over `HashMap.keySet()` bucket-by-bucket, so **order is NOT guaranteed** (and can even shift when resizing doubles the table!). For insertion order use **`LinkedHashSet`**; for a high-concurrency thread-safe set, Java 8+ provides **`ConcurrentHashMap.newKeySet()`** — way faster than `Collections.synchronizedSet(new HashSet<>())`!',
     answerMarkdown: '`HashSet` has **no ordering guarantee**. Use **`LinkedHashSet`** for insertion order and **`ConcurrentHashMap.newKeySet()`** for high-concurrency thread-safe sets.',
-    codeSnippet: `// Best modern thread-safe HashSet alternative (Java 8+):
+    codeSnippet: `// 1. Regular HashSet: NO order guarantee, NOT thread-safe
+Set<String> plain = new HashSet<>();
+
+// 2. LinkedHashSet: preserves INSERTION order, still NOT thread-safe
+Set<String> ordered = new LinkedHashSet<>();
+
+// 3. Best modern thread-safe HashSet alternative (Java 8+):
+//    Backed directly by ConcurrentHashMap (O(1), lock-free reads, weakly consistent!)
 Set<String> concurrentSet = ConcurrentHashMap.newKeySet();
-concurrentSet.add("active-user-1");`,
+concurrentSet.add("active-user-1");
+concurrentSet.add("active-user-2");
+System.out.println("Active users: " + concurrentSet.size()); // 2`,
     options: [
       { id: 'A', text: 'Yes, `HashSet` preserves insertion order and is thread-safe' },
       { id: 'B', text: 'No order guarantee; use `ConcurrentHashMap.newKeySet()` for high concurrency' },
@@ -404,7 +500,14 @@ concurrentSet.add("active-user-1");`,
       'Because `PRESENT` is declared **`static final`**, it belongs to the **`HashSet` class itself**, not to each instance or entry! So even with 1,000 `HashSet`s and 100,000 total entries, there is still **exactly `1` single `PRESENT` object** in the entire JVM.',
     answerMarkdown: 'Exactly **`1`** — `private static final Object PRESENT = new Object();` is shared across every entry of every `HashSet` in the JVM.',
     codeSnippet: `// Inside java.util.HashSet:
-private static final Object PRESENT = new Object(); // Class-level constant -> 1 total!`,
+private static final Object PRESENT = new Object();
+// Notice the modifiers:
+//   - private: internal implementation detail
+//   - static:  belongs to the HashSet CLASS (not each instance!) -> ONLY 1 object in whole JVM!
+//   - final:   cannot be reassigned to anything else
+
+// Whether you create 1 HashSet or 1,000 HashSets holding 100,000 elements total,
+// every single value slot in every backing HashMap simply points to that SAME 1 object!`,
     options: [
       { id: 'A', text: '`100,000` (one per element)' },
       { id: 'B', text: '`1,000` (one per `HashSet` instance)' },

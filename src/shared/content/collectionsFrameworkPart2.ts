@@ -102,12 +102,13 @@ Comparator<Product> byPriceDescThenName = Comparator.comparingDouble(Product::pr
     ].join('\n'),
     codeSnippet: `List<String> names = new ArrayList<>(List.of("Zara", "Asha", "Ravi"));
 
-// Older static helper (delegates straight to names.sort(...) in Java 8+)
+// Older static helper (since Java 8, literally calls names.sort(...) internally!)
 Collections.sort(names);
+System.out.println("Ascending:  " + names); // [Asha, Ravi, Zara]
 
-// Modern idiomatic style (ArrayList sorts its backing array directly!)
-names.sort(Comparator.naturalOrder());
-names.sort(Comparator.reverseOrder());`,
+// Modern idiomatic style (ArrayList overrides sort() to sort its array directly!):
+names.sort(Comparator.reverseOrder());
+System.out.println("Descending: " + names); // [Zara, Ravi, Asha]`,
     rubric: ['Knows Collections.sort delegates to list.sort since Java 8', 'Mentions ArrayList in-place optimization & TimSort'],
     tags: ['Collections', 'Sorting'],
   }),
@@ -128,15 +129,20 @@ names.sort(Comparator.reverseOrder());`,
       '| **Compound ops** | Not atomic without external lock | Built-in atomic `putIfAbsent`, `compute`, `merge` |',
       '| **Nulls** | `synchronizedMap` allows nulls (if backing map does) | `ConcurrentHashMap` **forbids nulls** |',
     ].join('\n'),
-    codeSnippet: `// Synchronized wrapper: coarse lock + manual block required to iterate!
+    codeSnippet: `// Synchronized wrapper: ONE coarse lock + manual lock required while iterating!
 Map<String, Integer> sync = Collections.synchronizedMap(new HashMap<>());
+sync.put("orders", 1);
 synchronized (sync) {
-    for (var entry : sync.entrySet()) { /* ... */ } // Must hold lock manually!
+    for (Map.Entry<String, Integer> entry : sync.entrySet()) {
+        System.out.println(entry.getKey() + "=" + entry.getValue());
+    }
 }
 
-// Concurrent collection: parallel reads, atomic updates, lock-free iteration!
+// Concurrent collection: lock-free reads, per-bucket locks, NO manual lock to iterate!
 ConcurrentHashMap<String, Integer> conc = new ConcurrentHashMap<>();
-conc.computeIfAbsent("orders", k -> 0); // Atomic without external lock!`,
+conc.computeIfAbsent("orders", k -> 0);
+conc.merge("orders", 1, Integer::sum); // Atomic increment!
+conc.forEach((k, v) -> System.out.println(k + "=" + v));`,
     rubric: ['Coarse lock vs fine-grained/lock-free', 'Notes manual lock needed to iterate synchronized collections'],
     tags: ['Collections', 'Concurrency'],
   }),
@@ -262,12 +268,13 @@ while (it.hasNext()) {
       '- **Why:** Average **`O(1)`** lookup vs `ArrayList`’s `O(n)` linear scan (or `TreeMap`’s `O(log n)` ≈ 20 tree comparisons).',
       '- **Concurrency note:** Use `ConcurrentHashMap` if multiple threads update it.',
     ].join('\n'),
-    codeSnippet: `// Pre-size using expectedCount / 0.75 + 1 to prevent costly rehashes!
+    codeSnippet: `// Pre-size using (expectedCount / 0.75) + 1 to prevent costly 2x rehashes!
 int expected = 1_000_000;
-Map<String, Employee> byId = new HashMap<>((int) (expected / 0.75) + 1);
-byId.put("EMP-900123", emp);
+int initialCapacity = (int) (expected / 0.75) + 1; // ~1,333,334
+Map<String, Employee> byId = new HashMap<>(initialCapacity);
 
-Employee found = byId.get("EMP-900123"); // O(1) — instant even with 1M records!`,
+byId.put("EMP-900123", emp);
+Employee found = byId.get("EMP-900123"); // O(1) instant bucket lookup even with 1M rows!`,
     rubric: ['Chooses HashMap with O(1) vs O(n) comparison', 'Mentions pre-sizing for 0.75 load factor'],
     tags: ['Collections', 'Scenario', 'HashMap'],
   }),
@@ -366,12 +373,19 @@ record StudentKey(int rollNo) {}`,
       '- **Why not `TreeMap`?** Sorts by key (`O(log n)`), destroying visit history order.',
       '- **Bonus:** `new LinkedHashMap<>(16, 0.75f, true)` tracks **most-recently-accessed** order (ideal for “recently viewed” lists & LRU caches!).',
     ].join('\n'),
-    codeSnippet: `// Insertion order preserved:
-Map<String, Instant> visited = new LinkedHashMap<>();
-visited.put("/home", Instant.now());
-visited.put("/products", Instant.now());
-visited.put("/cart", Instant.now());
-System.out.println(visited.keySet()); // [/home, /products, /cart]`,
+    codeSnippet: `// LinkedHashMap preserves exact insertion order at O(1) speed!
+Map<String, String> visited = new LinkedHashMap<>();
+visited.put("/home", "10:00");
+visited.put("/products", "10:02");
+visited.put("/cart", "10:05");
+System.out.println("Visited order: " + visited.keySet()); // [/home, /products, /cart]
+
+// Bonus: 3rd param true = ACCESS order (re-visited page moves to the end!)
+Map<String, String> recent = new LinkedHashMap<>(16, 0.75f, true);
+recent.put("/a", "1");
+recent.put("/b", "2");
+recent.get("/a");                                         // Moves /a to end!
+System.out.println("Recent order: " + recent.keySet());   // [/b, /a]`,
     rubric: ['Chooses LinkedHashMap', 'Explains why HashMap and TreeMap don’t fit', 'Mentions accessOrder bonus'],
     tags: ['Collections', 'Scenario', 'LinkedHashMap'],
   }),
@@ -418,12 +432,17 @@ Map<Integer, String> ordered = empMap.entrySet().stream()
       '- **Normalization trap:** Lowercase & trim before adding so `A@B.com` and `a@b.com` match.',
       '- **Production truth:** Always enforce **`UNIQUE`** constraint in the **database** (Java `HashSet` only covers one JVM instance and is lost on restart).',
     ].join('\n'),
-    codeSnippet: `Set<String> registeredEmails = new HashSet<>();
+    codeSnippet: `// In-memory HashSet: O(1) duplicate prevention
+Set<String> registeredEmails = new HashSet<>();
 
 boolean register(String rawEmail) {
+    // Normalize FIRST — otherwise "User@Mail.com" and "user@mail.com" look different!
     String normalized = rawEmail.trim().toLowerCase(Locale.ROOT);
-    return registeredEmails.add(normalized); // O(1): false if already registered!
-}`,
+    return registeredEmails.add(normalized); // true if new, false if duplicate!
+}
+
+System.out.println(register("Asha@Example.com"));   // true
+System.out.println(register(" asha@example.com ")); // false (caught as duplicate!)`,
     rubric: ['Chooses HashSet (O(1))', 'Mentions case normalization & DB UNIQUE constraint'],
     tags: ['Collections', 'Scenario', 'HashSet'],
   }),
@@ -499,14 +518,22 @@ while (!scheduler.isEmpty()) {
     ].join('\n'),
     codeSnippet: `record Employee(int id, String name, BigDecimal salary) {}
 
-Comparator<Employee> bySalaryAsc  = Comparator.comparing(Employee::salary)
-                                              .thenComparing(Employee::name);
-Comparator<Employee> bySalaryDesc = Comparator.comparing(Employee::salary)
-                                              .reversed()
-                                              .thenComparing(Employee::name);
+Comparator<Employee> bySalaryAsc = Comparator
+    .comparing(Employee::salary)
+    .thenComparing(Employee::name); // Stable tie-breaker!
 
-employees.sort(bySalaryAsc);  // Lowest -> Highest
-employees.sort(bySalaryDesc); // Highest -> Lowest`,
+Comparator<Employee> bySalaryDesc = Comparator
+    .comparing(Employee::salary)
+    .reversed()
+    .thenComparing(Employee::name);
+
+List<Employee> list = new ArrayList<>(List.of(
+    new Employee(1, "Ravi", new BigDecimal("80000")),
+    new Employee(2, "Asha", new BigDecimal("95000"))
+));
+
+list.sort(bySalaryAsc);  // Ravi (80000), Asha (95000)
+list.sort(bySalaryDesc); // Asha (95000), Ravi (80000)`,
     rubric: ['Chooses Comparator', 'Uses .reversed() and avoids floating-point Pitfalls (BigDecimal)'],
     tags: ['Collections', 'Scenario', 'Sorting'],
   }),
@@ -704,10 +731,14 @@ List<Product> query(Map<String, List<Product>> byCategory, String category) {
       'One of the **most frequently missed `HashMap` interview questions**! Most candidates remember `TREEIFY_THRESHOLD = 8`, but forget **`MIN_TREEIFY_CAPACITY = 64`**. When capacity is only `16` (or `32`), `HashMap` **resizes (doubles) the table** instead of converting the bucket to a Red-Black Tree — because spreading entries across more buckets is cheaper and faster than managing tree nodes on a tiny table!',
     answerMarkdown: 'Both conditions must hold: **bucket size ≥ 8 AND table capacity ≥ 64**. At capacity `16`, `HashMap` calls `resize()` to double capacity to `32` instead of treeifying.',
     codeSnippet: `// OpenJDK HashMap.treeifyBin():
-if (tab == null || (n = tab.length) < MIN_TREEIFY_CAPACITY) // 64!
-    resize(); // Doubles table capacity instead of creating a Red-Black Tree!
-else
-    /* convert linked list bucket to Red-Black Tree */;`,
+// BOTH conditions must hold before linked list converts to Red-Black Tree:
+//   1. Bucket chain length >= TREEIFY_THRESHOLD (8)
+//   2. Table capacity      >= MIN_TREEIFY_CAPACITY (64)
+if (tab == null || (n = tab.length) < MIN_TREEIFY_CAPACITY) {
+    resize(); // Capacity is only 16 (< 64) -> DOUBLES table to 32 instead of treeifying!
+} else {
+    // Convert linked-list bucket into a Red-Black Tree (O(log n) worst-case!)
+}`,
     options: [
       { id: 'A', text: 'It immediately converts the bucket into a Red-Black Tree' },
       { id: 'B', text: 'It resizes (doubles) the table instead of treeifying, because capacity < 64' },
@@ -728,8 +759,13 @@ else
       'Because `1` is a primitive `int`, Java binds directly to **`List.remove(int index)`** — removing the element at index **`1`** (`20`), leaving **`[10, 30]`**. To remove the numeric *value* `1`, you must call `list.remove(Integer.valueOf(1))`.',
     answerMarkdown: '`remove(1)` invokes `remove(int index)`, which deletes `20` at index 1 and leaves `[10, 30]`.',
     codeSnippet: `List<Integer> list = new ArrayList<>(List.of(10, 20, 30));
-list.remove(1);                  // Removes INDEX 1 (20) -> [10, 30]
-// list.remove(Integer.valueOf(1)); // Would search for VALUE 1 (returns false)`,
+
+// Primitive int '1' binds to remove(int INDEX), NOT remove(Object)!
+list.remove(1);                  // Removes 20 at index 1!
+System.out.println(list);        // Output: [10, 30]
+
+// To search & remove the numeric VALUE 1 instead:
+boolean found = list.remove(Integer.valueOf(1)); // false (1 not in list)`,
     options: [
       { id: 'A', text: '`[10, 20, 30]`' },
       { id: 'B', text: '`[10, 30]`' },
@@ -750,7 +786,15 @@ list.remove(1);                  // Removes INDEX 1 (20) -> [10, 30]
       'In Java 6, the very first `null` used to sneak in and fail only on the 2nd insert — **since Java 7**, `TreeMap` calls `Objects.requireNonNull` via comparing `key` with itself (`compare(key, key)`), so adding `null` to a natural-order `TreeSet` throws **`NullPointerException` immediately on the very first `add()`**!',
     answerMarkdown: '`TreeSet` (backed by `TreeMap`) rejects `null` immediately with `NullPointerException`, even when empty.',
     codeSnippet: `TreeSet<String> ts = new TreeSet<>();
-ts.add(null); // Throws NullPointerException immediately in Java 7+!`,
+try {
+    ts.add(null); // Java 7+ compares key with itself -> throws NPE immediately!
+} catch (NullPointerException e) {
+    System.out.println("TreeSet rejected first null immediately!");
+}
+
+// HashSet allows one null (stored in bucket 0 of its backing HashMap):
+Set<String> hs = new HashSet<>();
+System.out.println("HashSet add(null): " + hs.add(null)); // true`,
     options: [
       { id: 'A', text: 'Succeeds; only fails when a second element is added' },
       { id: 'B', text: 'Throws `NullPointerException` immediately' },
@@ -770,10 +814,12 @@ ts.add(null); // Throws NullPointerException immediately in Java 7+!`,
     mentalModel:
       'In single-threaded `HashMap`, if `map.get(key)` returns `null`, you can safely call `map.containsKey(key)` to check whether the key is absent or mapped to `null`. In **`ConcurrentHashMap`**, another thread could modify the key *between* `get()` and `containsKey()`, making a `null` return **fundamentally ambiguous**. So Doug Lea banned both `null` keys and `null` values outright.',
     answerMarkdown: 'In a concurrent map, `get(k) == null` must unambiguously mean **“key is not present”** because a follow-up `containsKey(k)` check can race with another thread.',
-    codeSnippet: `// In ConcurrentHashMap, null unambiguously means ABSENT:
-String val = chm.get("k");
+    codeSnippet: `ConcurrentHashMap<String, String> chm = new ConcurrentHashMap<>();
+
+// Because null values are FORBIDDEN, get(k) == null UNAMBIGUOUSLY means "absent"!
+String val = chm.get("session-42");
 if (val == null) {
-    // Guaranteed: key was absent at the moment of get() — no race!
+    System.out.println("Guaranteed absent at the moment of get() — no race!");
 }`,
     options: [
       { id: 'A', text: 'Because `null` cannot be hashed by 64-bit JVMs' },

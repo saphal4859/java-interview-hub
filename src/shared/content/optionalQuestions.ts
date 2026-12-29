@@ -69,12 +69,17 @@ export const OPTIONAL_QUESTIONS: Question[] = [
       '  3. Reduce unexpected **`NullPointerException`** bugs.',
       '- **Key note:** `Optional` does **not** eliminate `null` from Java — passing `null` as an `Optional` reference itself defeats the whole point!',
     ].join('\n'),
-    codeSnippet: `// Spring Data JPA pattern: explicit absence in the method signature!
-Optional<User> findByEmail(String email);
+    codeSnippet: `// Spring Data JPA pattern: return type makes "might not exist" explicit!
+Optional<User> userOpt = userRepo.findByEmail("a@x.com");
 
-String displayName = userRepo.findByEmail("a@x.com")
-    .map(User::name)
-    .orElse("Guest"); // Never crashes with NPE if user is missing!`,
+// Caller handles absence cleanly without risking NullPointerException:
+String displayName = userOpt
+    .map(User::name)   // Runs ONLY if userOpt is non-empty!
+    .orElse("Guest");  // Fallback value if empty
+
+System.out.println("Welcome, " + displayName); // "Welcome, Guest" if missing!
+
+// Anti-pattern: returning raw User (caller forgets null check -> NPE in prod!)`,
     rubric: ['Defines final immutable container (0 or 1 value)', 'Explains explicit return-type contract'],
     tags: ['Optional', 'Java8', 'Fundamentals'],
   }),
@@ -121,13 +126,20 @@ String zipNew = Optional.ofNullable(user)
       '| **`Optional.ofNullable(v)`** | `Optional[v]` | **`Optional.empty()`** | When `v` may legitimately be `null` |',
       '| **`Optional.empty()`** | N/A | N/A | Explicitly return “no value” (singleton) |',
     ].join('\n'),
-    codeSnippet: `Optional<String> a = Optional.of("Java");        // Optional["Java"]
-// Optional<String> bad = Optional.of(null);     // Throws NullPointerException immediately!
+    codeSnippet: `// 1. Optional.of(v): use ONLY when you are 100% sure v is NOT null (fails fast!)
+Optional<String> a = Optional.of("Java");
+System.out.println("of(Java):         " + a);             // Optional[Java]
+// Optional.of(null);                                     // Throws NullPointerException immediately!
 
-Optional<String> b = Optional.ofNullable(null);  // Optional.empty() (safe!)
-Optional<String> c = Optional.ofNullable("Hi");  // Optional["Hi"]
+// 2. Optional.ofNullable(v): safe when v might legitimately be null (e.g., Map.get())
+Optional<String> b = Optional.ofNullable(null);
+Optional<String> c = Optional.ofNullable("Hi");
+System.out.println("ofNullable(null): " + b);             // Optional.empty
+System.out.println("ofNullable(Hi):   " + c);             // Optional[Hi]
 
-Optional<String> d = Optional.empty();           // Singleton empty instance`,
+// 3. Optional.empty(): returns JVM's single shared empty Optional instance
+Optional<String> d = Optional.empty();
+System.out.println("empty() == b:     " + (d == b));      // true (reuses singleton!)`,
     rubric: ['Distinguishes all 3 factories on non-null, null, and intended use'],
     tags: ['Optional', 'API'],
   }),
@@ -144,10 +156,18 @@ Optional<String> d = Optional.empty();           // Singleton empty instance`,
       '- **Reason:** Private `Optional(T value)` constructor calls `Objects.requireNonNull(value)`.',
       '- **Fix:** Use **`Optional.ofNullable(value)`** if `null` is expected.',
     ].join('\n'),
-    codeSnippet: `String maybeNull = null;
+    codeSnippet: `String maybeNull = null; // Imagine this came from a legacy API or Map.get()
 
-// Optional.of(maybeNull);              // Throws NullPointerException right here!
-Optional<String> safe = Optional.ofNullable(maybeNull); // Optional.empty()`,
+// Optional.of() calls Objects.requireNonNull(value) internally -> CRASHES right here!
+try {
+    Optional<String> bad = Optional.of(maybeNull);
+} catch (NullPointerException ex) {
+    System.out.println("Optional.of(null) threw NullPointerException immediately!");
+}
+
+// FIX: use Optional.ofNullable() whenever null is a valid possibility
+Optional<String> safe = Optional.ofNullable(maybeNull);
+System.out.println("safe = " + safe); // Optional.empty`,
     rubric: ['Predicts immediate NPE + cites Objects.requireNonNull + ofNullable fix'],
     tags: ['Optional', 'Trap'],
   }),
@@ -195,8 +215,19 @@ opt.ifPresentOrElse(
     ].join('\n'),
     codeSnippet: `Optional<String> empty = Optional.empty();
 
-// empty.get();                 // Throws NoSuchElementException!
-String name = empty.orElse("Anonymous"); // "Anonymous" (safe default!)`,
+// 1. WITHOUT fallback -> get() throws NoSuchElementException!
+try {
+    String boom = empty.get();
+} catch (NoSuchElementException ex) {
+    System.out.println("empty.get() threw NoSuchElementException!");
+}
+
+// 2. WITH orElse() -> safely returns default value (no exception!)
+String name = empty.orElse("Anonymous");
+System.out.println("empty.orElse(): " + name); // "Anonymous"
+
+// 3. Modern Java 10+ rule: avoid raw get(); use orElseThrow() if absence is an error!
+// String required = empty.orElseThrow();`,
     rubric: ['Contrasts NoSuchElementException vs fallback default + notes eager evaluation'],
     tags: ['Optional', 'API'],
   }),
@@ -216,13 +247,22 @@ String name = empty.orElse("Anonymous"); // "Anonymous" (safe default!)`,
       '| **When to use** | Constants / already-computed variables (`"N/A"`, `0`) | Method calls, DB/HTTP lookups, `new` expensive objects |',
       '| **Side-effect bug risk** | **HIGH** if passing a mutating/DB method! | **Safe** (never called when present!) |',
     ].join('\n'),
-    codeSnippet: `Optional<String> present = Optional.of("CachedValue");
+    codeSnippet: `static String loadFromDatabase() {
+    System.out.println("  >> HIT DATABASE!"); // Imagine a slow 50ms SQL query!
+    return "DbDefault";
+}
 
-// WITHOUT orElseGet -> EXPENSIVE method STILL RUNS even though Optional IS PRESENT!
-String a = present.orElse(loadFromDatabase());       // Calls loadFromDatabase() anyway!
+Optional<String> present = Optional.of("CachedValue"); // ALREADY HAS A VALUE!
 
-// WITH orElseGet -> Supplier NEVER runs when Optional is present!
-String b = present.orElseGet(() -> loadFromDatabase()); // Instant — zero DB hit!`,
+// WITHOUT orElseGet (EAGER): Java evaluates loadFromDatabase() BEFORE calling orElse()!
+System.out.println("--- orElse() ---");
+String a = present.orElse(loadFromDatabase());         // PRINTS "HIT DATABASE!" (WASTED!)
+System.out.println("Result: " + a);                    // "CachedValue"
+
+// WITH orElseGet (LAZY): Supplier runs ONLY when Optional is empty!
+System.out.println("--- orElseGet() ---");
+String b = present.orElseGet(() -> loadFromDatabase()); // SKIPS DB completely!
+System.out.println("Result: " + b);                     // "CachedValue"`,
     rubric: ['Clearly explains eager vs lazy execution', 'Gives concrete rule of thumb (constants vs method calls/side effects)'],
     tags: ['Optional', 'Trap', 'Performance'],
   }),
@@ -241,12 +281,18 @@ String b = present.orElseGet(() -> loadFromDatabase()); // Instant — zero DB h
       '| **`orElseThrow()`** *(Java 10+)* | Throws `NoSuchElementException` | Clearer alternative to `.get()` |',
       '| **`orElseThrow(Supplier<X>)`** | Throws custom exception `X` | REST API `404` (`UserNotFoundException`) |',
     ].join('\n'),
-    codeSnippet: `// Recover with default:
-String theme = settingsOpt.map(Settings::theme).orElse("light");
+    codeSnippet: `// 1. Missing value is recoverable with a cheap default -> orElse()
+String theme = settingsOpt
+    .map(Settings::theme)
+    .orElse("light");
 
-// Fail with domain exception (Spring Boot REST 404 pattern!):
+// 2. Missing value is an error -> orElseThrow() (Spring Boot REST 404 pattern!)
+//    Notice the exception + stack trace are created LAZILY (only when empty!):
 User user = userRepo.findById(id)
-    .orElseThrow(() -> new UserNotFoundException("User not found: " + id));`,
+    .orElseThrow(() -> new UserNotFoundException("User not found: " + id));
+
+// 3. Java 10+ no-arg orElseThrow() replaces raw .get() with clearer intent:
+String required = settingsOpt.map(Settings::theme).orElseThrow();`,
     rubric: ['Contrasts fallback return vs throwing exception', 'Mentions Java 10 no-arg orElseThrow()'],
     tags: ['Optional', 'API', 'Spring'],
   }),
@@ -270,14 +316,19 @@ record Emp(Optional<Dept> dept) {}
 
 Optional<Emp> empOpt = Optional.of(new Emp(Optional.of(new Dept(Optional.of("Platform")))));
 
-// WITHOUT flatMap -> ugly nested Optional<Optional<Dept>>!
-// Optional<Optional<Dept>> bad = empOpt.map(Emp::dept);
+// WITHOUT flatMap -> ugly double-wrapped Optional<Optional<Dept>>!
+Optional<Optional<Dept>> nested = empOpt.map(Emp::dept);
 
-// WITH flatMap -> flat clean Optional<String>!
+// WITH flatMap -> flat, clean Optional<String>!
 String deptName = empOpt
-    .flatMap(Emp::dept)     // Optional<Dept>
-    .flatMap(Dept::name)    // Optional<String>
-    .orElse("Unassigned");  // "Platform"`,
+    .flatMap(Emp::dept)     // Unwraps to Optional<Dept>
+    .flatMap(Dept::name)    // Unwraps to Optional<String>
+    .orElse("Unassigned");  // "Platform"
+System.out.println("Dept: " + deptName);
+
+// Null-return trap:
+//   empOpt.map(e -> null)     -> returns Optional.empty() (SAFE)
+//   empOpt.flatMap(e -> null) -> throws NullPointerException!`,
     rubric: ['Prevents Optional<Optional<T>>', 'Highlights null-return difference (NPE in flatMap)'],
     tags: ['Optional', 'map', 'flatMap', 'Trap'],
   }),
@@ -325,14 +376,18 @@ public List<User> search(String name, Integer age) { ... }`,
       '- Handle explicitly with `map` / `orElse` / `orElseGet` / `orElseThrow`.',
       '- Never call `.get()` blindly without checking or defaulting.',
     ].join('\n'),
-    codeSnippet: `// Legacy method that returns null when key is missing:
+    codeSnippet: `// Legacy method that returns null when header is missing:
 String rawToken = headers.get("Authorization");
 
+// Wrap ONCE at the boundary with ofNullable(), then process fluently:
 String token = Optional.ofNullable(rawToken)
     .map(String::trim)
     .filter(s -> s.startsWith("Bearer "))
     .map(s -> s.substring(7))
-    .orElseThrow(() -> new UnauthorizedException("Missing Bearer token"));`,
+    .filter(s -> !s.isBlank())
+    .orElseThrow(() -> new UnauthorizedException("Missing Bearer token"));
+
+System.out.println("Extracted token length: " + token.length());`,
     rubric: ['Uses Optional.ofNullable() and fluent terminal handling'],
     tags: ['Optional', 'Scenario'],
   }),
@@ -349,10 +404,19 @@ String token = Optional.ofNullable(rawToken)
       '- Handles **`emp.getName() == null`** safely (via `Optional.map()`).',
       '- Handles blank names too if you add `.filter(s -> !s.isBlank())`!',
     ].join('\n'),
-    codeSnippet: `String name = Optional.ofNullable(employee)
-    .map(Employee::getName)
-    .filter(s -> !s.isBlank()) // Extra polish: treats "   " as missing too!
-    .orElse("Unknown");`,
+    codeSnippet: `// Safely guards BOTH: (1) employee == null AND (2) employee.getName() == null!
+String name = Optional.ofNullable(employee)
+    .map(Employee::getName)        // Skipped if employee is null; returns empty if getName() is null!
+    .map(String::trim)
+    .filter(s -> !s.isBlank())     // Treats "" or "   " as missing too!
+    .orElse("Unknown");
+
+System.out.println("Employee: " + name);
+// Trace:
+//   employee = null               -> "Unknown"
+//   employee = Employee(null)     -> "Unknown"
+//   employee = Employee("   ")    -> "Unknown"
+//   employee = Employee(" Asha ") -> "Asha"`,
     rubric: ['Uses ofNullable + map + orElse', 'Notes it guards BOTH null employee and null name'],
     tags: ['Optional', 'Scenario'],
   }),
@@ -368,13 +432,19 @@ String token = Optional.ofNullable(rawToken)
       '- **`orElse(expensiveCall())`:** Evaluates `expensiveCall()` **unconditionally** (even when `Optional` is non-empty!).',
       '- **`orElseGet(() -> expensiveCall())`:** Defers execution inside a `Supplier`; invokes **only when empty**.',
     ].join('\n'),
-    codeSnippet: `Optional<User> cached = Optional.of(existingUser); // Cache HIT!
+    codeSnippet: `static User fetchUserFromDb(long id) {
+    System.out.println("  >> SQL SELECT executed for id=" + id);
+    return new User(id, "DB-User");
+}
 
-// WITHOUT orElseGet -> DB STILL queried on every cache hit!
-User u1 = cached.orElse(fetchUserFromDb(id));          // Runs fetchUserFromDb()!
+Optional<User> cached = Optional.of(new User(42, "Redis-User")); // Cache HIT!
 
-// WITH orElseGet -> ZERO DB call on cache hit!
-User u2 = cached.orElseGet(() -> fetchUserFromDb(id)); // Skips fetchUserFromDb()!`,
+// WITHOUT orElseGet -> SQL query STILL executes even though 'cached' is present!
+User u1 = cached.orElse(fetchUserFromDb(42));          // Prints "SQL SELECT executed"!
+
+// WITH orElseGet -> Supplier NEVER runs on cache hit (zero DB load)!
+User u2 = cached.orElseGet(() -> fetchUserFromDb(42)); // Silent! Zero DB hit!
+System.out.println("u2 = " + u2.name());               // "Redis-User"`,
     rubric: ['Explains eager argument evaluation in Java', 'Shows orElseGet Supplier fix'],
     tags: ['Optional', 'Performance', 'Trap', 'Scenario'],
   }),
@@ -390,17 +460,19 @@ User u2 = cached.orElseGet(() -> fetchUserFromDb(id)); // Skips fetchUserFromDb(
       '- **Plain nullable getters:** `Optional.ofNullable(emp).map(Employee::getDept).map(Dept::getName).orElse("N/A")`',
       '- **`Optional`-returning getters:** `Optional.ofNullable(emp).flatMap(Employee::findDept).flatMap(Dept::findName).orElse("N/A")`',
     ].join('\n'),
-    codeSnippet: `// Plain nullable getters:
+    codeSnippet: `// Case 1: Plain nullable getters -> chain .map() (short-circuits on first null!)
 String deptName = Optional.ofNullable(employee)
-    .map(Employee::getDepartment)    // Short-circuits if null
-    .map(Department::getName)        // Short-circuits if null
+    .map(Employee::getDepartment)
+    .map(Department::getName)
     .orElse("UNASSIGNED");
 
-// Optional-returning getters (avoids Optional<Optional<...>>):
+// Case 2: Optional-returning getters -> chain .flatMap() (avoids Optional<Optional<...>>!)
 String deptNameOpt = Optional.ofNullable(employee)
     .flatMap(Employee::findDepartment)
     .flatMap(Department::findName)
-    .orElse("UNASSIGNED");`,
+    .orElse("UNASSIGNED");
+
+System.out.println(deptName + " | " + deptNameOpt);`,
     rubric: ['Chains cleanly without nested ifs', 'Distinguishes map() vs flatMap() based on getter return type'],
     tags: ['Optional', 'Scenario'],
   }),
@@ -439,11 +511,22 @@ public Employee getEmployeeById(Long id) {
       '`orElse()` is **eager**: Java evaluates `helper()` *before* passing its return value into `orElse()`, so `"CALLED"` **prints even though `opt` contains `"OK"`**, and then `"OK"` prints!',
     answerMarkdown: 'Prints **`CALLED`** then **`OK`**! Use **`opt.orElseGet(() -> helper())`** so `helper()` is skipped when present.',
     codeSnippet: `static String helper() {
-    System.out.println("CALLED");
+    System.out.println("CALLED"); // Side effect!
     return "FALLBACK";
 }
-// opt.orElse(helper()) -> prints "CALLED", then "OK"!
-// opt.orElseGet(() -> helper()) -> prints ONLY "OK"!`,
+
+Optional<String> opt = Optional.of("OK");
+
+// EAGER: helper() runs FIRST to produce the argument for orElse()!
+System.out.println(opt.orElse(helper()));
+// Output:
+//   CALLED   <-- ran even though opt was PRESENT!
+//   OK
+
+// LAZY: Supplier is NEVER called because opt is present!
+System.out.println(opt.orElseGet(() -> helper()));
+// Output:
+//   OK`,
     options: [
       { id: 'A', text: 'Prints only `OK`' },
       { id: 'B', text: 'Prints `CALLED` then `OK`' },
@@ -463,7 +546,19 @@ public Employee getEmployeeById(Long id) {
     mentalModel:
       '`Optional<T>` explicitly does **NOT implement `java.io.Serializable`**! Putting it as a field throws **`NotSerializableException`** during Java serialization (and breaks many caching/session frameworks), plus adds an extra wrapper object per instance on the heap.',
     answerMarkdown: '`Optional` is **not `Serializable`** and introduces extra object-wrapper overhead — use plain fields internally and return `Optional<T>` from getters if appropriate.',
-    codeSnippet: `// public final class Optional<T>  <-- does NOT implement Serializable!`,
+    codeSnippet: `// Inside JDK:
+//   public final class Optional<T>   <-- does NOT implement Serializable!
+//
+// If you put it inside a Serializable class (or JPA @Entity):
+class BadDto implements Serializable {
+    private Optional<String> phone; // ObjectOutputStream throws NotSerializableException!
+}
+
+// GOOD: keep plain field internally, expose Optional<T> on the getter!
+class GoodDto implements Serializable {
+    private String phone; // Serializable! Zero extra wrapper object on Heap!
+    public Optional<String> getPhone() { return Optional.ofNullable(phone); }
+}`,
     options: [
       { id: 'A', text: '`Optional` is mutable and not thread-safe' },
       { id: 'B', text: '`Optional` does not implement `Serializable` and adds wrapper memory overhead' },
@@ -483,9 +578,14 @@ public Employee getEmployeeById(Long id) {
     mentalModel:
       '**`Optional.or(Supplier<Optional<T>>)`** (added in Java 9!) lets you chain fallback `Optional` lookups cleanly: `findInCache(id).or(() -> findInDb(id)).or(() -> findInArchive(id))` — stopping at the very first hit without nesting!',
     answerMarkdown: '**`Optional.or(Supplier<? extends Optional<? extends T>>)`** (Java 9+) returns another `Optional<T>` lazily for clean fallback chaining.',
-    codeSnippet: `Optional<User> user = findInRedis(id)
-    .or(() -> findInPostgres(id))  // Only called if Redis missed!
-    .or(() -> findInArchive(id));  // Only called if BOTH missed!`,
+    codeSnippet: `// Java 9+ Optional.or(Supplier<Optional<T>>) chains fallback lookups lazily!
+Optional<User> user = findInRedis(id)          // Step 1: check fast cache
+    .or(() -> findInPostgres(id))              // Step 2: ONLY runs if Redis missed!
+    .or(() -> findInArchive(id));              // Step 3: ONLY runs if BOTH missed!
+
+// Compare with orElseGet():
+//   orElseGet() -> returns T (unwrapped final fallback value)
+//   or()        -> returns Optional<T> (keeps the chain alive!)`,
     options: [
       { id: 'A', text: '`orElse()`' },
       { id: 'B', text: '`orElseGet()`' },
@@ -505,10 +605,18 @@ public Employee getEmployeeById(Long id) {
     mentalModel:
       '`Optional.of(10)` passes `10` to `filter(n -> n > 20)` → **`false`** → turns into **`Optional.empty()`**! Because it’s now empty, `map(n -> n * 2)` is **skipped completely**, and `orElse(-1)` returns **`-1`**!',
     answerMarkdown: '**`-1`** — failing `filter()` converts `Optional[10]` to `Optional.empty()`, skipping `map()` and triggering `orElse(-1)`.',
-    codeSnippet: `int res = Optional.of(10)
-    .filter(n -> n > 20) // false -> Optional.empty()
-    .map(n -> n * 2)     // skipped!
-    .orElse(-1);         // -1`,
+    codeSnippet: `int res = Optional.of(10)       // Optional[10]
+    .filter(n -> n > 20)        // 10 > 20 is FALSE -> becomes Optional.empty()!
+    .map(n -> n * 2)            // SKIPPED because Optional is empty!
+    .orElse(-1);                // Returns fallback: -1
+
+System.out.println("res = " + res); // -1
+
+// If value passed filter (e.g. Optional.of(30)):
+int pass = Optional.of(30)
+    .filter(n -> n > 20)        // 30 > 20 is TRUE -> stays Optional[30]
+    .map(n -> n * 2)            // 30 * 2 = 60 -> Optional[60]
+    .orElse(-1);                // Returns 60!`,
     options: [
       { id: 'A', text: '`20`' },
       { id: 'B', text: '`10`' },

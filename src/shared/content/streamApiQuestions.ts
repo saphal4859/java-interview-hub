@@ -103,10 +103,21 @@ List<String> result = employees.stream()
       '| **Iteration style** | **External** (`for-each`, `Iterator`) | **Internal** (API drives traversal) |',
       '| **Infinite data?** | Impossible | **Yes** (`Stream.generate().limit(5)`) |',
     ].join('\n'),
-    codeSnippet: `List<String> list = List.of("a", "b", "c"); // Eagerly stores 3 elements; reusable forever
-Stream<String> stream = list.stream();     // Lazy pipeline view; single-use only!
-stream.forEach(System.out::println);
-// stream.count(); // Throws IllegalStateException: stream has already been operated upon!`,
+    codeSnippet: `// Collection: eagerly stores data in memory & can be iterated unlimited times
+List<String> list = List.of("a", "b", "c");
+System.out.println("Pass 1 size: " + list.size());
+System.out.println("Pass 2 size: " + list.size());
+
+// Stream: lazy computation pipeline — SINGLE-USE only!
+Stream<String> stream = list.stream();
+stream.forEach(System.out::println); // Consumes & closes 'stream'
+
+// Trying to reuse it throws IllegalStateException!
+try {
+    stream.count();
+} catch (IllegalStateException e) {
+    System.out.println("Cannot reuse stream: " + e.getMessage());
+}`,
     rubric: ['Compares storage vs pipeline, eager vs lazy, reusable vs single-use, external vs internal iteration'],
     tags: ['Streams', 'Collections', 'Comparison'],
   }),
@@ -187,11 +198,17 @@ List<String> out = List.of("a", "bb", "ccc").stream()
     ].join('\n'),
     codeSnippet: `List<List<String>> groups = List.of(List.of("A", "B"), List.of("C", "D"));
 
-// map() keeps nesting: Stream<List<String>>
-List<List<String>> nested = groups.stream().map(list -> list).toList();       // [[A, B], [C, D]]
+// map(): keeps 2D nesting -> List<List<String>>
+List<List<String>> nested = groups.stream()
+    .map(group -> group)
+    .toList();
+System.out.println("map():     " + nested); // [[A, B], [C, D]]
 
-// flatMap() flattens into ONE stream: Stream<String>
-List<String> flat = groups.stream().flatMap(Collection::stream).toList();     // [A, B, C, D]`,
+// flatMap(): unwraps 1 level -> flat List<String>
+List<String> flat = groups.stream()
+    .flatMap(Collection::stream)
+    .toList();
+System.out.println("flatMap(): " + flat);   // [A, B, C, D]`,
     rubric: ['Contrasts 1-to-1 vs 1-to-many + flatten', 'Shows nested vs flat type signature'],
     tags: ['Streams', 'map', 'flatMap'],
   }),
@@ -211,11 +228,20 @@ List<String> flat = groups.stream().flatMap(Collection::stream).toList();     //
       '| **Changes element type?** | **No** (`Stream<T> → Stream<T>`) | **Yes** (`Stream<T> → Stream<R>`) |',
       '| **Best order** | Put **`filter()` BEFORE `map()`** to skip transforming discarded elements! | Runs only on survivors |',
     ].join('\n'),
-    codeSnippet: `// Good performance order: filter() FIRST so map() doesn't run on rejected elements!
+    codeSnippet: `// Best performance order: filter() FIRST so map() skips rejected elements!
+record Employee(String name, int salary) {}
+List<Employee> employees = List.of(
+    new Employee("Asha", 80_000),
+    new Employee("Ravi", 40_000),
+    new Employee("Meera", 95_000)
+);
+
 List<String> highEarners = employees.stream()
-    .filter(e -> e.salary() > 50_000) // Shrinks count (keeps Employee type)
-    .map(Employee::name)              // Transforms Employee -> String (exact same count!)
-    .toList();`,
+    .filter(e -> e.salary() > 50_000) // Shrinks count (3 -> 2), keeps type Employee
+    .map(Employee::name)              // Changes type Employee -> String, keeps count (2 -> 2)
+    .toList();
+
+System.out.println(highEarners); // [Asha, Meera]`,
     rubric: ['Distinguishes Predicate vs Function, count vs type', 'Notes filter-before-map optimization'],
     tags: ['Streams', 'filter', 'map'],
   }),
@@ -270,8 +296,18 @@ Optional<String> first = List.of("a", "bb", "ccc", "dddd").stream()
     ].join('\n'),
     codeSnippet: `List<Integer> nums = List.of(10, 20, 30, 40, 50);
 
-Optional<Integer> first = nums.parallelStream().filter(n -> n > 15).findFirst(); // Always Optional[20]
-Optional<Integer> any   = nums.parallelStream().filter(n -> n > 15).findAny();   // Could be 20, 30, 40, or 50!`,
+// On a parallel stream:
+// findFirst() ALWAYS respects encounter order (slower due to thread coordination)
+Optional<Integer> first = nums.parallelStream()
+    .filter(n -> n > 15)
+    .findFirst(); // Guaranteed Optional[20]
+
+// findAny() returns whichever thread matches FIRST (faster on parallel streams!)
+Optional<Integer> any = nums.parallelStream()
+    .filter(n -> n > 15)
+    .findAny();   // Could be Optional[20], Optional[30], Optional[40], or Optional[50]
+
+System.out.println("first=" + first.orElse(-1) + ", any=" + any.orElse(-1));`,
     rubric: ['Deterministic vs non-deterministic in parallel streams', 'Both return Optional<T> and short-circuit'],
     tags: ['Streams', 'Comparison'],
   }),
@@ -345,9 +381,11 @@ List<User> uniqueByEmail = users.stream()
       '| **Purpose** | Order elements (`Comparable` / `Comparator`) | Materialize / group / aggregate results |',
     ].join('\n'),
     codeSnippet: `List<String> sortedNames = employees.stream()
-    .map(Employee::name)
-    .sorted(Comparator.naturalOrder()) // Intermediate: returns sorted Stream<String>
-    .collect(Collectors.toList());     // Terminal: materializes into List<String>!`,
+    .map(Employee::name)               // Intermediate (stateless, lazy)
+    .sorted(Comparator.naturalOrder()) // Intermediate (stateful — buffers, returns Stream<String>)
+    .collect(Collectors.toList());     // Terminal — triggers pipeline & materializes List<String>!
+
+System.out.println(sortedNames);`,
     rubric: ['Contrasts stateful intermediate sorted() vs terminal collect()'],
     tags: ['Streams', 'Comparison'],
   }),
@@ -396,8 +434,12 @@ Optional<Integer> max = nums.stream().reduce(Integer::max); // Optional[4]
     ].join('\n'),
     codeSnippet: `List<Integer> nums = List.of(1, 2, 3, 4, 5);
 
-nums.parallelStream().forEach(System.out::print);        // e.g., 35142 (scrambled!)
-System.out.println();
+// Parallel forEach(): maximum speed, SCRAMBLED order!
+System.out.print("forEach:        ");
+nums.parallelStream().forEach(System.out::print);        // e.g., 35142
+
+// Parallel forEachOrdered(): preserves encounter order (extra sync cost!)
+System.out.print("\\nforEachOrdered: ");
 nums.parallelStream().forEachOrdered(System.out::print); // Always: 12345`,
     rubric: ['Distinguishes parallel encounter order vs speed trade-off'],
     tags: ['Streams', 'Parallel', 'Comparison'],
@@ -594,8 +636,20 @@ Map<String, List<String>> namesByDept = employees.stream()
     mentalModel:
       'Classic lazy-evaluation trap! There is **NO terminal operation** (`toList()`, `count()`, `forEach()`, etc.) at the end of the pipeline. So the `filter()` lambda **never executes even once** — **nothing is printed!**',
     answerMarkdown: 'Prints **nothing at all**! Intermediate operations like `filter()` and `peek()` are lazy and execute **only when a terminal operation is attached**.',
-    codeSnippet: `// NO terminal op -> lambda NEVER runs -> prints nothing!
-List.of(1, 2, 3).stream().filter(n -> { System.out.print(n); return n > 1; });`,
+    codeSnippet: `// WITHOUT a terminal operation -> pipeline NEVER runs -> prints NOTHING!
+List.of(1, 2, 3).stream()
+    .filter(n -> {
+        System.out.print(n); // Never executes!
+        return n > 1;
+    });
+
+// WITH a terminal operation (.count()) -> pipeline executes!
+long c = List.of(1, 2, 3).stream()
+    .filter(n -> {
+        System.out.print(n); // Prints: 123
+        return n > 1;
+    })
+    .count();                // Returns 2`,
     options: [
       { id: 'A', text: '`123`' },
       { id: 'B', text: '`23`' },
@@ -615,12 +669,17 @@ List.of(1, 2, 3).stream().filter(n -> { System.out.print(n); return n > 1; });`,
     mentalModel:
       'Huge real-world Spring Boot bug! Without a 3rd merge-function argument, `Collectors.toMap()` refuses to guess which value to keep and throws **`IllegalStateException: Duplicate key ...`**! Always pass a merge function like **`(existing, replacement) -> existing`** (or `replacement`) when keys might collide!',
     answerMarkdown: 'Throws **`IllegalStateException: Duplicate key ...`**. Pass a 3rd merge function argument `(a, b) -> b` to resolve duplicates cleanly.',
-    codeSnippet: `// Without merge function -> IllegalStateException on duplicate id!
-// users.stream().collect(Collectors.toMap(User::id, User::name));
+    codeSnippet: `record User(int id, String name) {}
+List<User> users = List.of(new User(1, "Asha"), new User(1, "Asha Updated"));
 
-// Safe with merge function:
+// WITHOUT merge function -> throws IllegalStateException: Duplicate key 1!
+// Map<Integer, String> bad = users.stream()
+//     .collect(Collectors.toMap(User::id, User::name));
+
+// WITH merge function (oldVal, newVal) -> newVal -> handles duplicates cleanly!
 Map<Integer, String> map = users.stream()
-    .collect(Collectors.toMap(User::id, User::name, (oldVal, newVal) -> newVal));`,
+    .collect(Collectors.toMap(User::id, User::name, (oldVal, newVal) -> newVal));
+System.out.println(map); // {1=Asha Updated}`,
     options: [
       { id: 'A', text: 'Silently overwrites the first value with the second' },
       { id: 'B', text: 'Silently keeps the first value and drops the second' },
@@ -640,11 +699,15 @@ Map<Integer, String> map = users.stream()
     mentalModel:
       'Awesome modern Java interview question! **`stream.toList()`** (Java 16+) returns an **unmodifiable list** (calling `.add()` throws `UnsupportedOperationException`!) — **AND unlike `List.of()`, it *DOES* allow `null` elements!** Meanwhile, **`Collectors.toList()`** returns a **mutable `ArrayList`** today (though the Javadoc makes no strict mutability guarantee — use `Collectors.toCollection(ArrayList::new)` if you must guarantee mutability!).',
     answerMarkdown: '`stream.toList()` returns an **unmodifiable list that allows `null`s**; `Collectors.toList()` typically returns a **mutable `ArrayList`**.',
-    codeSnippet: `List<String> imm = Stream.of("A", null).toList(); // Unmodifiable, allows null!
-// imm.add("B"); // Throws UnsupportedOperationException!
+    codeSnippet: `// Java 16+ stream.toList(): UNMODIFIABLE, and DOES allow null!
+List<String> imm = Stream.of("A", null).toList();
+System.out.println("toList(): " + imm); // [A, null]
+// imm.add("B");                        // Throws UnsupportedOperationException!
 
+// Collectors.toList(): typically mutable ArrayList (use toCollection to guarantee mutability)
 List<String> mut = Stream.of("A", null).collect(Collectors.toList());
-mut.add("B");    // Allowed (returns mutable ArrayList in OpenJDK)`,
+mut.add("B");
+System.out.println("Collectors.toList(): " + mut); // [A, null, B]`,
     options: [
       { id: 'A', text: '`stream.toList()` returns an unmodifiable list (and allows `null`s), while `Collectors.toList()` returns a mutable list' },
       { id: 'B', text: '`stream.toList()` rejects `null` elements with `NullPointerException`' },

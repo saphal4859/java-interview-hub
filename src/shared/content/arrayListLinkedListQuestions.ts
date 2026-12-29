@@ -189,15 +189,15 @@ Node<E> node(int index) {
       '| **Middle by index (`add(i, e)`)** | `O(n)` (`System.arraycopy`) | `O(n)` (traverse + `O(1)` link) | Often **`ArrayList`** (cache locality!) |',
       '| **Middle via `ListIterator`** | `O(n)` (shifts right side) | **`O(1)`** (already positioned) | `LinkedList` |',
     ].join('\n'),
-    codeSnippet: `// Head insert: LinkedList O(1) vs ArrayList O(n) shift
+    codeSnippet: `// Head insert: LinkedList O(1) pointer swap vs ArrayList O(n) array shift
 linked.addFirst("X");    // 2 pointer updates — O(1)
 arrayList.add(0, "X");   // Shifts ALL existing elements right by 1 — O(n)
 
-// Middle insert using an ALREADY-positioned ListIterator:
+// Middle insert using an ALREADY-positioned ListIterator -> LinkedList O(1)!
 ListIterator<String> it = linked.listIterator();
 while (it.hasNext()) {
     if ("pivot".equals(it.next())) {
-        it.add("newItem"); // True O(1) pointer relink!
+        it.add("newItem"); // True O(1) relink once iterator is positioned!
         break;
     }
 }`,
@@ -225,10 +225,13 @@ while (it.hasNext()) {
       '| **`remove(index)` / `remove(o)` (middle)** | `O(n)` | `O(n)` |',
       '| **`iterator.remove()` (once positioned)** | `O(n)` | **`O(1)`** |',
     ].join('\n'),
-    codeSnippet: `// Bonus: ONLY ArrayList supports fast O(log n) binary search (RandomAccess)!
-Collections.sort(sortedArrayList);
-int idx = Collections.binarySearch(sortedArrayList, "target"); // O(log n)
-// Binary search on LinkedList falls back to linear traversal — O(n)!`,
+    codeSnippet: `// Bonus: ONLY ArrayList (RandomAccess) achieves true O(log n) binary search!
+List<String> sortedArrayList = new ArrayList<>(List.of("Alpha", "Beta", "Gamma", "Omega"));
+int idx = Collections.binarySearch(sortedArrayList, "Gamma"); // O(log n) -> returns 2
+
+// On LinkedList, binarySearch falls back to iterator traversal -> O(n) time!
+LinkedList<String> sortedLinked = new LinkedList<>(sortedArrayList);
+int idx2 = Collections.binarySearch(sortedLinked, "Gamma");   // O(n) traversal!`,
     rubric: ['Accurate Big-O for access, search, insert, delete at head/middle/tail', 'Notes binarySearch O(log n) advantage on sorted ArrayList'],
     tags: ['ArrayList', 'LinkedList', 'Complexity'],
   }),
@@ -247,14 +250,15 @@ int idx = Collections.binarySearch(sortedArrayList, "target"); // O(log n)
       '- **Max array size:** `Integer.MAX_VALUE - 8` (some JVMs reserve header words).',
       '- **Comparison:** `Vector` doubles (`2×`), wasting more unused memory per resize.',
     ].join('\n'),
-    codeSnippet: `// Track how capacity jumps (10 -> 15 -> 22 -> 33):
-// newCapacity = old + (old >> 1)
-// 10 + 5 = 15
-// 15 + 7 = 22 (integer division / right-shift drops remainder)
-// 22 + 11 = 33
+    codeSnippet: `// OpenJDK ArrayList growth progression (newCap = oldCap + (oldCap >> 1)  ~ 1.5x):
+//   new ArrayList<>() -> 0 (lazy empty shared array)
+//   1st add()         -> 10
+//   11th add()        -> 10 + 5  = 15
+//   16th add()        -> 15 + 7  = 22  (integer right-shift drops remainder)
+//   23rd add()        -> 22 + 11 = 33
 
-// Best practice when final size is known ahead of time:
-List<String> rows = new ArrayList<>(10_000); // Single allocation, zero resizes!`,
+// Best practice when final size is known ahead of time (1 allocation, 0 resizes!):
+List<String> rows = new ArrayList<>(10_000);`,
     rubric: ['States default capacity 10 (lazy init)', 'Gives 1.5x bit-shift formula and sequence'],
     tags: ['ArrayList', 'Capacity', 'Internals'],
   }),
@@ -303,9 +307,11 @@ System.out.println(new LinkedList<>() instanceof RandomAccess); // false`,
       '',
       '*(Note: A heavily shrunken `ArrayList` that once held 1M items and now holds 10 keeps its old array until you call `trimToSize()`.)*',
     ].join('\n'),
-    codeSnippet: `// After bulk removals from an ArrayList, call trimToSize() to reclaim excess slots:
+    codeSnippet: `// After bulk removals, an ArrayList keeps its large backing array until trimToSize()!
 ArrayList<String> list = new ArrayList<>(1_000_000);
 list.add("only-one-left");
+System.out.println("Logical size: " + list.size()); // 1 (but backing array still 1,000,000!)
+
 list.trimToSize(); // Shrinks backing Object[] from 1,000,000 slots down to 1!`,
     rubric: ['Quantifies Node header + prev + next + item (~24B vs ~4B)', 'Mentions trimToSize() caveat for ArrayList'],
     tags: ['ArrayList', 'LinkedList', 'Memory'],
@@ -425,12 +431,15 @@ Song next = upNextQueue.pollFirst();        // Instant dequeue — O(1)!`,
       '- **Index access:** **`O(1)`** vs `O(n)`.',
       '- **Memory:** **~2 MB** refs vs **~12 MB** `Node` overhead (less GC pressure!).',
     ].join('\n'),
-    codeSnippet: `List<Record> batch = new ArrayList<>(500_000); // Single allocation
-// Sequential iteration hits L1/L2 CPU cache seamlessly:
-for (Record r : batch) {
-    process(r);
+    codeSnippet: `List<String> batch = new ArrayList<>(500_000); // Single allocation, zero resizes!
+
+// Sequential iteration over contiguous array triggers CPU hardware prefetching:
+for (String row : batch) {
+    process(row); // Much faster than LinkedList node-chasing cache misses!
 }
-Record sample = batch.get(250_000); // O(1) occasional index check`,
+
+// Occasional random access is still instant O(1):
+String sample = batch.get(250_000);`,
     rubric: ['Chooses ArrayList', 'Explains CPU cache prefetching benefit even during O(n) iteration'],
     tags: ['ArrayList', 'Scenario', 'Performance'],
   }),
@@ -501,9 +510,10 @@ String served = bookingQueue.poll(); // "Customer-1" — O(1) head dequeue, zero
       '- **Bonus tuning:** Call `trimToSize()` after shrinking, pre-size to exact count, or use **`int[]` / `double[]`** for primitive-heavy datasets.',
     ].join('\n'),
     codeSnippet: `// Memory comparison for 1,000,000 elements (typical 64-bit JVM w/ compressed oops):
-// ArrayList<Order>  -> ~4 MB  (1 backing Object[] array!)
-// LinkedList<Order> -> ~24 MB (1,000,000 individual Node objects!)
-
+//   ArrayList<Order>  -> ~4 MB  (1 contiguous Object[] array!)
+//   LinkedList<Order> -> ~24 MB (1,000,000 individual Node wrapper objects!)
+//
+// Bonus: GC must trace 1M extra Node objects in LinkedList during mark/sweep!
 ArrayList<Order> orders = new ArrayList<>(1_000_000); // Zero wasted slack capacity!`,
     rubric: ['Chooses ArrayList with byte math', 'Mentions GC object-graph overhead + trimToSize()'],
     tags: ['ArrayList', 'Memory', 'Scenario'],
@@ -630,10 +640,11 @@ Map<String, CartItem> cart = new LinkedHashMap<>();`,
       'A classic JDK internals trap! Because `LinkedList` does **not** implement `RandomAccess`, `Collections.binarySearch()` falls back to `iteratorBinarySearch()`. Even though it performs only `O(log n)` **comparisons**, moving the `ListIterator` forward/backward across nodes still costs **`O(n)` total traversal time**! Only a `RandomAccess` list like **`ArrayList`** achieves true **`O(log n)`** binary search.',
     answerMarkdown: 'JDK checks `list instanceof RandomAccess`. For `LinkedList`, it uses an iterator fallback that makes `O(log n)` comparisons but takes **`O(n)` traversal time**.',
     codeSnippet: `// Inside OpenJDK Collections.binarySearch():
-if (list instanceof RandomAccess || list.size() < BINARYSEARCH_THRESHOLD)
-    return indexedBinarySearch(list, key);   // ArrayList -> O(log n)!
-else
-    return iteratorBinarySearch(list, key);  // LinkedList -> O(n) traversal!`,
+if (list instanceof RandomAccess || list.size() < BINARYSEARCH_THRESHOLD) {
+    return indexedBinarySearch(list, key);   // ArrayList  -> O(log n)!
+} else {
+    return iteratorBinarySearch(list, key);  // LinkedList -> O(n) traversal time!
+}`,
     options: [
       { id: 'A', text: '`O(1)`' },
       { id: 'B', text: '`O(log n)`' },
@@ -653,8 +664,9 @@ else
     mentalModel:
       'In Java 7 and earlier, `new ArrayList<>()` immediately allocated `new Object[10]` — wasting memory whenever you returned empty lists. Since **Java 8**, the no-arg constructor sets `elementData = DEFAULTCAPACITY_EMPTY_ELEMENTDATA` (length **`0`**) and waits until the **first `add()`** to allocate length **`10`**!',
     answerMarkdown: 'Length is **`0`** initially (lazy empty shared array). Capacity jumps to **`10`** on the **first `add()`**.',
-    codeSnippet: `List<String> list = new ArrayList<>(); // Backing array length = 0 (shared empty array!)
-list.add("first");                     // NOW allocates Object[10]`,
+    codeSnippet: `// Java 8+ lazy allocation saves memory for empty lists:
+List<String> list = new ArrayList<>(); // Backing array length = 0 (shared empty array!)
+list.add("first");                     // NOW allocates Object[10]!`,
     options: [
       { id: 'A', text: '`0` (allocated lazily to `10` on the first `add()`)' },
       { id: 'B', text: '`10` immediately in the constructor' },
@@ -700,9 +712,12 @@ List<String> safeCopy = new ArrayList<>(base.subList(1, 3));`,
     mentalModel:
       'Because `LinkedList` is **doubly linked** and maintains a `last` tail pointer, `node(998)` notices `998 >= 500` (`size >> 1`) and walks **backward from `last` (`index 999`)** — reaching `998` in **just `1` hop**! It’s still `O(n)` worst case (index `500` takes `500` hops), never `1,000`.',
     answerMarkdown: 'OpenJDK checks `index < (size >> 1)`. Since `998 >= 500`, it starts at **`last` (index `999`)** and steps backward **1 hop** (`x = x.prev`).',
-    codeSnippet: `// size = 1000, last = index 999
-// index 998 >= 500 -> starts from tail (999)
-// 1 iteration: x = last.prev -> reaches index 998!`,
+    codeSnippet: `// size = 1000, last node = index 999
+// LinkedList.node(998) checks: is 998 < (1000 >> 1) (500)? NO!
+// Starts from tail (index 999) and walks backward just 1 hop (x = x.prev)!
+LinkedList<Integer> list = new LinkedList<>();
+for (int i = 0; i < 1000; i++) list.add(i);
+System.out.println(list.get(998)); // 998 (found in just 1 hop from tail!)`,
     options: [
       { id: 'A', text: '998 hops (always starts from head)' },
       { id: 'B', text: '500 hops' },

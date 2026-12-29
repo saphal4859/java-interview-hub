@@ -71,13 +71,27 @@ export const OOP_QUESTIONS: Question[] = [
       '- **Inheritance** — Share common code in a parent class when there is a genuine *is-a* relationship. *Example:* `AdminUser extends User`.',
       '- **Polymorphism** — Write code against a common parent type or interface and let Java run the right implementation automatically.',
     ].join('\n'),
-    codeSnippet: `public class BankAccount {
-    private BigDecimal balance = BigDecimal.ZERO; // Encapsulated state
+    codeSnippet: `// Encapsulation: fields stay private; ONLY validated methods can change balance!
+class BankAccount {
+    private BigDecimal balance = BigDecimal.ZERO; // Hidden internal state
 
     public void deposit(BigDecimal amount) {
-        if (amount.signum() <= 0) throw new IllegalArgumentException("Must be positive");
-        this.balance = this.balance.add(amount);
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Deposit must be positive");
+        }
+        this.balance = this.balance.add(amount); // Validated transition
     }
+
+    public void withdraw(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Withdrawal must be positive");
+        }
+        if (this.balance.compareTo(amount) < 0) {
+            throw new IllegalStateException("Insufficient funds");
+        }
+        this.balance = this.balance.subtract(amount);
+    }
+
     public BigDecimal getBalance() { return balance; }
 }`,
     followUps: [
@@ -108,12 +122,18 @@ export const OOP_QUESTIONS: Question[] = [
       '| Example | `class Order` | `new Order("ORD-1")`, `new Order("ORD-2")` |',
     ].join('\n'),
     codeSnippet: `class User {
-    String name;
+    String name; // Instance field (each object gets its own copy)
     User(String name) { this.name = name; }
 }
 
-User u1 = new User("Asha"); // Separate Heap object #1
-User u2 = new User("Ravi"); // Separate Heap object #2`,
+// Class 'User' is loaded ONCE in Metaspace.
+// Each 'new' allocates a SEPARATE object on the Heap:
+User u1 = new User("Asha"); // Heap object #1 (name = "Asha")
+User u2 = new User("Ravi"); // Heap object #2 (name = "Ravi")
+
+u1.name = "Asha K";         // Changes ONLY u1; u2 stays "Ravi"!
+System.out.println(u1.name + " | " + u2.name); // Asha K | Ravi
+System.out.println(u1 == u2);                  // false (different Heap objects)`,
     rubric: ['Blueprint vs instance', 'Metaspace vs Heap distinction'],
     tags: ['OOP', 'Class', 'Object'],
   }),
@@ -156,21 +176,30 @@ User u2 = new User("Ravi"); // Separate Heap object #2`,
       '',
       'You can chain constructors with `this(...)` (same class) or `super(...)` (parent class), and it must be the **first line** inside the constructor.',
     ].join('\n'),
-    codeSnippet: `public class Account {
+    codeSnippet: `class Account {
     private final String id;
     private final BigDecimal balance;
 
-    public Account(String id) {
-        this(id, BigDecimal.ZERO); // Constructor chaining
+    // 1. Parameterized constructor #1 -> chains to constructor #2 using this(...)
+    Account(String id) {
+        this(id, BigDecimal.ZERO); // Must be the FIRST statement!
     }
-    public Account(String id, BigDecimal balance) {
-        this.id = Objects.requireNonNull(id);
-        this.balance = balance;
+
+    // 2. Main parameterized constructor (validates invariants once!)
+    Account(String id, BigDecimal balance) {
+        this.id = Objects.requireNonNull(id, "id is required");
+        this.balance = Objects.requireNonNull(balance, "balance is required");
     }
-    public Account(Account other) {
-        this(other.id, other.balance); // Copy constructor
+
+    // 3. Copy constructor (duplicates an existing Account safely)
+    Account(Account other) {
+        this(other.id, other.balance);
     }
-}`,
+}
+
+Account a1 = new Account("ACC-1");                 // balance = 0
+Account a2 = new Account("ACC-2", new BigDecimal("500"));
+Account a3 = new Account(a2);                      // copy of ACC-2 with balance 500`,
     followUps: [
       {
         q: 'Can you call both `this()` and `super()` in the same constructor?',
@@ -200,10 +229,22 @@ User u2 = new User("Ravi"); // Separate Heap object #2`,
       '',
       '**Watch out:** If you accidentally write `public void User()`, Java compiles it as a normal *method* — not a constructor!',
     ].join('\n'),
-    codeSnippet: `public class User {
-    public User() {}      // Constructor (no return type)
-    public void User() {} // Regular method — legal Java, bad practice!
-}`,
+    codeSnippet: `class User {
+    final String name;
+
+    // CONSTRUCTOR: exact class name, NO return type (not even void!)
+    User(String name) {
+        this.name = name;
+    }
+
+    // TRAP: adding 'void' turns it into a REGULAR METHOD, NOT a constructor!
+    void User(String name) {
+        System.out.println("I am just a normal method, NOT a constructor!");
+    }
+}
+
+User u = new User("Asha"); // Calls the constructor
+u.User("Ravi");            // Calls the regular void method!`,
     rubric: ['Return type, name, invocation, inheritance', 'Notes illegal modifiers on constructors'],
     tags: ['OOP', 'Constructor', 'Methods'],
   }),
@@ -241,18 +282,26 @@ User u2 = new User("Ravi"); // Separate Heap object #2`,
       '2. Expose meaningful methods like `addItem(sku)` instead of `setItems(list)`.',
       '3. Return **`List.copyOf(items)`** (or an unmodifiable view) so callers can’t run `cart.getItems().clear()` behind your back.',
     ].join('\n'),
-    codeSnippet: `public class ShoppingCart {
-    private final List<String> items = new ArrayList<>();
+    codeSnippet: `class ShoppingCart {
+    private final List<String> items = new ArrayList<>(); // Hidden internal list
 
     public void addItem(String sku) {
-        if (sku == null || sku.isBlank()) throw new IllegalArgumentException("SKU required");
+        if (sku == null || sku.isBlank()) {
+            throw new IllegalArgumentException("SKU is required");
+        }
         items.add(sku);
     }
 
     public List<String> getItems() {
-        return List.copyOf(items); // Callers can read, NOT mutate internal list
+        // Returns an unmodifiable snapshot copy — callers CANNOT mutate internal list!
+        return List.copyOf(items);
     }
-}`,
+}
+
+ShoppingCart cart = new ShoppingCart();
+cart.addItem("SKU-101");
+List<String> snapshot = cart.getItems();
+// snapshot.clear(); // Throws UnsupportedOperationException! Cart stays safe!`,
     followUps: [
       {
         q: 'Why is blindly adding getters and setters for every field criticized?',
@@ -302,9 +351,31 @@ User u2 = new User("Ravi"); // Separate Heap object #2`,
       '',
       '**Good engineering rule:** Don’t reach for inheritance just to reuse a helper method — prefer **composition** (*has-a*) when the hierarchy gets deeper than 2 levels.',
     ].join('\n'),
-    codeSnippet: `class Employee { String name; }
-class Developer extends Employee { String language; }      // Single
-class TechLead extends Developer { int teamSize; }         // Multilevel`,
+    codeSnippet: `// Single inheritance: Developer IS-A Employee
+class Employee {
+    String name;
+    Employee(String name) { this.name = name; }
+}
+
+class Developer extends Employee {
+    String language;
+    Developer(String name, String language) {
+        super(name); // Initializes parent Employee fields first
+        this.language = language;
+    }
+}
+
+// Multilevel inheritance: TechLead IS-A Developer IS-A Employee
+class TechLead extends Developer {
+    int teamSize;
+    TechLead(String name, String language, int teamSize) {
+        super(name, language);
+        this.teamSize = teamSize;
+    }
+}
+
+TechLead lead = new TechLead("Asha", "Java", 6);
+System.out.println(lead.name + " leads " + lead.teamSize + " (" + lead.language + ")");`,
     rubric: ['Names all 5 types', 'States multiple/hybrid are interfaces-only'],
     tags: ['OOP', 'Inheritance'],
   }),
@@ -322,8 +393,19 @@ class TechLead extends Developer { int teamSize; }         // Multilevel`,
       '- **Class → Interface:** `class Phone implements Camera, MusicPlayer` (can implement **multiple** interfaces).',
       '- **Using both together:** `extends` **must always come before** `implements`.',
     ].join('\n'),
-    codeSnippet: `public class PdfReport extends BaseReport implements Exportable, Printable {
-    // extends ALWAYS precedes implements
+    codeSnippet: `// Class -> Class uses 'extends' (ONE parent class only)
+class BaseReport {
+    void header() { System.out.println("=== Report ==="); }
+}
+
+// Interface -> Interface ALSO uses 'extends' (can extend MULTIPLE interfaces!)
+interface Printable { void print(); }
+interface Exportable extends Printable { void export(); }
+
+// Class -> Interface uses 'implements' ('extends' MUST come before 'implements'!)
+class PdfReport extends BaseReport implements Exportable {
+    public void print()  { System.out.println("Printing PDF"); }
+    public void export() { System.out.println("Exporting PDF bytes"); }
 }`,
     rubric: ['Notes interface-extends-interface', 'Notes extends comes before implements'],
     tags: ['OOP', 'Keywords'],
@@ -343,15 +425,23 @@ class TechLead extends Developer { int teamSize; }         // Multilevel`,
       '- Interfaces have no instance state or constructors, so implementing `interface A, B` is safe.',
       '- If both `A` and `B` happen to define the **same `default` method signature**, the compiler forces your class to **override it explicitly** so there is never any silent ambiguity.',
     ].join('\n'),
-    codeSnippet: `interface A { default void log() { System.out.println("A"); } }
-interface B { default void log() { System.out.println("B"); } }
+    codeSnippet: `// Diamond conflict with Java 8+ interface default methods:
+interface A {
+    default void log() { System.out.println("Log from A"); }
+}
+interface B {
+    default void log() { System.out.println("Log from B"); }
+}
 
+// Implementing BOTH forces you to resolve the conflict explicitly!
 class Service implements A, B {
     @Override
     public void log() {
-        A.super.log(); // Explicit choice — compiler requires this!
+        A.super.log(); // Explicitly choose A's default (or B.super.log(), or custom!)
     }
-}`,
+}
+
+new Service().log(); // Output: Log from A`,
     rubric: ['Explains Diamond Problem', 'Distinguishes classes vs interfaces', 'Mentions default method conflict resolution'],
     tags: ['OOP', 'Inheritance', 'Java8'],
   }),
@@ -374,10 +464,21 @@ class Service implements A, B {
       '',
       '**Interview trap:** Changing *only* the return type is **not** valid overloading — `javac` wouldn’t know which method to pick when the caller ignores the return value.',
     ].join('\n'),
-    codeSnippet: `class Discount {
-    int apply(int price) { return price - 10; }          // Overload 1
-    int apply(int price, int pct) { return price - pct; } // Overload 2
-}`,
+    codeSnippet: `// 1. OVERLOADING (same class, DIFFERENT parameter list, decided at COMPILE TIME)
+class Discount {
+    int apply(int price) { return price - 10; }
+    int apply(int price, int percent) { return price - (price * percent / 100); }
+}
+
+// 2. OVERRIDING (parent/child, SAME signature, decided at RUNTIME!)
+class VipDiscount extends Discount {
+    @Override
+    int apply(int price) { return price - 25; } // Replaces parent behavior!
+}
+
+Discount d = new VipDiscount();
+System.out.println(d.apply(100));     // 75 (runtime dispatch -> VipDiscount!)
+System.out.println(d.apply(100, 20)); // 80 (compile-time overload -> 2-arg Discount!)`,
     followUps: [
       {
         q: 'Why can’t an overriding method throw a broader checked exception?',
@@ -401,8 +502,26 @@ class Service implements A, B {
       '',
       '**Why interviewers care:** Runtime polymorphism is how Spring Boot lets you inject a `PaymentGateway` interface and swap Stripe for Razorpay without touching your checkout logic.',
     ].join('\n'),
-    codeSnippet: `PaymentGateway gateway = new UpiPayment(); // Reference = interface, Object = UpiPayment
-gateway.charge(amount);                    // JVM runs UpiPayment.charge()`,
+    codeSnippet: `// Polymorphism lets CheckoutService work with ANY gateway without if/else!
+interface PaymentGateway {
+    void charge(BigDecimal amount);
+}
+
+class UpiPayment implements PaymentGateway {
+    public void charge(BigDecimal amount) {
+        System.out.println("Charging " + amount + " via UPI");
+    }
+}
+
+class CardPayment implements PaymentGateway {
+    public void charge(BigDecimal amount) {
+        System.out.println("Charging " + amount + " via Card");
+    }
+}
+
+// Reference type = interface; actual Heap object picks the implementation at runtime!
+PaymentGateway gw = new UpiPayment();
+gw.charge(new BigDecimal("499")); // Output: Charging 499 via UPI`,
     rubric: ['Defines both compile-time and runtime polymorphism with examples'],
     tags: ['OOP', 'Polymorphism'],
   }),
@@ -442,11 +561,23 @@ gateway.charge(amount);                    // JVM runs UpiPayment.charge()`,
       'No — static methods belong to the class, not an object, so there’s no dynamic dispatch. Defining the same static method in a subclass is called **method hiding**, and Java picks which one to run using the **reference type** at compile time.',
     answerMarkdown:
       'When you run `Parent p = new Child(); p.info();`, **`Parent.info()` executes**. Because static methods don’t participate in overriding, the compiler binds the call directly to `Parent`. Putting `@Override` on a static method causes a compile error.',
-    codeSnippet: `class Parent { static void info() { System.out.println("Parent"); } }
-class Child extends Parent { static void info() { System.out.println("Child"); } }
+    codeSnippet: `class Parent {
+    static void info() { System.out.println("Parent static"); }
+    void greet()       { System.out.println("Parent instance"); }
+}
+
+class Child extends Parent {
+    // METHOD HIDING (static): bound at compile time to REFERENCE type!
+    static void info() { System.out.println("Child static"); }
+
+    // OVERRIDING (instance): bound at runtime to actual OBJECT type!
+    @Override
+    void greet()       { System.out.println("Child instance"); }
+}
 
 Parent p = new Child();
-p.info(); // Prints: Parent (method hiding, NOT overriding!)`,
+p.info();  // Output: Parent static   (reference type is Parent!)
+p.greet(); // Output: Child instance  (runtime object is Child!)`,
     options: [
       { id: 'A', text: 'Yes — Child.info() runs at runtime' },
       { id: 'B', text: 'No — it is method hiding, so Parent.info() runs based on reference type' },
@@ -467,10 +598,14 @@ p.info(); // Prints: Parent (method hiding, NOT overriding!)`,
       'Yes, `main` is just a normal method name, so you can overload it with different parameters like any other method. The only catch is that the JVM always starts your program at `public static void main(String[] args)` — your extra overloads only run if you call them yourself.',
     answerMarkdown:
       'The JVM specifically searches for the standard entry point signature (`public static void main(String[] args)`). Any other overload such as `main(int count)` compiles cleanly and behaves like a regular helper method.',
-    codeSnippet: `public class Demo {
+    codeSnippet: `class Demo {
+    // JVM ALWAYS enters here:
     public static void main(String[] args) {
-        main(10); // Must call overloaded version explicitly
+        System.out.println("Standard JVM entry point");
+        main(10); // Overloaded version ONLY runs if called explicitly!
     }
+
+    // Valid overload — behaves like any normal static method:
     public static void main(int n) {
         System.out.println("Overloaded main: " + n);
     }
@@ -499,13 +634,20 @@ p.info(); // Prints: Parent (method hiding, NOT overriding!)`,
       '- **Interfaces (`interface`):** Define contracts unrelated classes can implement (e.g., `JpaRepository`, `PaymentGateway`).',
       '- **Abstract classes (`abstract class`):** Share partial logic + instance state across closely related subclasses (Template Method pattern, e.g., `AbstractList`).',
     ].join('\n'),
-    codeSnippet: `public abstract class ReportGenerator {
+    codeSnippet: `// Abstract class template method: hides the workflow, delegates steps to subclasses
+abstract class ReportGenerator {
     public final byte[] generate() {
-        var rows = loadRows();   // delegated to subclass
-        return render(rows);     // delegated to subclass
+        List<String> rows = loadRows(); // Step 1: subclass supplies data
+        return render(rows);            // Step 2: subclass formats output
     }
-    protected abstract List<?> loadRows();
-    protected abstract byte[] render(List<?> rows);
+
+    protected abstract List<String> loadRows();
+    protected abstract byte[] render(List<String> rows);
+}
+
+class CsvReportGenerator extends ReportGenerator {
+    protected List<String> loadRows() { return List.of("id,name", "1,Asha"); }
+    protected byte[] render(List<String> rows) { return String.join("\\n", rows).getBytes(); }
 }`,
     rubric: ['Explains hiding complexity behind contracts', 'Names both interface and abstract class'],
     tags: ['OOP', 'Abstraction'],
@@ -551,14 +693,24 @@ p.info(); // Prints: Parent (method hiding, NOT overriding!)`,
       '1. **Why it still has a constructor:** When you do `new OrderEntity()`, Java automatically invokes `BaseEntity`’s constructor via `super()` to set up inherited fields like `createdAt`.',
       '2. **Anonymous class trick:** Writing `new MyAbstract() { /* implement methods */ };` *looks* like instantiating the abstract class, but actually creates and instantiates a hidden **concrete subclass**.',
     ].join('\n'),
-    codeSnippet: `abstract class BaseEntity {
+    codeSnippet: `// Abstract class CAN have a constructor even though you cannot call 'new BaseEntity()'
+abstract class BaseEntity {
     private final Instant createdAt;
-    protected BaseEntity() { this.createdAt = Instant.now(); }
+
+    protected BaseEntity() {
+        this.createdAt = Instant.now(); // Runs when ANY subclass is created!
+    }
+    Instant getCreatedAt() { return createdAt; }
 }
 
 class OrderEntity extends BaseEntity {
-    public OrderEntity() { super(); } // initializes inherited createdAt
-}`,
+    OrderEntity() {
+        super(); // Invokes BaseEntity constructor to initialize createdAt
+    }
+}
+
+// BaseEntity b = new BaseEntity(); // COMPILE ERROR: abstract cannot be instantiated
+OrderEntity o = new OrderEntity();  // Valid! createdAt is initialized`,
     rubric: ['Explains direct instantiation is blocked', 'Explains constructor is for subclasses via super()'],
     tags: ['OOP', 'AbstractClass', 'Constructor'],
   }),
@@ -579,13 +731,27 @@ class OrderEntity extends BaseEntity {
       '  - `static` methods (Java 8+) — utility helpers called via `InterfaceName.helper()`.',
       '  - `private` / `private static` methods (Java 9+) — avoid duplicating code across `default`/`static` methods.',
     ].join('\n'),
-    codeSnippet: `public interface RateLimiter {
-    int DEFAULT_LIMIT = 100; // implicitly public static final
+    codeSnippet: `// Modern Java 9+ interface showing all 4 allowed method kinds + constant field:
+interface RateLimiter {
+    int DEFAULT_LIMIT = 100; // Implicitly: public static final int DEFAULT_LIMIT = 100;
 
+    // 1. Abstract method (implicitly public abstract)
     boolean allow(String key);
-    default boolean isBlocked(String key) { return !allow(normalize(key)); }
-    static RateLimiter allowAll() { return key -> true; }
-    private String normalize(String key) { return key.trim().toLowerCase(); }
+
+    // 2. Default method (Java 8+): reusable implementation without breaking implementers
+    default boolean isBlocked(String key) {
+        return !allow(normalize(key));
+    }
+
+    // 3. Static method (Java 8+): called as RateLimiter.allowAll()
+    static RateLimiter allowAll() {
+        return key -> true;
+    }
+
+    // 4. Private helper method (Java 9+): avoids duplicating logic inside default methods
+    private String normalize(String key) {
+        return key.trim().toLowerCase();
+    }
 }`,
     rubric: ['No constructors', 'Fields implicitly public static final', 'Covers abstract/default/static/private methods'],
     tags: ['OOP', 'Interface', 'Java9'],
@@ -703,10 +869,23 @@ public class CheckoutService {
     codeSnippet: `abstract class Vehicle {
     private final String vin;
     protected Vehicle(String vin) { this.vin = vin; }
-    public abstract BigDecimal calculateToll();
+    abstract BigDecimal calculateToll();
 }
+
+// Optional capability interfaces (avoid bloating Vehicle!)
 interface Electric { void charge(int kwh); }
-class ElectricCar extends Vehicle implements Electric { /* ... */ }`,
+interface CargoCarrier { void loadCargo(double kg); }
+
+class ElectricCar extends Vehicle implements Electric {
+    ElectricCar(String vin) { super(vin); }
+    BigDecimal calculateToll() { return new BigDecimal("2.50"); }
+    public void charge(int kwh) { System.out.println("Charged " + kwh + " kWh"); }
+}
+
+class Bike extends Vehicle {
+    Bike(String vin) { super(vin); }
+    BigDecimal calculateToll() { return BigDecimal.ONE; } // No irrelevant truck/charge methods!
+}`,
     rubric: ['Justifies abstract class for shared state', 'Uses interfaces for optional capabilities'],
     tags: ['OOP', 'Scenario', 'Abstraction'],
   }),
@@ -752,8 +931,24 @@ public class Smartphone implements Camera, MusicPlayer {
       '',
       '**Watch out:** You *can’t* call a `Dog`-only method like `fetch()` through the `Animal` reference without safely pattern-matching first (`if (a instanceof Dog d) d.fetch();`). And if `sound()` were `static`, `Animal.sound()` would run instead!',
     ].join('\n'),
-    codeSnippet: `Animal a = new Dog();
-a.sound(); // Runs Dog.sound() — runtime dynamic dispatch`,
+    codeSnippet: `class Animal {
+    void sound() { System.out.println("Some animal sound"); }
+}
+
+class Dog extends Animal {
+    @Override
+    void sound() { System.out.println("Bark!"); }
+    void fetch() { System.out.println("Fetching ball!"); }
+}
+
+Animal a = new Dog(); // Reference = Animal, actual Heap object = Dog
+a.sound();            // Output: Bark! (runtime dynamic dispatch -> Dog.sound())
+// a.fetch();         // COMPILE ERROR: Animal reference doesn't declare fetch()!
+
+// Safe Java 16+ pattern match to access Dog-only behavior:
+if (a instanceof Dog d) {
+    d.fetch();        // Output: Fetching ball!
+}`,
     rubric: ['Answers Dog.sound()', 'Explains compile-time reference check vs runtime object dispatch'],
     tags: ['OOP', 'Scenario', 'Polymorphism'],
   }),

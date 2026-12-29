@@ -67,20 +67,17 @@ export const OBJECT_CLASS_QUESTIONS: Question[] = [
       '- **Interfaces nuance:** Interfaces do *not* extend `Object`, though every interface reference still exposes `Object`’s public methods because any concrete class implementing the interface inherits from `Object`.',
       '- **What about `Object` itself?** `Object` is the **only** class in Java with no superclass (`Object.class.getSuperclass()` returns `null`).',
     ].join('\n'),
-    codeSnippet: `// Both classes automatically extend java.lang.Object
+    codeSnippet: `// All classes (even arrays!) automatically inherit from java.lang.Object
 class Customer {}
 class Order extends Customer {}
 
-public class RootDemo {
-    public static void main(String[] args) {
-        Object any1 = "hello";         // String IS-A Object
-        Object any2 = new Customer();  // Customer IS-A Object
-        Object any3 = new int[]{1, 2}; // Even arrays extend Object!
+Object any1 = "hello";         // String IS-A Object
+Object any2 = new Customer();  // Customer IS-A Object
+Object any3 = new int[]{1, 2}; // Even arrays extend Object!
 
-        System.out.println(Customer.class.getSuperclass()); // class java.lang.Object
-        System.out.println(Object.class.getSuperclass());   // null (root of hierarchy)
-    }
-}`,
+System.out.println(Order.class.getSuperclass());    // class Customer
+System.out.println(Customer.class.getSuperclass()); // class java.lang.Object
+System.out.println(Object.class.getSuperclass());   // null (top root — no parent!)`,
     rubric: ['Explains implicit inheritance from java.lang.Object', 'Notes Object.class.getSuperclass() is null', 'Mentions universal methods & polymorphism'],
     tags: ['Object', 'Fundamentals'],
   }),
@@ -100,18 +97,27 @@ public class RootDemo {
       '| Monitor Sync | `wait()` (×3), `notify()`, `notifyAll()` | **No (`final`)** | Inter-thread coordination via intrinsic lock |',
       '| Copy & Legacy | `clone()`, `finalize()` *(deprecated)* | Yes (`protected`) | Shallow clone / legacy GC hook (avoid!) |',
     ].join('\n'),
-    codeSnippet: `// Quick reference of commonly overridden vs final Object methods
-public class Product {
+    codeSnippet: `// Common Object methods you OVERRIDE vs ones marked FINAL
+class Product {
     private final String id;
-    public Product(String id) { this.id = id; }
+    Product(String id) { this.id = id; }
 
-    @Override public String toString() { return "Product{id='" + id + "'}"; }
-    @Override public boolean equals(Object o) {
+    @Override
+    public String toString() {
+        return "Product{id='" + id + "'}"; // Human-readable for logs
+    }
+
+    @Override
+    public boolean equals(Object o) {
         return (this == o) || (o instanceof Product p && id.equals(p.id));
     }
-    @Override public int hashCode() { return id.hashCode(); }
 
-    // getClass(), wait(), notify(), notifyAll() are FINAL — cannot be overridden!
+    @Override
+    public int hashCode() {
+        return id.hashCode(); // Matches equals() contract!
+    }
+
+    // Inherited as FINAL (cannot override): getClass(), wait(), notify(), notifyAll()
 }`,
     rubric: ['Groups all 11 methods (counting 3 wait overloads)', 'Distinguishes final vs overridable methods'],
     tags: ['Object', 'Fundamentals'],
@@ -132,25 +138,32 @@ public class Product {
       '| Default behavior | `ClassName@hexHash` | `this == obj` (reference identity) |',
       '| Paired with | Logs, debuggers, `println` | **`hashCode()`** (mandatory contract!) |',
     ].join('\n'),
-    codeSnippet: `// WITHOUT proper equals (bad shortcut using toString!):
+    codeSnippet: `// WITHOUT proper equals (anti-pattern: comparing toString() text!):
 // boolean same = user1.toString().equals(user2.toString()); // fragile & slow!
 
-// WITH distinct toString() for logs and equals() for identity:
+// WITH distinct roles — toString() for logs, equals() + hashCode() for identity:
 class User {
     private final String id;
     private final String name;
     User(String id, String name) { this.id = id; this.name = name; }
 
     @Override public String toString() {
-        // Safe for logs — describes the object clearly (no password!)
+        // Safe for logs — describes object clearly (NO password/PII!)
         return "User{id='" + id + "', name='" + name + "'}";
     }
+
     @Override public boolean equals(Object o) {
-        // Fast, exact business-identity comparison
+        // Exact business-identity comparison
         return (this == o) || (o instanceof User u && id.equals(u.id));
     }
+
     @Override public int hashCode() { return id.hashCode(); }
-}`,
+}
+
+User u1 = new User("U1", "Asha");
+User u2 = new User("U1", "Asha K");
+System.out.println(u1.toString());    // User{id='U1', name='Asha'}
+System.out.println(u1.equals(u2));    // true (same business id "U1"!)`,
     rubric: ['Separates String representation vs boolean equality', 'Notes equals() must pair with hashCode()'],
     tags: ['Object', 'Comparison'],
   }),
@@ -169,21 +182,24 @@ class User {
       '  2. **JPA/Hibernate:** Including a lazy `@OneToMany` collection in `toString()` can trigger unexpected N+1 queries or `LazyInitializationException` / `StackOverflowError` on bidirectional links!',
     ].join('\n'),
     codeSnippet: `// WITHOUT overriding toString():
-// Order@372f7a8d  <-- useless in production logs!
+// Object.toString() returns getClass().getName() + "@" + Integer.toHexString(hashCode())
+// Example output: Order@372f7a8d  <-- useless in production logs!
 
 // WITH clean, safe toString():
-public class Order {
+class Order {
     private final String id;
     private final String status;
-    public Order(String id, String status) { this.id = id; this.status = status; }
+    Order(String id, String status) { this.id = id; this.status = status; }
 
     @Override
     public String toString() {
-        // Helpful for logs, avoids lazy collections & sensitive fields
+        // Helpful for logs; avoids lazy collections & sensitive fields
         return "Order{id='" + id + "', status='" + status + "'}";
     }
 }
-// Output: Order{id='ORD-42', status='PAID'}`,
+
+Order order = new Order("ORD-42", "PAID");
+System.out.println(order); // Output: Order{id='ORD-42', status='PAID'}`,
     rubric: ['Gives exact default ClassName@hexHash formula', 'Mentions security/PII or JPA lazy-collection trap'],
     tags: ['Object', 'toString', 'Logging'],
   }),
@@ -722,11 +738,17 @@ try (AuditFileWriter w = new AuditFileWriter(Path.of("audit.log"))) {
     mentalModel:
       'The JVM throws **`IllegalMonitorStateException`** at runtime! Notice the lock must be held on the **exact same object** (`obj`) that you call `wait()`/`notify()` on — synchronizing on `lockA` and calling `lockB.wait()` throws the exact same `IllegalMonitorStateException`!',
     answerMarkdown: 'Check which monitor matches: `synchronized (lock) { lock.wait(); }`.',
-    codeSnippet: `Object lockA = new Object();
+    codeSnippet: `// Case 1: WRONG monitor — lockA synchronized, lockB.wait() called!
+Object lockA = new Object();
 Object lockB = new Object();
 
 synchronized (lockA) {
-    lockB.wait(); // Throws IllegalMonitorStateException! Wrong monitor lock!
+    // lockB.wait(); // Throws IllegalMonitorStateException! We don't own lockB!
+}
+
+// Case 2: RIGHT monitor — synchronized AND wait()/notify() on the SAME object!
+synchronized (lockA) {
+    lockA.wait(100); // Safe! Releases lockA and waits up to 100ms
 }`,
     options: [
       { id: 'A', text: 'InterruptedException' },
@@ -748,8 +770,16 @@ synchronized (lockA) {
       '`obj.getClass()` throws **`NullPointerException`** (because you’re invoking a method on a `null` reference), whereas `obj instanceof String` safely evaluates to **`false`** with no exception!',
     answerMarkdown: 'In defensive Java code, `instanceof` saves you an extra `obj != null &&` check.',
     codeSnippet: `Object obj = null;
-System.out.println(obj instanceof String); // false (safe!)
-System.out.println(obj.getClass());        // Throws NullPointerException!`,
+
+// instanceof is a null-safe operator -> safely returns false!
+System.out.println(obj instanceof String); // false (NO exception!)
+
+// getClass() is a method call on 'obj' -> dereferencing null crashes!
+try {
+    System.out.println(obj.getClass());
+} catch (NullPointerException e) {
+    System.out.println("obj.getClass() threw NullPointerException!");
+}`,
     options: [
       { id: 'A', text: 'Both throw NullPointerException' },
       { id: 'B', text: 'getClass() returns null; instanceof returns false' },
@@ -769,13 +799,18 @@ System.out.println(obj.getClass());        // Throws NullPointerException!`,
     mentalModel:
       '**At most once** in an object’s entire lifetime! Even if `finalize()` resurrects the object by storing `this` in a static field, the next time the object becomes unreachable the JVM will **not** run `finalize()` a second time — it simply reclaims it directly. That unpredictability is one more reason `finalize()` is deprecated.',
     answerMarkdown: 'One-shot execution + unpredictable GC timing = never use `finalize()`.',
-    codeSnippet: `static Foo resurrected;
+    codeSnippet: `// Even if an object "resurrects" itself inside finalize(),
+// the JVM marks it as finalized and NEVER calls finalize() a second time!
+static Foo resurrected;
+
 class Foo {
     @Override
     protected void finalize() {
-        resurrected = this; // Runs AT MOST ONCE — never called again after second GC!
+        resurrected = this; // Saves object once during GC #1
+        System.out.println("finalize() ran — ONLY once in lifetime!");
     }
-}`,
+}
+// Later when resurrected = null -> GC #2 reclaims Foo directly WITHOUT finalize()!`,
     options: [
       { id: 'A', text: 'Every time the object becomes eligible for GC' },
       { id: 'B', text: 'At most once per object lifetime' },

@@ -72,13 +72,19 @@ export const QUEUE_DEQUE_PART1: Question[] = [
       '| **Inspect** (head) | `element()` *(NoSuchElementException if empty)* | **`peek()`** *(`null` if empty)* |',
     ].join('\n'),
     codeSnippet: `Queue<String> jobs = new ArrayDeque<>();
-jobs.offer("send-welcome-email");  // Enqueue at tail
-jobs.offer("generate-invoice");    // Enqueue at tail
 
-System.out.println(jobs.peek());   // "send-welcome-email" (inspect, keeps in queue)
-System.out.println(jobs.poll());   // "send-welcome-email" (removes head!)
-System.out.println(jobs.poll());   // "generate-invoice"
-System.out.println(jobs.poll());   // null (safe when empty!)`,
+// Enqueue at the TAIL (safe non-throwing offer):
+jobs.offer("send-welcome-email");
+jobs.offer("generate-invoice");
+
+// Inspect HEAD without removing:
+System.out.println("Next job: " + jobs.peek());    // "send-welcome-email" (still in queue!)
+System.out.println("Queue size: " + jobs.size());  // 2
+
+// Remove & return HEAD (FIFO order):
+System.out.println("Done: " + jobs.poll());        // "send-welcome-email"
+System.out.println("Done: " + jobs.poll());        // "generate-invoice"
+System.out.println("Empty poll: " + jobs.poll());  // null (safe when empty — no crash!)`,
     rubric: ['Explains FIFO/priority waiting line', 'Shows all 3 paired method groups (throw vs special value)'],
     tags: ['Queue', 'Fundamentals'],
   }),
@@ -98,17 +104,24 @@ System.out.println(jobs.poll());   // null (safe when empty!)`,
       '| **Key methods** | `offer`, `poll`, `peek` | `offerFirst/Last`, `pollFirst/Last`, `push/pop` |',
       '| **Top implementations** | `ArrayDeque`, `PriorityQueue`, `LinkedBlockingQueue` | **`ArrayDeque`**, `LinkedList`, `ConcurrentLinkedDeque` |',
     ].join('\n'),
-    codeSnippet: `// Queue: FIFO only
+    codeSnippet: `// Queue: one-way FIFO (tail in, head out)
 Queue<String> fifo = new ArrayDeque<>();
-fifo.offer("A"); fifo.offer("B");
-System.out.println(fifo.poll()); // "A"
+fifo.offer("first");
+fifo.offer("second");
+System.out.println("FIFO poll: " + fifo.poll());   // "first"
 
-// Deque: BOTH ends + replaces legacy java.util.Stack!
+// Deque: BOTH ends unlocked (FIFO Queue AND LIFO Stack!)
 Deque<String> deque = new ArrayDeque<>();
-deque.offerFirst("front");
-deque.offerLast("back");
-deque.push("top-of-stack");      // Equivalent to addFirst()
-System.out.println(deque.pop()); // "top-of-stack"`,
+deque.offerFirst("front");        // [front]
+deque.offerLast("back");          // [front, back]
+System.out.println("First: " + deque.pollFirst()); // "front"
+System.out.println("Last:  " + deque.pollLast());  // "back"
+
+// Using Deque as a LIFO Stack (replaces legacy java.util.Stack!):
+Deque<String> stack = new ArrayDeque<>();
+stack.push("page1");
+stack.push("page2");
+System.out.println("Pop: " + stack.pop());         // "page2" (last in, first out!)`,
     rubric: ['Distinguishes single-ended vs double-ended', 'Notes Deque replaces legacy Stack'],
     tags: ['Queue', 'Deque', 'Comparison'],
   }),
@@ -128,12 +141,21 @@ System.out.println(deque.pop()); // "top-of-stack"`,
       '',
       '*(Note: On **unbounded** queues like `ArrayDeque` or `PriorityQueue`, both always succeed unless `null` is passed or JVM runs out of memory.)*',
     ].join('\n'),
-    codeSnippet: `Queue<String> bounded = new ArrayBlockingQueue<>(2);
-bounded.add("A");
-bounded.add("B");
+    codeSnippet: `// Bounded queue with capacity = 2
+Queue<String> bounded = new ArrayBlockingQueue<>(2);
+bounded.add("A"); // Returns true
+bounded.add("B"); // Returns true — queue is now FULL!
 
-boolean ok = bounded.offer("C"); // false — graceful! No crash!
-// bounded.add("C");             // Throws IllegalStateException: Queue full!`,
+// 1. offer(e) when FULL: returns false gracefully (preferred in production!)
+boolean inserted = bounded.offer("C");
+System.out.println("offer('C') returned: " + inserted); // false (no exception!)
+
+// 2. add(e) when FULL: throws IllegalStateException!
+try {
+    bounded.add("C");
+} catch (IllegalStateException e) {
+    System.out.println("add('C') threw: " + e.getMessage()); // Queue full
+}`,
     rubric: ['Distinguishes IllegalStateException vs false on bounded queues'],
     tags: ['Queue', 'API'],
   }),
@@ -151,14 +173,24 @@ boolean ok = bounded.offer("C"); // false — graceful! No crash!
       '| **`remove()`** | Removes & returns head | Throws **`NoSuchElementException`** |',
       '| **`poll()`** | Removes & returns head | Returns **`null`** |',
     ].join('\n'),
-    codeSnippet: `Queue<String> q = new ArrayDeque<>(); // Empty!
-System.out.println(q.poll()); // null (safe!)
-// q.remove();                // Throws NoSuchElementException!
+    codeSnippet: `Queue<String> q = new ArrayDeque<>(); // Empty queue!
 
-// Idiomatic drain loop using poll():
+// 1. poll() on empty queue: returns null safely
+System.out.println("poll() on empty: " + q.poll()); // null
+
+// 2. remove() on empty queue: throws NoSuchElementException!
+try {
+    q.remove();
+} catch (NoSuchElementException e) {
+    System.out.println("remove() threw NoSuchElementException!");
+}
+
+// 3. Idiomatic drain loop using poll() (no extra isEmpty() check needed!):
+q.offer("job-1");
+q.offer("job-2");
 String item;
 while ((item = q.poll()) != null) {
-    process(item);
+    System.out.println("Processing: " + item); // job-1, then job-2
 }`,
     rubric: ['States NoSuchElementException vs null on empty queue'],
     tags: ['Queue', 'API'],
@@ -177,13 +209,22 @@ while ((item = q.poll()) != null) {
       '| **`element()`** | Returns head | Throws **`NoSuchElementException`** | No |',
       '| **`peek()`** | Returns head | Returns **`null`** | No |',
     ].join('\n'),
-    codeSnippet: `Queue<Integer> q = new PriorityQueue<>();
-System.out.println(q.peek()); // null (safe inspect)
-// q.element();               // Throws NoSuchElementException!
+    codeSnippet: `Queue<Integer> q = new PriorityQueue<>(); // Empty queue!
 
+// 1. peek() on empty queue: returns null safely
+System.out.println("peek() on empty: " + q.peek()); // null
+
+// 2. element() on empty queue: throws NoSuchElementException!
+try {
+    q.element();
+} catch (NoSuchElementException e) {
+    System.out.println("element() threw NoSuchElementException!");
+}
+
+// 3. Non-destructive inspect when non-empty:
 q.offer(42);
-System.out.println(q.peek()); // 42 (still in queue! size == 1)
-System.out.println(q.size()); // 1`,
+System.out.println("peek(): " + q.peek()); // 42 (kept in queue!)
+System.out.println("size(): " + q.size()); // 1`,
     rubric: ['Non-destructive inspect + NoSuchElementException vs null'],
     tags: ['Queue', 'API'],
   }),
@@ -232,9 +273,19 @@ System.out.println(q.size()); // 1`,
       '- **Physical layout:** Flat **`Object[] queue`** array (no `Node` wrappers!).',
       '- **Heap rule (min-heap):** `parent <= leftChild` and `parent <= rightChild` (siblings have **no** ordering requirement!).',
     ].join('\n'),
-    codeSnippet: `// Siblings need NOT be sorted — ONLY parent <= children!
-// Valid min-heap: [1, 10, 2, 15, 20]  (10 > 2 is completely fine!)
-// Root queue[0] is STILL guaranteed to be the global minimum (1)!`,
+    codeSnippet: `// Siblings in a binary heap need NOT be sorted — ONLY parent <= children!
+// Valid min-heap backing array: [1, 10, 2, 15, 20]
+//
+//        1 (index 0)            <- global minimum ALWAYS at root queue[0]!
+//       /           \
+//   10 (index 1)   2 (index 2)  <- 10 > 2 is completely valid!
+//   /        \
+// 15 (i=3)  20 (i=4)
+//
+// Index math (no Node pointer objects needed!):
+//   parent(i) = (i - 1) / 2   e.g. parent(4) = 1
+//   left(i)   = 2*i + 1       e.g. left(1)   = 3
+//   right(i)  = 2*i + 2       e.g. right(1)  = 4`,
     rubric: ['Names binary heap (min-heap default) over Object[] array'],
     tags: ['PriorityQueue', 'DataStructures'],
   }),
@@ -254,13 +305,17 @@ System.out.println(q.size()); // 1`,
       '| **Java creation** | `new PriorityQueue<>()` | `new PriorityQueue<>(Collections.reverseOrder())` |',
       '| **Classic use case** | K **largest** elements, Dijkstra, earliest deadline | K **smallest** elements, highest-score task scheduler |',
     ].join('\n'),
-    codeSnippet: `Queue<Integer> minHeap = new PriorityQueue<>();                            // Smallest first
+    codeSnippet: `// 1. MIN-HEAP (Java default): smallest element ALWAYS comes out first!
+Queue<Integer> minHeap = new PriorityQueue<>();
 minHeap.addAll(List.of(10, 30, 20));
-System.out.println(minHeap.poll()); // 10
+System.out.println("Min-heap peek: " + minHeap.peek()); // 10
+System.out.println("Min-heap poll: " + minHeap.poll()); // 10
 
-Queue<Integer> maxHeap = new PriorityQueue<>(Collections.reverseOrder());  // Largest first
+// 2. MAX-HEAP: pass Collections.reverseOrder() -> largest element first!
+Queue<Integer> maxHeap = new PriorityQueue<>(Collections.reverseOrder());
 maxHeap.addAll(List.of(10, 30, 20));
-System.out.println(maxHeap.poll()); // 30`,
+System.out.println("Max-heap peek: " + maxHeap.peek()); // 30
+System.out.println("Max-heap poll: " + maxHeap.poll()); // 30`,
     rubric: ['Contrasts invariant, root element, Java constructor, and K-largest/smallest use'],
     tags: ['PriorityQueue', 'Heap', 'Comparison'],
   }),
@@ -279,11 +334,14 @@ System.out.println(maxHeap.poll()); // 30`,
       '- **Tie-breaking (equal priority)?** **Arbitrary** unless you include a sequence number in your `Comparator`!',
     ].join('\n'),
     codeSnippet: `PriorityQueue<Integer> pq = new PriorityQueue<>(List.of(30, 10, 20, 5, 15));
-System.out.println(pq); // Raw heap array — e.g. [5, 10, 20, 30, 15] (NOT sorted!)
 
-// ALWAYS drain via poll() to get strict priority order:
+// TRAP: toString() & for-each iterate RAW internal heap array — NOT sorted order!
+System.out.println("toString(): " + pq); // e.g. [5, 10, 20, 30, 15] (NOT sorted!)
+
+// ONLY draining via poll() returns elements in strict priority order:
+System.out.print("poll() order: ");
 while (!pq.isEmpty()) {
-    System.out.print(pq.poll() + " "); // 5 10 15 20 30 (strictly sorted!)
+    System.out.print(pq.poll() + " ");   // Prints: 5 10 15 20 30
 }`,
     rubric: ['States No insertion order', 'Warns for-each/toString is NOT sorted', 'Notes arbitrary tie order'],
     tags: ['PriorityQueue', 'Trap'],
@@ -301,13 +359,20 @@ while (!pq.isEmpty()) {
       '2. **Natural ordering (`Comparable`):** `new PriorityQueue<>()` → uses `a.compareTo(b)`.',
       '3. **Neither present:** Throws **`ClassCastException`** at runtime on insert.',
     ].join('\n'),
-    codeSnippet: `// Custom priority via Comparator (urgent tasks first!):
+    codeSnippet: `// Option 1: Custom Comparator (highest priority = smallest severity number)
 record Job(String id, int severity) {} // 1 = P1 Critical, 3 = P3 Low
 
 PriorityQueue<Job> jobs = new PriorityQueue<>(Comparator.comparingInt(Job::severity));
 jobs.offer(new Job("low-job", 3));
 jobs.offer(new Job("critical-job", 1));
-System.out.println(jobs.poll().id()); // "critical-job"`,
+jobs.offer(new Job("medium-job", 2));
+
+System.out.println("Next: " + jobs.poll().id()); // "critical-job"
+System.out.println("Next: " + jobs.poll().id()); // "medium-job"
+
+// Option 2: Natural ordering (requires Comparable; else throws ClassCastException!)
+record BadJob(String id) {} // Does NOT implement Comparable!
+// new PriorityQueue<BadJob>().offer(new BadJob("x")); // ClassCastException!`,
     rubric: ['Covers Comparator precedence, Comparable fallback, and ClassCastException'],
     tags: ['PriorityQueue', 'Comparable', 'Comparator'],
   }),
@@ -329,15 +394,20 @@ System.out.println(jobs.poll().id()); // "critical-job"`,
       '| **Speed as Stack / Queue** | **Fastest** (CPU cache-friendly!) | Slower (node alloc + cache misses) |',
       '| **Recommended default?** | **Yes** (official Javadoc pick!) | Only if `List` or `null` needed |',
     ].join('\n'),
-    codeSnippet: `// Official JDK pick for Stack & Queue (beats BOTH legacy Stack and LinkedList!):
+    codeSnippet: `// ArrayDeque: circular resizable array — fastest Stack & Queue, ~6x less RAM!
 Deque<String> stack = new ArrayDeque<>();
 stack.push("step1");
 stack.push("step2");
-System.out.println(stack.pop()); // "step2"
+System.out.println("Stack pop: " + stack.pop());        // "step2" (LIFO)
 
 Deque<String> queue = new ArrayDeque<>();
 queue.offerLast("req1");
-System.out.println(queue.pollFirst()); // "req1"`,
+queue.offerLast("req2");
+System.out.println("Queue poll: " + queue.pollFirst()); // "req1" (FIFO)
+
+// When to pick LinkedList instead: ONLY if you need List API OR null elements!
+Deque<String> nullableQueue = new LinkedList<>();
+nullableQueue.offer(null); // Legal in LinkedList; NPE in ArrayDeque!`,
     rubric: ['Compares circular array vs doubly-linked nodes, List interface, null support, and speed/memory'],
     tags: ['ArrayDeque', 'LinkedList', 'Comparison'],
   }),
@@ -355,13 +425,18 @@ System.out.println(queue.pollFirst()); // "req1"`,
       '- **Alternative if needed:** Wrap values in `Optional.ofNullable(x)` or use `LinkedList`.',
     ].join('\n'),
     codeSnippet: `Deque<String> dq = new ArrayDeque<>();
-// dq.offer(null);      // Throws NullPointerException!
-// dq.offerFirst(null); // Throws NullPointerException!
-// dq.push(null);       // Throws NullPointerException!
 
-// Clean alternative if absent values must be queued:
+// ALL insert methods reject null immediately with NullPointerException!
+try {
+    dq.offer(null); // Same for add(), offerFirst(), offerLast(), push()
+} catch (NullPointerException e) {
+    System.out.println("ArrayDeque forbids null elements!");
+}
+
+// Workaround if absent values must be queued: wrap in Optional!
 Deque<Optional<String>> optQueue = new ArrayDeque<>();
-optQueue.offer(Optional.empty()); // Legal!`,
+optQueue.offer(Optional.empty()); // Legal!
+System.out.println("Polled: " + optQueue.poll()); // Optional.empty`,
     rubric: ['Answers No (NPE) and explains empty-sentinel reason'],
     tags: ['ArrayDeque', 'NullHandling'],
   }),
@@ -384,12 +459,16 @@ optQueue.offer(Optional.empty()); // Legal!`,
       '- **FIFO Queue:** `offerLast()` + `pollFirst()` · **LIFO Stack:** `offerFirst()` + `pollFirst()`.',
     ].join('\n'),
     codeSnippet: `Deque<String> dq = new ArrayDeque<>();
+
 dq.offerLast("B");   // [B]
 dq.offerFirst("A");  // [A, B]
 dq.offerLast("C");   // [A, B, C]
+System.out.println("Deque: " + dq);
 
-System.out.println(dq.pollFirst()); // "A" -> [B, C]
-System.out.println(dq.pollLast());  // "C" -> [B]`,
+System.out.println("pollFirst(): " + dq.pollFirst()); // "A" -> [B, C]
+System.out.println("pollLast():  " + dq.pollLast());  // "C" -> [B]
+System.out.println("pollFirst(): " + dq.pollFirst()); // "B" -> []
+System.out.println("pollFirst(): " + dq.pollFirst()); // null (safe on empty!)`,
     rubric: ['Distinguishes First vs Last and offer vs poll cleanly'],
     tags: ['Deque', 'API'],
   }),
@@ -409,13 +488,21 @@ System.out.println(dq.pollLast());  // "C" -> [B]`,
       '  - Forbids `null`; weakly consistent iterator.',
       '- **Alternative:** Guard a regular `PriorityQueue` with an explicit `ReentrantLock` / `synchronized` (useful if you want a strict capacity cap).',
     ].join('\n'),
-    codeSnippet: `// Thread-safe priority queue for worker threads:
+    codeSnippet: `record Job(String name, int severity) {}
+
+// PriorityQueue is NOT thread-safe -> use PriorityBlockingQueue for multiple threads!
 PriorityBlockingQueue<Job> pbq = new PriorityBlockingQueue<>(
     11,
     Comparator.comparingInt(Job::severity)
 );
-pbq.put(new Job("urgent", 1));   // Never blocks (unbounded!)
-Job next = pbq.take();           // Blocks cleanly until a job arrives!`,
+
+// Producer thread:
+pbq.put(new Job("low-cleanup", 3));
+pbq.put(new Job("urgent-alert", 1)); // Unbounded — put() never blocks!
+
+// Consumer thread:
+Job next = pbq.take();               // Blocks cleanly if empty; returns urgent-alert!
+System.out.println("Handled: " + next.name());`,
     rubric: ['States PriorityQueue is not thread-safe', 'Names PriorityBlockingQueue + notes unbounded caveat'],
     tags: ['PriorityQueue', 'Concurrency'],
   }),
@@ -437,12 +524,18 @@ Job next = pbq.take();           // Blocks cleanly until a job arrives!`,
       '| **`contains(Object o)`** | **`O(n)`** | Linear scan (heap is not fully sorted!) |',
       '| **`new PriorityQueue<>(collection)`** | **`O(n)`** | Floyd’s bottom-up `heapify()`! |',
     ].join('\n'),
-    codeSnippet: `PriorityQueue<Integer> pq = new PriorityQueue<>(existingList); // O(n) Floyd's heapify!
-pq.offer(7);             // O(log n) siftUp
-int min = pq.peek();     // O(1)     queue[0]
-pq.poll();               // O(log n) siftDown
-pq.contains(42);         // O(n)     linear scan!
-pq.remove(42);           // O(n)     linear scan + O(log n) sift`,
+    codeSnippet: `List<Integer> unsorted = List.of(40, 10, 30, 20, 5);
+
+// Floyd's bottom-up heapify() builds the heap in O(n) linear time!
+PriorityQueue<Integer> pq = new PriorityQueue<>(unsorted);
+
+pq.offer(7);             // O(log n) — appends & sifts UP
+int min = pq.peek();     // O(1)     — reads queue[0] (5)
+int removed = pq.poll(); // O(log n) — removes root & sifts DOWN
+boolean has = pq.contains(42); // O(n) — linear scan (heap is NOT fully sorted!)
+pq.remove(30);           // O(n)     — linear scan to find + O(log n) sift
+
+System.out.println(min + " | " + removed + " | " + has); // 5 | 5 | false`,
     rubric: ['Exact Big-O for offer, poll, peek, contains, and remove(Object)'],
     tags: ['PriorityQueue', 'Complexity'],
   }),

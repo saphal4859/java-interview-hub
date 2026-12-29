@@ -65,12 +65,15 @@ export const HEAP_VS_STACK_QUESTIONS: Question[] = [
       '- **Stack Memory:** Per-thread **LIFO** memory allocated automatically when a thread starts; holds **Stack Frames** (method params, local primitives, object references, operand stack).',
       '- **Heap Memory:** Single **shared** pool created when the JVM starts; holds **all objects, arrays, instance variables, and the String Pool** (since Java 7), managed automatically by the **Garbage Collector**.',
     ].join('\n'),
-    codeSnippet: `public class MemoryDemo {
-    public static void main(String[] args) {
-        int id = 101;                        // Primitive '101' -> STACK (main frame)
-        Order o = new Order(id, "Laptop");   // Ref 'o' -> STACK | Order object -> HEAP
-    } // 'main' frame popped: 'id' and 'o' gone; Order becomes eligible for GC!
-}`,
+    codeSnippet: `void processOrder() {
+    int id = 101;                       // Primitive value 101 -> STACK (this method's frame)
+    String label = "Laptop";            // Ref 'label' -> STACK | "Laptop" literal -> String Pool (HEAP)
+    Order o = new Order(id, label);     // Ref 'o' -> STACK     | Order object -> HEAP
+    System.out.println(o.label());      // Follows reference from STACK into HEAP
+}
+// The instant processOrder() returns:
+//   1. Stack frame is popped -> 'id', 'label', 'o' disappear instantly (O(1), NO GC needed!)
+//   2. Order object on HEAP now has 0 strong references -> ELIGIBLE for Garbage Collection!`,
     rubric: ['Clearly defines LIFO per-thread Stack vs GC-managed shared Heap'],
     tags: ['Memory', 'Heap', 'Stack', 'Fundamentals'],
   }),
@@ -114,12 +117,17 @@ java -Xms1g -Xmx2g -Xss512k -XX:MaxMetaspaceSize=512m -jar order-service.jar`,
       '- **`static` field reference (Java 8+):** **Heap** (inside the `java.lang.Class<?>` object!).',
     ].join('\n'),
     codeSnippet: `class Department {
-    Employee lead = new Employee("Asha"); // 'lead' ref -> HEAP (inside Department!)
-                                          // Employee object -> HEAP
+    // 'lead' is an INSTANCE FIELD -> the reference slot itself lives on the HEAP
+    // (inside the Department object), AND the Employee object it points to is on the HEAP!
+    Employee lead = new Employee("Asha");
+
     void printTemp() {
-        Employee temp = new Employee("Ravi"); // 'temp' ref -> STACK (printTemp frame!)
-                                              // Employee object -> HEAP
+        // 'temp' is a LOCAL VARIABLE -> the reference slot lives on the STACK frame!
+        // The Employee object it points to STILL lives on the HEAP!
+        Employee temp = new Employee("Ravi");
+        System.out.println(lead.name() + " & " + temp.name());
     }
+    // When printTemp() finishes: 'temp' (STACK) is popped; 'lead' (HEAP) stays alive!
 }`,
     rubric: ['Objects on Heap (+ optional Escape Analysis)', 'References follow declaration scope (Stack for locals, Heap for fields)'],
     tags: ['Memory', 'Heap', 'Stack', 'Trap'],
@@ -140,13 +148,19 @@ java -Xms1g -Xmx2g -Xss512k -XX:MaxMetaspaceSize=512m -jar order-service.jar`,
       '| **`static` variable (Java 8+)** | **Heap** (in `Class<?>` object) | **Heap** (in `Class<?>` object) | **Heap** |',
     ].join('\n'),
     codeSnippet: `class Account {
-    static double interestRate = 0.05; // Stored in Class<Account> on HEAP (Java 8+)
-    private double balance;            // Stored inside each Account object on HEAP
+    // static field -> slot stored inside Class<Account> object on HEAP (Java 8+!)
+    // (class bytecode & metadata live in Metaspace)
+    static double interestRate = 0.05;
 
-    void deposit(double amount) {      // 'amount' -> STACK frame
+    // instance field -> slot stored inside EACH Account object on HEAP
+    private double balance = 1000.0;
+
+    void deposit(double amount) {          // 'amount'  -> STACK frame
         double updated = balance + amount; // 'updated' -> STACK frame
-        balance = updated;
+        balance = updated;                 // Copies value back into HEAP object
     }
+    // Stack slots ('amount', 'updated') vanish on return;
+    // 'balance' (HEAP) and 'interestRate' (HEAP) persist!
 }`,
     rubric: ['Distinguishes local (Stack), instance (Heap), and static (Heap Class<?> in Java 8+ / Metaspace metadata)'],
     tags: ['Memory', 'Heap', 'Stack'],
@@ -164,10 +178,23 @@ java -Xms1g -Xmx2g -Xss512k -XX:MaxMetaspaceSize=512m -jar order-service.jar`,
       '- **Concurrency impact:** Shared mutable objects require synchronization (`synchronized`, `Lock`, `ConcurrentHashMap`, `Atomic*`, or immutable `record`s).',
       '- **Performance detail:** HotSpot gives each thread a private **TLAB (Thread-Local Allocation Buffer)** slice *inside* Eden so fast concurrent object allocations don’t fight over a global Heap lock!',
     ].join('\n'),
-    codeSnippet: `// Shared counter object lives on HEAP -> two threads racing causes lost updates!
+    codeSnippet: `// Because HEAP is shared by ALL threads in the JVM, mutable fields race!
 class SharedCounter {
-    private int count = 0; // On HEAP (shared across all threads!)
-    public synchronized void increment() { count++; } // Protected!
+    private int count = 0; // Lives on HEAP -> Thread A and Thread B share this exact slot!
+
+    // WITHOUT synchronization: count++ is 3 steps (read -> add -> write) -> LOSES updates!
+    public void unsafeIncrement() {
+        count++;
+    }
+
+    // WITH synchronized: mutual exclusion protects the shared HEAP variable!
+    public synchronized void safeIncrement() {
+        count++;
+    }
+
+    public synchronized int get() {
+        return count;
+    }
 }`,
     rubric: ['Answers Yes + ties to race conditions/synchronization + optional TLAB bonus'],
     tags: ['Memory', 'Heap', 'Concurrency'],
@@ -185,14 +212,18 @@ class SharedCounter {
       '- **Thread-safety payoff:** Local variables in singleton Spring `@Service` beans are **naturally thread-safe**!',
       '- **Watch out:** Calling `new ArrayList<>()` locally is safe; mutating a *shared field* from two threads is **not**.',
     ].join('\n'),
-    codeSnippet: `@Service // Singleton bean shared by 200 HTTP threads!
+    codeSnippet: `@Service // Singleton bean: 1 single TaxService instance on HEAP shared by 200 HTTP threads!
 public class TaxService {
     public BigDecimal calculate(BigDecimal amount) {
-        // 'rate' & 'tax' live in EACH thread's OWN private stack frame -> 100% thread-safe!
+        // 'rate' and 'tax' are LOCAL variables -> each HTTP thread gets its OWN copy
+        // inside its PRIVATE Stack frame!
+        // Thread 1 can NEVER overwrite Thread 2's 'tax' -> 100% thread-safe with ZERO locks!
         BigDecimal rate = new BigDecimal("0.18");
         BigDecimal tax = amount.multiply(rate);
         return tax;
     }
+    // DANGER: if you moved 'private BigDecimal tax;' out as a field on TaxService,
+    // all 200 threads would share it on the HEAP and corrupt each other's responses!
 }`,
     rubric: ['Answers No + ties to stateless Spring singletons being thread-safe'],
     tags: ['Memory', 'Stack', 'Concurrency', 'Spring'],
@@ -210,10 +241,22 @@ public class TaxService {
       '- **Too many platform threads (OS can’t allocate new `-Xss` stacks):** Throws **`OutOfMemoryError: unable to create native thread`**.',
       '- **Mitigation:** Fix unbounded recursion (convert to iteration/tail logic), tune `-Xss` carefully, or adopt **bounded thread pools / Java 21 Virtual Threads**.',
     ].join('\n'),
-    codeSnippet: `// Deep recursion exceeds thread's -Xss stack limit -> StackOverflowError!
-int factorial(int n) {
-    if (n <= 1) return 1; // Missing this base case triggers StackOverflowError!
-    return n * factorial(n - 1);
+    codeSnippet: `// WITHOUT base case: pushes a new Stack frame forever -> StackOverflowError!
+int brokenFactorial(int n) {
+    return n * brokenFactorial(n - 1); // Never stops! Exhausts -Xss stack!
+}
+
+// WITH base case: unwinds cleanly back to caller
+int safeFactorial(int n) {
+    if (n <= 1) return 1; // Stopping condition!
+    return n * safeFactorial(n - 1);
+}
+
+// Best for very deep inputs (ZERO stack growth, O(1) stack space!):
+int iterativeFactorial(int n) {
+    int result = 1;
+    for (int i = 2; i <= n; i++) result *= i;
+    return result;
 }`,
     rubric: ['Names StackOverflowError + bonus OOM unable to create native thread'],
     tags: ['Memory', 'Stack', 'Errors'],
@@ -234,16 +277,23 @@ int factorial(int n) {
       '  3. **Real Spring/JPA classic:** Bidirectional entity cycle (`User ↔ Order`) inside `toString()`, `hashCode()`, or Jackson serialization!',
       '- **Fix:** Fix base case / switch to iterative loop / break entity cycles with DTOs or `@ToString.Exclude`.',
     ].join('\n'),
-    codeSnippet: `// Real-world Spring/JPA StackOverflowError trap:
-@Entity class Order {
+    codeSnippet: `// Real-world Spring / JPA StackOverflowError trap:
+@Entity
+class Order {
     @OneToMany(mappedBy = "order")
-    List<OrderItem> items; // Lombok @ToString includes items -> item.toString() calls order.toString()!
+    List<OrderItem> items; // Lombok @Data generates toString() calling items.toString()...
 }
-@Entity class OrderItem {
+
+@Entity
+class OrderItem {
     @ManyToOne
-    @ToString.Exclude      // FIX: break bidirectional cycle!
+    @ToString.Exclude      // FIX: breaks Order -> OrderItem -> Order -> ... cycle!
+    @EqualsAndHashCode.Exclude
     Order order;
-}`,
+}
+// Without @ToString.Exclude: logging order.toString() recurses thousands of times
+// until JVM throws StackOverflowError!
+// Same rule for Jackson JSON: use @JsonIgnore / @JsonManagedReference or DTOs!`,
     rubric: ['Explains StackOverflowError + real-world JPA/Jackson/Lombok circular cause'],
     tags: ['Memory', 'Stack', 'Errors', 'Spring'],
   }),
@@ -284,13 +334,17 @@ java -Xmx2g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/dumps/ -jar ap
       '- **Core phases:** **Mark** (trace reachable graph) → **Sweep** (free dead slots) → **Compact/Copy** (remove fragmentation).',
       '- **Does GC clean Stack?** **No** — Stack frames pop automatically in `O(1)` on method return.',
     ].join('\n'),
-    codeSnippet: `// Circular reference is NOT a leak in Java!
+    codeSnippet: `// Circular reference is NOT a memory leak in Java!
 void createCycle() {
-    Node a = new Node();
-    Node b = new Node();
-    a.next = b;
-    b.next = a; // Cycle!
-} // Method exits: stack refs 'a' & 'b' popped -> unreachable from GC Roots -> BOTH collected!`,
+    Node a = new Node(); // Heap object A
+    Node b = new Node(); // Heap object B
+    a.next = b;          // A points to B
+    b.next = a;          // B points back to A (reference count is 1 for both!)
+}
+// When createCycle() returns:
+//   - Stack refs 'a' and 'b' are popped!
+//   - Even though A and B still point to EACH OTHER, neither is reachable from any GC Root!
+//   - Tracing GC (Reachability Analysis) cleanly collects BOTH objects!`,
     rubric: ['Explains GC Roots reachability + cycle collection + Mark/Sweep/Compact'],
     tags: ['Memory', 'Heap', 'GC'],
   }),
@@ -310,11 +364,16 @@ void createCycle() {
       '| **Frequency** | Frequent | Rare |',
       '| **Promotion rule** | Survives **age threshold** (default `15`) or Survivor full | Stays until unreachable & Major/Full GC runs |',
     ].join('\n'),
-    codeSnippet: `// Life journey of an object on HotSpot Heap:
-// new OrderDto() -> [Eden] --(Minor GC #1)--> [Survivor S0 (age=1)]
-//                          --(Minor GC #2)--> [Survivor S1 (age=2)]
-//                          ...
-//                          --(age == 15)----> [Old / Tenured Gen]`,
+    codeSnippet: `// Life journey of a typical object on HotSpot Heap (Weak Generational Hypothesis):
+//
+//   Step 1: new OrderDto()     -> Allocated in [Eden] via thread-local TLAB (super fast!)
+//   Step 2: 95% die right away -> Next Minor GC skips dead objects completely!
+//   Step 3: Survivor lives     -> Copied to [Survivor S0], age = 1
+//   Step 4: Next Minor GC      -> Copied S0 -> [Survivor S1], age = 2
+//   Step 5: Reaches age == 15  -> PROMOTED to [Old / Tenured Generation]!
+//           (-XX:MaxTenuringThreshold=15 default, or earlier if Survivor space overflows)
+//
+// Memory tip: short-lived request objects staying in Young Gen are nearly FREE to collect!`,
     rubric: ['Explains Weak Generational Hypothesis + Eden/S0/S1 vs Old Gen + promotion age 15'],
     tags: ['Memory', 'Heap', 'GC'],
   }),
@@ -333,13 +392,17 @@ void createCycle() {
       '- **Why:** Returned reference value is assigned to the **caller’s Stack frame** (`callerRef`), keeping the Heap object reachable from GC Roots.',
     ].join('\n'),
     codeSnippet: `User createUser() {
-    User u = new User("Asha"); // 'u' on createUser's STACK -> User on HEAP
-    return u;                  // Reference value copied back to caller!
-} // createUser's stack frame popped ('u' gone), User object stays ALIVE on HEAP!
+    User u = new User("Asha"); // 'u' lives on createUser()'s STACK; User object on HEAP
+    return u;                  // Copies the HEAP address back to the caller!
+}
+// createUser()'s stack frame is now DESTROYED ('u' is gone),
+// BUT the User object on the HEAP is NOT garbage-collected!
 
 void caller() {
-    User alice = createUser(); // 'alice' on caller's STACK keeps Heap User reachable!
-}`,
+    User alice = createUser(); // 'alice' on caller's STACK keeps User object alive!
+    System.out.println(alice.name()); // Prints "Asha" safely!
+}
+// Only when 'caller()' also returns (and no other ref exists) is User eligible for GC!`,
     rubric: ['Local ref popped, Heap object stays alive via caller ref'],
     tags: ['Memory', 'Heap', 'Stack', 'Scenario'],
   }),
@@ -357,9 +420,18 @@ void caller() {
       '- **Both created objects:** Inside the **same shared Heap** (separate addresses — allocated lock-free via each thread’s TLAB in Eden!).',
       '- **Thread-safe?** **Yes**, as long as neither object reference escapes to shared state.',
     ].join('\n'),
-    codeSnippet: `// Thread-1 Stack: [ref1 -> 0x100]  \
-//                                   +--> Shared HEAP: [0x100: User("T1")]  [0x200: User("T2")]
-// Thread-2 Stack: [ref2 -> 0x200]  /`,
+    codeSnippet: `// Memory layout when Thread-1 and Thread-2 each run: User u = new User(...);
+//
+//   Thread-1 PRIVATE Stack:  [ u = 0x1000 ] ───┐
+//                                              ├──> SHARED Heap:
+//                                              │       0x1000 -> User("T1")
+//                                              │       0x2000 -> User("T2")
+//   Thread-2 PRIVATE Stack:  [ u = 0x2000 ] ───┘
+//
+// Key takeaways:
+//   - References live in SEPARATE private stacks (can't see each other's 'u').
+//   - Objects live in the SAME shared Heap (allocated fast via each thread's TLAB).
+//   - Thread-safe with ZERO locks as long as neither object is put into a shared Map/field!`,
     rubric: ['Private Stacks for refs + shared Heap for distinct objects + thread-safe unless escaped'],
     tags: ['Memory', 'Heap', 'Stack', 'Concurrency', 'Scenario'],
   }),
@@ -376,9 +448,21 @@ void caller() {
       '- **Why:** Each call pushes a frame; zero frames pop → exhausts `-Xss`.',
       '- **Java quirk:** **No Tail-Call Optimization (TCO)** in HotSpot — rewrite very deep recursion as an **iterative loop**!',
     ].join('\n'),
-    codeSnippet: `// Infinite recursion -> throws StackOverflowError!
-void recurseForever() {
-    recurseForever(); // Pushes a new frame onto JVM Stack every single call!
+    codeSnippet: `// WITHOUT base case: pushes thousands of Stack frames until -Xss fills -> StackOverflowError!
+void recurseForever(int depth) {
+    recurseForever(depth + 1); // Never returns, never pops a frame!
+}
+
+// Even TAIL-recursion overflows in Java (HotSpot has NO Tail-Call Optimization!):
+int countDown(int n) {
+    if (n == 0) return 0;
+    return countDown(n - 1); // Still throws StackOverflowError at n = 100_000!
+}
+
+// FIX for deep traversal: use an explicit iterative loop (O(1) Stack frames!):
+int countDownIterative(int n) {
+    while (n > 0) n--;
+    return 0; // Runs cleanly even for n = 1_000_000_000!
 }`,
     rubric: ['Predicts StackOverflowError + explains frame buildup + notes no TCO in Java'],
     tags: ['Memory', 'Stack', 'Errors', 'Scenario'],
@@ -396,13 +480,16 @@ void recurseForever() {
       '- **When eligible?** Only when **every** strong reference is set to `null` or goes out of scope (or holds only `WeakReference`/`SoftReference`).',
       '- **Timing:** “Eligible for GC” ≠ collected immediately; JVM runs GC when needed.',
     ].join('\n'),
-    codeSnippet: `Order r1 = new Order("ORD-1");
-Order r2 = r1;  // TWO references pointing to the SAME Heap Order object!
+    codeSnippet: `Order r1 = new Order("ORD-1"); // Heap object created at 0x500
+Order r2 = r1;                 // TWO strong references now point to 0x500!
 
-r1 = null;      // Only clears r1! 'r2' STILL holds the Order object alive!
-// NOT eligible for GC yet!
+r1 = null;                     // Clears ONLY sticky note 'r1'!
+// Heap object 0x500 is STILL strongly reachable via 'r2' -> CANNOT be GC'd!
+System.out.println("Still alive via r2: " + r2.id()); // ORD-1
 
-r2 = null;      // NOW zero strong references remain -> ELIGIBLE for Garbage Collection!`,
+r2 = null;                     // NOW ZERO strong references point to 0x500!
+// Heap object 0x500 is now ELIGIBLE for Garbage Collection
+// (actual cleanup happens later when GC runs — not instantaneously!)`,
     rubric: ['Answers No + explains all strong refs must drop + eligible != instant collection'],
     tags: ['Memory', 'Heap', 'GC', 'Scenario'],
   }),
@@ -476,10 +563,17 @@ r2 = null;      // NOW zero strong references remain -> ELIGIBLE for Garbage Col
     mentalModel:
       '**Escape Analysis** proves at runtime whether an object reference *escapes* the current method or thread. If it doesn’t escape, HotSpot applies **scalar replacement** (splitting `p.x` and `p.y` straight into local CPU registers / Stack!) and **lock elision** — dramatically reducing Heap allocation and Minor GC pressure!',
     answerMarkdown: '**Escape Analysis** (with scalar replacement) lets HotSpot avoid Heap allocation for objects that never leave the method scope.',
-    codeSnippet: `// Escape Analysis proves 'p' never escapes -> scalar-replaced onto registers/Stack!
+    codeSnippet: `// HotSpot JIT Escape Analysis in action:
 int distSq(int x, int y) {
+    // 'p' is created inside distSq() and NEVER returned or stored in a field!
+    // Escape Analysis proves 'p' does NOT escape this method.
     Point p = new Point(x, y);
     return p.x * p.x + p.y * p.y;
+}
+
+// After JIT C2 scalar replacement, JVM compiles it as if you wrote:
+int distSqOptimized(int x, int y) {
+    return x * x + y * y; // ZERO Heap allocation, ZERO GC pressure!
 }`,
     options: [
       { id: 'A', text: 'Class Verification' },

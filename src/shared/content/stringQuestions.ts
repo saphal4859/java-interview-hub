@@ -136,13 +136,19 @@ String result = sb.toString();`,
       '- **Why it’s safe:** Pooling *only* works because `String` is immutable — sharing a mutable object silently would be catastrophic.',
       '- **GC benefit:** Because it’s on the Heap, eligible unreferenced strings in the pool can be reclaimed during Garbage Collection.',
     ].join('\n'),
-    codeSnippet: `// All three variables point to the ONE pooled "PENDING" object in SCP
+    codeSnippet: `// All three variables point to the ONE pooled "PENDING" object in SCP!
 String s1 = "PENDING";
 String s2 = "PENDING";
-String s3 = "PEND" + "ING"; // compile-time constant folding -> also SCP!
+String s3 = "PEND" + "ING"; // Compile-time constant folding -> also points to SCP!
 
-System.out.println(s1 == s2); // true
-System.out.println(s1 == s3); // true`,
+System.out.println(s1 == s2); // true (exact same object in String Pool)
+System.out.println(s1 == s3); // true (javac folded literals before runtime!)
+
+// Contrast with runtime concatenation (NOT folded -> new Heap object!):
+String prefix = "PEND";
+String s4 = prefix + "ING";
+System.out.println(s1 == s4);      // false (different Heap object!)
+System.out.println(s1.equals(s4)); // true  (same character content!)`,
     rubric: ['Explains deduplication & memory savings', 'States SCP lives in Heap since Java 7', 'Links pooling to immutability'],
     tags: ['String', 'SCP', 'JVM'],
   }),
@@ -160,14 +166,15 @@ System.out.println(s1 == s3); // true`,
       '| `String s = "Java";` | **1** (in SCP) | **0** (reuses SCP) | String Constant Pool |',
       '| `String s = new String("Java");` | **2** (1 in SCP + 1 on Heap) | **1** (new Heap copy) | Non-pooled Heap |',
     ].join('\n'),
-    codeSnippet: `// WITHOUT unnecessary new (clean, zero wasted Heap objects):
+    codeSnippet: `// 1. String literal: reuses the String Constant Pool (0 extra objects on repeat!)
 String a = "Java";
 String b = "Java";
-System.out.println(a == b); // true (1 object total)
+System.out.println("a == b: " + (a == b)); // true (both point to SAME SCP object)
 
-// WITH new String(...) (wasteful extra Heap object):
+// 2. new String(...): FORCES a brand-new Heap object outside the pool!
 String c = new String("Java");
-System.out.println(a == c); // false (2 objects total: SCP + Heap)`,
+System.out.println("a == c: " + (a == c));         // false (SCP vs regular Heap)
+System.out.println("a.equals(c): " + a.equals(c)); // true  (same characters!)`,
     rubric: ['Explains 0/1 vs 1/2 object creation', 'Clearly prefers literals over new String()'],
     tags: ['String', 'SCP', 'Memory'],
   }),
@@ -181,12 +188,16 @@ System.out.println(a == c); // false (2 objects total: SCP + Heap)`,
       'I put it simply: `==` compares **references** — it asks "do these two variables point to the exact same object in memory?" `.equals()` compares **content** — `String` overrides `Object.equals()` to check whether the actual character sequences match. Two strings loaded from a database, HTTP request, or `new String()` will have identical text but different addresses, so using `==` causes silent production bugs. And in real code I always write `"PAID".equals(status)` instead of `status.equals("PAID")` so a `null` status returns `false` instead of throwing a `NullPointerException`.',
     answerMarkdown:
       'Always use **`.equals()`** (or `Objects.equals(a, b)`) for string value comparisons in Java. Reserve `==` only for `null` checks or intentional identity comparisons.',
-    codeSnippet: `// WITHOUT proper check (buggy + NPE risk):
-if (status == "PAID") { ... }      // Often FALSE for HTTP/DB strings!
-if (status.equals("PAID")) { ... } // Throws NPE if status is null!
+    codeSnippet: `String status = new String("PAID"); // Simulates String from DB or HTTP request
+String nullStatus = null;
 
-// WITH safe content comparison:
-if ("PAID".equals(status)) { ... } // True for matching text, false if null`,
+// WITHOUT proper check (buggy + NPE risk):
+System.out.println(status == "PAID");  // false! (different memory addresses)
+// nullStatus.equals("PAID");          // Throws NullPointerException!
+
+// WITH constant-first .equals() (accurate AND null-safe!):
+System.out.println("PAID".equals(status));     // true
+System.out.println("PAID".equals(nullStatus)); // false (no NPE!)`,
     options: [
       { id: 'A', text: '== compares characters; .equals() compares memory addresses' },
       { id: 'B', text: '== compares memory references; .equals() compares character content' },
@@ -213,8 +224,14 @@ if ("PAID".equals(status)) { ... } // True for matching text, false if null`,
       '  - `equalsIgnoreCase()` → `"bearer".equalsIgnoreCase(prefix)`, email checks, enum/CSV header matching.',
     ].join('\n'),
     codeSnippet: `String header = "BEARER";
-System.out.println("Bearer".equals(header));           // false
-System.out.println("Bearer".equalsIgnoreCase(header)); // true`,
+
+System.out.println("Bearer".equals(header));           // false (case differs)
+System.out.println("Bearer".equalsIgnoreCase(header)); // true  (case ignored)
+System.out.println("Bearer".equalsIgnoreCase(null));   // false (null-safe!)
+
+// Locale-independent check for tricky characters (e.g., Turkish 'i' / 'I'):
+boolean matches = header.toLowerCase(Locale.ROOT).equals("bearer");
+System.out.println("Locale.ROOT match: " + matches);   // true`,
     rubric: ['Case-sensitive vs case-insensitive', 'Gives real backend examples & optional Locale.ROOT nuance'],
     tags: ['String', 'Comparison'],
   }),
@@ -233,15 +250,22 @@ System.out.println("Bearer".equalsIgnoreCase(header)); // true`,
       '  - Java 9+: `invokedynamic` → `StringConcatFactory.makeConcatWithConstants(...)` (allocates exact final byte[] without intermediate `StringBuilder`).',
       '- **Loop trap:** Inside a `for` loop, each iteration copies everything accumulated so far into a bigger new `String` (`1 + 2 + 3 + ... + n = O(n²)`).',
     ].join('\n'),
-    codeSnippet: `// Compile-time constant folding (1 pooled object)
+    codeSnippet: `// 1. Compile-time constant folding -> 1 object in String Constant Pool
 String s1 = "Spring" + "Boot";
 String s2 = "SpringBoot";
-System.out.println(s1 == s2); // true
+System.out.println("s1 == s2: " + (s1 == s2)); // true
 
-// Runtime concatenation (new Heap String!)
+// 2. Runtime concatenation -> creates a NEW Heap String!
+//    Java 8: uses StringBuilder under the hood
+//    Java 9+: uses invokedynamic StringConcatFactory (faster!)
 String part = "Spring";
 String s3 = part + "Boot";
-System.out.println(s2 == s3); // false`,
+System.out.println("s2 == s3: " + (s2 == s3)); // false (new Heap object!)
+
+// 3. final variable IS a compile-time constant -> folded again!
+final String finalPart = "Spring";
+String s4 = finalPart + "Boot";
+System.out.println("s2 == s4: " + (s2 == s4)); // true!`,
     rubric: ['Distinguishes compile-time constant folding vs runtime concat', 'Mentions Java 8 StringBuilder vs Java 9+ StringConcatFactory', 'Explains loop O(n²) trap'],
     tags: ['String', 'Compiler', 'Performance'],
   }),
@@ -262,12 +286,16 @@ System.out.println(s2 == s3); // false`,
       '',
       '**Only trade-off:** Repeated edits in loops allocate garbage — which is exactly why Java gives us `StringBuilder`.',
     ].join('\n'),
-    codeSnippet: `// WITH immutable String as HashMap key (safe):
+    codeSnippet: `// WITH immutable String as HashMap key (safe & fast with cached hashCode!):
 Map<String, Integer> counts = new HashMap<>();
 String key = "order_paid";
 counts.put(key, 1);
-key.toUpperCase(); // Original key "order_paid" did NOT change!
-System.out.println(counts.get("order_paid")); // 1 (still found!)`,
+
+// Calling toUpperCase() creates a NEW String — original key stays untouched!
+String upper = key.toUpperCase();
+System.out.println("original key: " + key);                  // order_paid
+System.out.println("new string:   " + upper);                // ORDER_PAID
+System.out.println("lookup works: " + counts.get("order_paid")); // 1 (never lost!)`,
     rubric: ['Lists SCP, cached hashCode/HashMap, thread safety, security', 'Mentions repeated-mutation trade-off'],
     tags: ['String', 'Immutability'],
   }),
@@ -289,12 +317,18 @@ System.out.println(counts.get("order_paid")); // 1 (still found!)`,
       '',
       '**Important subtlety:** Even with `StringBuffer`, two separate calls like `if (sb.length() < 10) sb.append(x);` are **not** atomic together — you’d still need external synchronization for compound check-then-act logic!',
     ].join('\n'),
-    codeSnippet: `// WITHOUT unnecessary locking (typical local method variable):
-// StringBuffer acquires/releases monitor locks even though NO other thread can touch it!
+    codeSnippet: `// WITHOUT unnecessary locking (typical local method variable — 1 thread only):
+// StringBuffer acquires/releases monitor lock on EVERY append!
 
-// WITH StringBuilder (clean default inside methods):
-StringBuilder log = new StringBuilder();
-log.append("user=").append(userId).append(" action=").append(action);`,
+// WITH StringBuilder (clean, fast default inside methods):
+StringBuilder log = new StringBuilder(64);
+log.append("user=").append(42)
+   .append(" action=").append("LOGIN")
+   .append(" ok=").append(true);
+System.out.println(log.toString()); // user=42 action=LOGIN ok=true
+
+// Subtlety: even with StringBuffer, compound check-then-act is NOT atomic!
+// if (buf.length() < 10) buf.append("x"); // Needs external synchronized(buf)!`,
     rubric: ['Identifies StringBuffer as thread-safe (synchronized)', 'Explains why StringBuilder is faster and default'],
     tags: ['StringBuilder', 'StringBuffer', 'Concurrency'],
   }),
@@ -336,12 +370,16 @@ String out = sb.toString();`,
       '- **Good fit:** High-repetition, low-cardinality dynamic values (currency codes, tenant IDs, status tags).',
       '- **Bad fit:** High-cardinality unique values (UUIDs, timestamps, request bodies) — causes SCP table pressure.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT intern(): 100,000 parsed JSON "US" values = 100,000 Heap String objects
-String country = new String("US"); // simulates deserialized string
+    codeSnippet: `// WITHOUT intern(): 100,000 deserialized "US" Strings = 100,000 separate Heap objects!
+String raw1 = new String("US");
+String raw2 = new String("US");
+System.out.println("raw1 == raw2: " + (raw1 == raw2)); // false (duplicate memory!)
 
-// WITH intern(): all equal strings collapse to ONE canonical reference
-String pooled = country.intern();
-System.out.println(pooled == "US"); // true`,
+// WITH intern(): collapses all equal Strings to ONE canonical SCP reference!
+String p1 = raw1.intern();
+String p2 = raw2.intern();
+System.out.println("p1 == p2:   " + (p1 == p2));   // true (1 shared object!)
+System.out.println("p1 == \\"US\\": " + (p1 == "US")); // true (exact literal match!)`,
     rubric: ['Explains return-existing-or-add to SCP', 'Mentions memory dedup use case AND high-cardinality caution'],
     tags: ['String', 'SCP', 'Memory'],
   }),
@@ -363,9 +401,19 @@ System.out.println(pooled == "US"); // true`,
       '**Why Java changed `substring()` in Java 7u6:** Previously `substring()` shared the original `char[]`, which caused sneaky memory leaks when keeping a 5-char token pinned a 10MB JSON string in memory!',
     ].join('\n'),
     codeSnippet: `String s = "SpringBoot";
-char ch = s.charAt(0);              // 'S' (no allocation)
-String sub = s.substring(0, 6);     // "Spring" (end index exclusive!)
-char[] chars = s.toCharArray();     // ['S','p','r',...] (mutable copy)`,
+
+// 1. charAt(i): single char, ZERO allocation
+char first = s.charAt(0);          // 'S'
+
+// 2. substring(start, end): new String copy [start inclusive, end exclusive)
+String part = s.substring(0, 6);   // "Spring" (indices 0,1,2,3,4,5)
+
+// 3. toCharArray(): brand-new MUTABLE char[] copy
+char[] chars = s.toCharArray();
+chars[0] = 's';                    // Safe! Mutates copy, NOT original String!
+
+System.out.println(first + " | " + part + " | " + new String(chars));
+// Output: S | Spring | springBoot`,
     rubric: ['Covers return types and allocation', 'Notes substring end index is exclusive'],
     tags: ['String', 'API'],
   }),
@@ -537,12 +585,15 @@ try {
       '- `s3 = new String("Hello")` → creates **Object #2** on regular Heap (`s1 == s3` → **`false`**).',
       '- `s4 = s3.intern()` → returns Object #1 from SCP (`s1 == s4` → **`true`**).',
     ].join('\n'),
-    codeSnippet: `String s1 = "Hello";             // Object #1 (SCP)
-String s2 = "Hello";             // Reuses #1
-String s3 = new String("Hello"); // Object #2 (Heap)
-String s4 = s3.intern();         // Returns #1 (SCP)
+    codeSnippet: `String s1 = "Hello";             // Creates Object #1 in String Constant Pool (SCP)
+String s2 = "Hello";             // Reuses Object #1 from SCP (0 new objects!)
+String s3 = new String("Hello"); // Forces Object #2 on regular Heap (outside SCP)
+String s4 = s3.intern();         // Finds Object #1 in SCP and returns it!
 
-System.out.println((s1 == s2) + " " + (s1 == s3) + " " + (s1 == s4)); // true false true`,
+System.out.println("s1 == s2: " + (s1 == s2)); // true  (both -> #1)
+System.out.println("s1 == s3: " + (s1 == s3)); // false (#1 vs #2)
+System.out.println("s1 == s4: " + (s1 == s4)); // true  (both -> #1)
+// Total String objects created: 2`,
     options: [
       { id: 'A', text: '1 object; true, true, true' },
       { id: 'B', text: '2 objects; true, false, true' },
@@ -596,8 +647,15 @@ public String buildDescription(Invoice inv) {
     answerMarkdown: 'In interviews, remembering that `StringBuilder` inherits `Object.equals()` saves you from subtle bug questions.',
     codeSnippet: `StringBuilder sb1 = new StringBuilder("abc");
 StringBuilder sb2 = new StringBuilder("abc");
-System.out.println(sb1.equals(sb2));                     // false! (reference equality)
-System.out.println(sb1.toString().equals(sb2.toString())); // true`,
+
+// TRAP: StringBuilder does NOT override Object.equals() -> compares references!
+System.out.println("sb1.equals(sb2): " + sb1.equals(sb2)); // false!
+
+// FIX 1: compare their String text
+System.out.println("toString equals: " + sb1.toString().equals(sb2.toString())); // true
+
+// FIX 2 (Java 11+): zero-allocation CharSequence.compare()
+System.out.println("CharSequence cmp: " + (CharSequence.compare(sb1, sb2) == 0)); // true`,
     options: [
       { id: 'A', text: 'true — compares characters' },
       { id: 'B', text: 'false — StringBuilder does not override Object.equals()' },
@@ -617,11 +675,16 @@ System.out.println(sb1.toString().equals(sb2.toString())); // true`,
     mentalModel:
       'It prints **`false true`**. `a + b` combines two non-`final` variables at **runtime**, so the JVM allocates a brand-new `"HelloWorld"` object on the Heap — making `c == d` `false`. Meanwhile `"Hello" + "World"` uses two compile-time literals, so `javac` folds them straight into `"HelloWorld"` in the String Constant Pool — making `c == e` `true`! (Bonus: if `a` and `b` were declared `final String a = "Hello"; final String b = "World";`, `a + b` would also fold at compile time!)',
     answerMarkdown: 'Remember the rule: **compile-time constants fold into SCP; runtime expressions allocate on Heap.**',
-    codeSnippet: `String a = "Hello", b = "World";
-String c = "HelloWorld";
-String d = a + b;            // runtime -> new Heap String
-String e = "Hello" + "World"; // compile-time folded -> SCP
-System.out.println((c == d) + " " + (c == e)); // false true`,
+    codeSnippet: `String a = "Hello";
+String b = "World";
+String c = "HelloWorld";       // Stored in SCP
+
+String d = a + b;              // Runtime concat (non-final vars) -> NEW Heap String!
+String e = "Hello" + "World";  // Compile-time constant folding -> SCP!
+
+System.out.println("c == d: " + (c == d)); // false
+System.out.println("c == e: " + (c == e)); // true
+System.out.println("Output: " + (c == d) + " " + (c == e)); // false true`,
     options: [
       { id: 'A', text: 'true true' },
       { id: 'B', text: 'false false' },
@@ -643,8 +706,13 @@ System.out.println((c == d) + " " + (c == e)); // false true`,
     answerMarkdown: 'Same thing happens with `String` concatenation: `"User: " + null` produces `"User: null"`.',
     codeSnippet: `String city = null;
 StringBuilder sb = new StringBuilder("City: ");
-sb.append(city);
-System.out.println(sb.toString()); // "City: null" (no NPE!)`,
+sb.append(city); // Does NOT throw NullPointerException — writes literal "null"!
+System.out.println(sb.toString()); // City: null
+
+// Clean null-safe fallback before appending:
+StringBuilder clean = new StringBuilder("City: ");
+clean.append(Objects.toString(city, "Unknown"));
+System.out.println(clean.toString()); // City: Unknown`,
     options: [
       { id: 'A', text: 'Throws NullPointerException' },
       { id: 'B', text: 'Appends nothing (empty string)' },
@@ -664,9 +732,13 @@ System.out.println(sb.toString()); // "City: null" (no NPE!)`,
     mentalModel:
       'On `"   "`, **`isEmpty()` returns `false`** (because length is `3`), while **`isBlank()` returns `true`** (because every character is whitespace). In Spring Boot validation and DTO checks, `isBlank()` is almost always what you actually want so users can’t submit `"   "` as a name or coupon code!',
     answerMarkdown: '`isBlank()` was introduced in Java 11 and handles Unicode whitespace better than older `trim().isEmpty()`.',
-    codeSnippet: `String input = "   ";
-System.out.println(input.isEmpty()); // false (length == 3)
-System.out.println(input.isBlank()); // true  (whitespace only!)`,
+    codeSnippet: `String empty = "";
+String spaces = "   ";
+
+System.out.println("empty.isEmpty():  " + empty.isEmpty());  // true  (length == 0)
+System.out.println("empty.isBlank():  " + empty.isBlank());  // true
+System.out.println("spaces.isEmpty(): " + spaces.isEmpty()); // false (length == 3!)
+System.out.println("spaces.isBlank(): " + spaces.isBlank()); // true  (whitespace only!)`,
     options: [
       { id: 'A', text: 'Both return true' },
       { id: 'B', text: 'Both return false' },

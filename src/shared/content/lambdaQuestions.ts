@@ -78,7 +78,11 @@ Comparator<String> oldCmp = new Comparator<String>() {
 };
 
 // WITH Lambda (Java 8+ — crisp, readable, compiles via invokedynamic!):
-Comparator<String> newCmp = (a, b) -> Integer.compare(a.length(), b.length());`,
+Comparator<String> newCmp = (a, b) -> Integer.compare(a.length(), b.length());
+
+List<String> words = new ArrayList<>(List.of("spring", "ai", "java"));
+words.sort(newCmp);
+System.out.println(words); // [ai, java, spring]`,
     rubric: ['Defines anonymous function', 'Lists boilerplate reduction, Streams/behavior passing, and invokedynamic'],
     tags: ['Lambda', 'Java8', 'Fundamentals'],
   }),
@@ -162,11 +166,14 @@ public interface DiscountPolicy {
 Supplier<String> sup = () -> "Hello";
 Callable<String> cal = () -> "Hello";
 
-// COMPILE ERROR: no target type for 'var'!
+System.out.println(sup.get());  // "Hello"
+// cal.call() returns "Hello" (declares throws Exception!)
+
+// COMPILE ERROR: no target Functional Interface for 'var'!
 // var fn = () -> "Hello";
 
-// Cast resolves overload ambiguity if two methods accept different Functional Interfaces:
-// submit((Callable<String>) () -> "Hello");`,
+// Explicit cast resolves overload ambiguity if needed:
+// executor.submit((Callable<String>) () -> "Hello");`,
     rubric: ['Explains target typing', 'Notes var failure & abstract class limitation'],
     tags: ['Lambda', 'FunctionalInterface'],
   }),
@@ -184,12 +191,16 @@ Callable<String> cal = () -> "Hello";
       '- **Bonus benefit:** Protects public APIs from accidental breaking changes + clarifies design intent in Javadoc.',
     ].join('\n'),
     codeSnippet: `@FunctionalInterface
-public interface Validator<T> {
-    boolean isValid(T value);
+interface Validator<T> {
+    boolean isValid(T value); // The ONE abstract method
 
-    // Uncommenting this causes an immediate COMPILE ERROR because of @FunctionalInterface!
+    // Uncommenting a 2nd abstract method triggers an immediate COMPILE ERROR!
     // String errorMessage();
-}`,
+}
+
+Validator<String> nonBlank = s -> s != null && !s.isBlank();
+System.out.println(nonBlank.isValid("Java")); // true
+System.out.println(nonBlank.isValid("   "));  // false`,
     rubric: ['Clarifies annotation is optional', 'Explains compile-time guardrail (0 or 2+ abstract methods) + intent'],
     tags: ['Lambda', 'FunctionalInterface', 'Annotations'],
   }),
@@ -230,12 +241,18 @@ public interface MyComparator<T> {
       '- **`static` methods:** **Yes** — factory/helper utilities (e.g., `Predicate.not()`, `Function.identity()`).',
       '- **`private` methods (Java 9+):** **Yes** — reuse shared logic across `default`/`static` methods.',
     ].join('\n'),
-    codeSnippet: `// Real power of default & static methods on JDK Functional Interfaces:
+    codeSnippet: `// default and static methods do NOT violate the Single Abstract Method rule!
 Predicate<String> notNull  = Objects::nonNull;
 Predicate<String> notBlank = s -> !s.isBlank();
-Predicate<String> valid    = notNull.and(notBlank); // 'and()' is a default method!
 
-Predicate<String> blank = Predicate.not(notBlank);  // 'not()' is a static method!`,
+// 'and()' is a default method on Predicate:
+Predicate<String> valid = notNull.and(notBlank);
+System.out.println(valid.test("Java")); // true
+System.out.println(valid.test("   "));  // false
+
+// 'not()' is a static method on Predicate (Java 11+):
+Predicate<String> isBlank = Predicate.not(notBlank);
+System.out.println(isBlank.test("  ")); // true`,
     rubric: ['Answers Yes with examples from java.util.function (and/andThen/not/identity)'],
     tags: ['Lambda', 'FunctionalInterface', 'Java8'],
   }),
@@ -436,14 +453,19 @@ List.of("A", "B").forEach(log::add);  // Compiles! (Be careful with parallel str
       '| **Readability** | Best when logic is inline/custom | Best for simple pass-through calls |',
       '| **Receiver evaluation** | **Lazy** (inside body when invoked) | **Eager** (`expr::method` evaluates `expr` *at creation*!) |',
     ].join('\n'),
-    codeSnippet: `// Subtle eager vs lazy difference:
+    codeSnippet: `// Bound method ref evaluates receiver EAGERLY; Lambda evaluates it LAZILY!
 String prefix = null;
 
-// Lambda: throws NPE ONLY if test() is actually invoked!
+// Lambda: does NOT touch 'prefix' until test() is actually invoked!
 Predicate<String> lazy = s -> prefix.startsWith(s);
+System.out.println("Lambda created safely!");
 
-// Bound method ref: throws NullPointerException IMMEDIATELY on this line!
-// Predicate<String> eager = prefix::startsWith; // NPE right at creation!`,
+// Bound method reference: calls Objects.requireNonNull(prefix) RIGHT NOW!
+try {
+    Predicate<String> eager = prefix::startsWith; // Throws NPE immediately!
+} catch (NullPointerException e) {
+    System.out.println("Bound method ref threw NPE at creation time!");
+}`,
     rubric: ['Compares syntax & flexibility', 'Includes eager-vs-lazy receiver evaluation bonus'],
     tags: ['Lambda', 'MethodReferences', 'Comparison', 'Trap'],
   }),
@@ -462,12 +484,16 @@ Predicate<String> lazy = s -> prefix.startsWith(s);
       '4. **Lazy evaluation** — `Supplier<T>` avoids expensive work unless actually needed (e.g., logging, `orElseGet`).',
       '5. **Better JVM efficiency** — **`invokedynamic`** avoids generating extra `.class` files and reuses non-capturing instances.',
     ].join('\n'),
-    codeSnippet: `// Advantage: Lazy evaluation avoids building expensive strings unless needed!
-// WITHOUT Lambda (eager — wastes CPU even when user IS present!):
-User u1 = repo.findById(id).orElse(createDefaultUser()); // ALWAYS calls createDefaultUser()!
+    codeSnippet: `// Advantage: Lazy evaluation avoids expensive work unless actually needed!
+Optional<String> cached = Optional.of("Asha");
 
-// WITH Lambda (lazy — runs ONLY when Optional is empty!):
-User u2 = repo.findById(id).orElseGet(() -> createDefaultUser());`,
+// WITHOUT Lambda (eager): ALWAYS runs slowDbLookup(), even though value IS present!
+String a = cached.orElse(slowDbLookup());
+
+// WITH Lambda (lazy Supplier): slowDbLookup() is SKIPPED completely!
+String b = cached.orElseGet(() -> slowDbLookup());
+
+System.out.println("Result: " + b); // Asha (DB never called!)`,
     rubric: ['Covers readability, Streams/functional APIs, lazy evaluation, and invokedynamic'],
     tags: ['Lambda', 'Java8', 'BestPractices'],
   }),
@@ -629,10 +655,13 @@ employees.stream()
     mentalModel:
       'Inside a lambda, **`this` always refers to the *enclosing* class instance** (the class where the lambda is written!) — *unlike* an anonymous inner class, where `this` refers to the inner class instance itself! (Inside a `static` method, you can’t use `this` in a lambda at all.)',
     answerMarkdown: 'Inside a lambda, **`this` refers to the enclosing class instance** (it does *not* introduce a new `this` scope).',
-    codeSnippet: `class Demo {
+    codeSnippet: `// Inside a Lambda, 'this' refers to the ENCLOSING class instance (NOT the lambda!)
+class Demo {
+    String label = "OuterDemo";
+
     void run() {
-        Runnable r = () -> System.out.println(this.getClass().getSimpleName()); // "Demo"!
-        r.run();
+        Runnable r = () -> System.out.println("this.label = " + this.label);
+        r.run(); // Output: this.label = OuterDemo
     }
 }`,
     options: [
@@ -654,13 +683,13 @@ employees.stream()
     mentalModel:
       'In Java lambdas, parameter types are **all-or-nothing**: you can write `(a, b) -> a + b`, `(int a, int b) -> a + b`, or `(var a, var b) -> a + b` — **never mix** typed and untyped parameters like `(int a, b) -> a + b`!',
     answerMarkdown: '`(int a, b) -> a + b` fails to compile — you **cannot mix** explicitly typed and inferred parameters in a lambda parameter list.',
-    codeSnippet: `// All valid:
-BinaryOperator<Integer> ok1 = (a, b) -> a + b;
-BinaryOperator<Integer> ok2 = (Integer a, Integer b) -> a + b;
-BinaryOperator<Integer> ok3 = (var a, var b) -> a + b; // Java 11+
+    codeSnippet: `// Parameter types are ALL-OR-NOTHING in Java lambdas:
+BinaryOperator<Integer> ok1 = (a, b) -> a + b;                 // All inferred
+BinaryOperator<Integer> ok2 = (Integer a, Integer b) -> a + b; // All explicit
+BinaryOperator<Integer> ok3 = (var a, var b) -> a + b;         // All var (Java 11+)
 
-// INVALID:
-// BinaryOperator<Integer> bad = (int a, b) -> a + b; // Compile error!`,
+// INVALID: cannot mix explicit type and inferred parameter!
+// BinaryOperator<Integer> bad = (int a, b) -> a + b; // COMPILE ERROR!`,
     options: [
       { id: 'A', text: '`BinaryOperator<Integer> f = (a, b) -> a + b;`' },
       { id: 'B', text: '`BinaryOperator<Integer> f = (Integer a, Integer b) -> a + b;`' },

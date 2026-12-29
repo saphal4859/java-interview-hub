@@ -67,11 +67,15 @@ export const GARBAGE_COLLECTION_QUESTIONS: Question[] = [
       '- **Trade-off:** Extra memory headroom + occasional GC CPU/STW pauses.',
       '- **Does NOT prevent:** **Logical memory leaks** (objects kept *accidentally reachable*) or **non-memory leaks** (open files, sockets, DB connections — use `try-with-resources`!).',
     ].join('\n'),
-    codeSnippet: `// No manual free() needed — GC automatically reclaims unreferenced Heap objects:
+    codeSnippet: `// No manual free() needed — GC automatically reclaims unreferenced Heap objects!
 void handleRequest() {
-    OrderDto temp = new OrderDto("ORD-99");
+    OrderDto temp = new OrderDto("ORD-99"); // Allocated on Heap
     sendResponse(temp);
-} // 'temp' stack ref popped -> OrderDto unreachable -> eligible for GC!`,
+}
+// When handleRequest() returns:
+//   1. Stack ref 'temp' is popped immediately
+//   2. OrderDto on Heap now has ZERO strong references from any GC Root
+//   3. OrderDto is eligible for reclamation on the next Minor GC!`,
     rubric: ['Explains automatic Heap reclamation + bugs prevented vs C/C++', 'Notes it does NOT prevent logical or I/O resource leaks'],
     tags: ['GC', 'Fundamentals'],
   }),
@@ -89,8 +93,11 @@ void handleRequest() {
       '3. **Compact / Evacuate (Copy):** Move live objects together and update pointers → eliminates fragmentation & restores fast allocation.',
       '- **Modern optimization:** **Generational** splitting (collect short-lived Young Gen frequently) + **Concurrent** marking/relocation.',
     ].join('\n'),
-    codeSnippet: `// Before Compact: [LIVE][DEAD][LIVE][DEAD][DEAD][LIVE]  (fragmented — slow alloc!)
-// After  Compact: [LIVE][LIVE][LIVE][----FREE SPACE----] (contiguous — fast bump alloc!)`,
+    codeSnippet: `// Visual Mark-Sweep-Compact cycle:
+//
+//   Before GC:      [LIVE][DEAD][LIVE][DEAD][DEAD][LIVE]   (fragmented!)
+//   After  Mark:    [ *  ][    ][ *  ][    ][    ][ *  ]   (reachable from GC Roots marked *)
+//   After  Compact: [LIVE][LIVE][LIVE][----FREE SPACE----] (contiguous — fast bump alloc!)`,
     rubric: ['Explains Mark, Sweep, and Compact/Copy + fragmentation benefit'],
     tags: ['GC', 'Internals'],
   }),
@@ -107,10 +114,15 @@ void handleRequest() {
       '- **Why not reference counting?** Fails on **circular references** (`A ↔ B`) and adds overhead on every reference write.',
       '- **4 reference strengths (strongest → weakest):** `Strong` → `Soft` → `Weak` → `Phantom`.',
     ].join('\n'),
-    codeSnippet: `// SoftReference: survives normal GC, cleared when Heap runs low (memory-sensitive cache)
-// WeakReference: cleared eagerly on next GC (used by WeakHashMap & ThreadLocalMap keys!)
-WeakReference<User> weak = new WeakReference<>(new User("Temp"));
-// Once no strong ref remains, weak.get() returns null after GC!`,
+    codeSnippet: `// 4 reference strengths in Java (strongest -> weakest):
+//   StrongReference: normal variable — NEVER collected while reachable
+//   SoftReference:   cleared only when Heap runs low (memory-sensitive caches)
+//   WeakReference:   cleared eagerly on the very next GC (WeakHashMap / ThreadLocalMap keys!)
+//   PhantomReference: enqueued to ReferenceQueue after finalization for cleanup
+
+WeakReference<String> weak = new WeakReference<>(new String("TempValue"));
+System.out.println("Before GC: " + weak.get()); // "TempValue"
+// Once no strong ref exists, weak.get() returns null after GC runs!`,
     rubric: ['Explains Reachability Analysis (not reference counting) + optional reference strengths'],
     tags: ['GC', 'Internals'],
   }),
@@ -146,13 +158,17 @@ WeakReference<User> weak = new WeakReference<>(new User("Temp"));
       '- **Unreachable:** No path from any GC Root (includes **isolated cycles!**) → **eligible for GC**.',
       '- **Island of isolation:** Objects `A → B → C → A` referencing each other with zero external references are **still unreachable** and cleanly collected!',
     ].join('\n'),
-    codeSnippet: `// Island of isolation: A & B point to each other, ZERO GC Roots point to them!
+    codeSnippet: `// Island of isolation: A and B point to each other,
+// BUT zero GC Roots point to either of them!
+class Node { Node next; }
+
 Node a = new Node();
 Node b = new Node();
 a.next = b;
-b.next = a;
+b.next = a; // Circular reference
+
 a = null;
-b = null; // NOW both Node objects are UNREACHABLE -> GC collects BOTH!`,
+b = null;   // NOW both Node objects are UNREACHABLE -> GC collects BOTH cleanly!`,
     rubric: ['Contrasts GC-Root connectivity + island of isolation'],
     tags: ['GC', 'Fundamentals'],
   }),
@@ -193,10 +209,10 @@ System.gc(); // Mere hint; may trigger massive STW Full GC!
       '- **`Shenandoah GC`** (`-XX:+UseShenandoahGC`) — low-pause concurrent compaction.',
       '- *(Legacy removed: **CMS** removed in Java 14!)*',
     ].join('\n'),
-    codeSnippet: `# Check which GC is active + print GC details (Java 9+ unified logging):
-java -Xlog:gc* -XX:+UseG1GC -jar app.jar
+    codeSnippet: `# Check which GC is active + enable unified GC logging (Java 9+):
+java -Xlog:gc*:file=gc.log:time,uptime,level,tags -XX:+UseG1GC -jar app.jar
 
-# Ultra-low-latency Java 21+ option (Generational ZGC):
+# Ultra-low-latency Java 21+ option (Generational ZGC, < 1 ms pauses!):
 java -XX:+UseZGC -XX:+ZGenerational -Xmx8g -jar trading-service.jar`,
     codeLang: 'bash',
     rubric: ['Lists Serial, Parallel, G1 (default), ZGC, Shenandoah + CMS removed note'],
@@ -236,8 +252,14 @@ java -Xlog:gc*:file=/var/log/gc.log:time,uptime,level,tags -jar app.jar`,
       '- **Old (Tenured) Generation:** Holds long-lived objects surviving promotion threshold (default age `15`).',
       '- **Ratio tuning flag:** `-XX:NewRatio=2` (Old Gen is `2×` Young Gen).',
     ].join('\n'),
-    codeSnippet: `// [ Young Gen (~1/3 Heap): Eden (80%) | S0 (10%) | S1 (10%) ]
-// [ Old Gen   (~2/3 Heap): Tenured long-lived objects         ]`,
+    codeSnippet: `// Classic generational Heap layout (Parallel GC default ratios):
+//
+//   +------------------------- Young Gen (~1/3 Heap) -------------------------+
+//   |            Eden (80%)            |   S0 (10%)   |   S1 (10%)            |
+//   +----------------------------------+--------------+-----------------------+
+//   +------------------------- Old / Tenured Gen (~2/3) ----------------------+
+//   |   Long-lived objects promoted after age >= 15 (caches, beans, pools)    |
+//   +-------------------------------------------------------------------------+`,
     rubric: ['Explains Weak Generational Hypothesis + Young vs Old roles'],
     tags: ['GC', 'Heap'],
   }),
@@ -258,9 +280,12 @@ java -Xlog:gc*:file=/var/log/gc.log:time,uptime,level,tags -jar app.jar`,
       '  3. Clear `Eden` & `From` completely (**zero fragmentation!**).',
       '  4. Swap `From` ↔ `To` roles.',
     ].join('\n'),
-    codeSnippet: `// Cycle 1: [Eden: FULL] [S0(From): live] [S1(To): EMPTY]
-//       -> Copy live(Eden + S0) -> S1 (age+1), wipe Eden & S0!
-// Cycle 2: [Eden: new ] [S0(To): EMPTY ] [S1(From): live]  <-- Roles swapped!`,
+    codeSnippet: `// Survivor ping-pong cycle (ONE Survivor space is ALWAYS empty!):
+//
+//   Before Minor GC #1: [Eden: FULL] [S0(From): live] [S1(To): EMPTY]
+//   Minor GC #1 runs:   copy live(Eden + S0) -> S1 (increment age; age>=15 -> Old!)
+//                       wipe Eden & S0 completely clean in O(1)!
+//   After  Minor GC #1: [Eden: EMPTY] [S0(To): EMPTY] [S1(From): live] <-- swapped!`,
     rubric: ['Explains Eden allocation + one Survivor always empty + copy/age/swap cycle'],
     tags: ['GC', 'Heap', 'Internals'],
   }),
@@ -347,8 +372,8 @@ java -Xlog:safepoint,gc:file=gc.log -jar app.jar`,
       '  4. Mutated `HashMap` / `HashSet` keys (orphaned entries).',
       '  5. Unclosed streams/connections & ClassLoader redeploy leaks.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT eviction -> classic memory leak in static Map!
-// static Map<String, byte[]> CACHE = new HashMap<>(); // Grows forever -> OOM!
+    codeSnippet: `// WITHOUT eviction -> classic memory leak in a static Map (GC Root pins every entry!):
+// static final Map<String, byte[]> CACHE = new HashMap<>(); // Grows forever -> OOM!
 
 // WITH bounded cache (Caffeine) -> auto-evicts by size & TTL:
 Cache<String, byte[]> safeCache = Caffeine.newBuilder()
@@ -373,11 +398,11 @@ Cache<String, byte[]> safeCache = Caffeine.newBuilder()
       '| **Explicit `finally { close(); }`** | Immediate / deterministic | Good *(easy to lose original exception!)* | Legacy (verbose) |',
       '| **`try-with-resources`** | **Immediate / deterministic** | **Best** (LIFO close + `addSuppressed()`) | **Modern standard!** |',
     ].join('\n'),
-    codeSnippet: `// Modern standard: deterministic, leak-free, preserves primary + suppressed exceptions!
-try (var in = Files.newInputStream(path);
-     var reader = new BufferedReader(new InputStreamReader(in))) {
+    codeSnippet: `// Modern standard: deterministic cleanup, closes in LIFO order, preserves root cause!
+try (InputStream in = Files.newInputStream(path);
+     BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
     return reader.readLine();
-} // reader.close() then in.close() guaranteed immediately!`,
+} // Guarantees reader.close(), then in.close() immediately on exit or exception!`,
     rubric: ['Condemns finalize() (deprecated for removal + non-deterministic)', 'Recommends try-with-resources (AutoCloseable)'],
     tags: ['GC', 'Resources', 'Comparison'],
   }),
@@ -395,9 +420,10 @@ try (var in = Files.newInputStream(path);
       '- **Collected immediately?** **No** — collected asynchronously when GC next triggers.',
     ].join('\n'),
     codeSnippet: `Order o1 = new Order("1");
-Order o2 = o1;
-o1 = null; // Still NOT eligible (o2 holds strong ref!)
-o2 = null; // NOW eligible — collected on a future GC cycle (not this exact line!)`,
+Order o2 = o1; // TWO strong references point to the Order object
+
+o1 = null;     // Still NOT eligible for GC (o2 keeps it strongly reachable!)
+o2 = null;     // NOW eligible for GC — reclaimed on a future GC cycle (not this line!)`,
     rubric: ['Separates eligibility (last strong ref) vs actual collection timing'],
     tags: ['GC', 'Scenario'],
   }),
@@ -414,12 +440,15 @@ o2 = null; // NOW eligible — collected on a future GC cycle (not this exact li
       '- **Why:** Tracing GC marks only objects reachable from **GC Roots**, completely immune to circular reference cycles.',
     ].join('\n'),
     codeSnippet: `class Node { Node partner; }
+
 void demo() {
     Node a = new Node();
     Node b = new Node();
     a.partner = b;
-    b.partner = a; // Circular ref
-} // demo() returns: neither reachable from GC Roots -> BOTH collected!`,
+    b.partner = a; // Circular reference between A and B
+}
+// When demo() returns: stack refs 'a' and 'b' are popped.
+// Zero GC Roots reach either Node -> BOTH are collected cleanly!`,
     rubric: ['Answers Yes + explains reachability analysis handles cycles'],
     tags: ['GC', 'GCRoots', 'Scenario'],
   }),

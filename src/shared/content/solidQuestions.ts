@@ -84,15 +84,29 @@ export const SOLID_QUESTIONS: Question[] = [
       '',
       'Splitting `Invoice` into cohesive collaborators keeps each change completely isolated and trivial to unit test.',
     ].join('\n'),
-    codeSnippet: `// Instead of one giant Invoice class doing everything:
-public class InvoiceCalculator {
-    public BigDecimal total(Invoice inv) { /* tax + discount */ return BigDecimal.ZERO; }
+    codeSnippet: `// WITHOUT SRP: one giant Invoice class changes for finance, DB, AND PDF teams!
+// class Invoice {
+//     BigDecimal calculateTotal() { ... }   // Changes when tax rules change
+//     void saveToDatabase() { ... }           // Changes when DB schema changes
+//     byte[] exportToPdf() { ... }            // Changes when report layout changes
+// }
+
+// WITH SRP: each class has ONE cohesive job & ONE reason to change!
+class InvoiceCalculator {
+    BigDecimal total(BigDecimal subtotal, BigDecimal taxRate) {
+        return subtotal.add(subtotal.multiply(taxRate)); // Pure business math
+    }
 }
-public interface InvoiceRepository {
-    void save(Invoice inv);
+
+interface InvoiceRepository {
+    void save(String invoiceId, BigDecimal total); // Persistence boundary only
 }
-public class InvoicePdfExporter {
-    public byte[] export(Invoice inv) { /* render PDF */ return new byte[0]; }
+
+class InvoicePdfExporter {
+    byte[] export(String invoiceId, BigDecimal total) {
+        String content = "Invoice " + invoiceId + " | Total: " + total;
+        return content.getBytes(); // Presentation formatting only
+    }
 }`,
     rubric: ['Explains "one reason to change / actor"', 'Shows cohesive split'],
     tags: ['SOLID', 'SRP'],
@@ -128,16 +142,35 @@ public class InvoicePdfExporter {
       '2. Implement each variant in its own small class.',
       '3. Let callers depend only on the interface (in Spring, inject `List<TaxRule>` or map by enum).',
     ].join('\n'),
-    codeSnippet: `public interface TaxRule { BigDecimal compute(BigDecimal amount); }
+    codeSnippet: `// Step 1: Define a stable contract for the behavior that changes often
+interface TaxRule {
+    BigDecimal compute(BigDecimal amount);
+}
 
-public class VatRule implements TaxRule {
-    @Override public BigDecimal compute(BigDecimal amt) {
-        return amt.multiply(new BigDecimal("0.20"));
+// Step 2: Add new countries/rules as NEW classes (never touch existing tested classes!)
+class VatRule implements TaxRule {
+    public BigDecimal compute(BigDecimal amt) {
+        return amt.multiply(new BigDecimal("0.20")); // 20% EU VAT
     }
 }
-public class TaxService {
-    public BigDecimal apply(BigDecimal amt, TaxRule rule) { return rule.compute(amt); }
-}`,
+
+class GstRule implements TaxRule {
+    public BigDecimal compute(BigDecimal amt) {
+        return amt.multiply(new BigDecimal("0.18")); // 18% India GST
+    }
+}
+
+// Step 3: TaxService stays CLOSED for modification when new tax rules are added!
+class TaxService {
+    BigDecimal finalPrice(BigDecimal amt, TaxRule rule) {
+        return amt.add(rule.compute(amt));
+    }
+}
+
+// Usage:
+TaxService svc = new TaxService();
+System.out.println(svc.finalPrice(new BigDecimal("100"), new VatRule())); // 120.00
+System.out.println(svc.finalPrice(new BigDecimal("100"), new GstRule())); // 118.00`,
     rubric: ['Open for extension / closed for modification', 'Shows interface + polymorphism'],
     tags: ['SOLID', 'OCP'],
   }),
@@ -177,12 +210,29 @@ public class TaxService {
       '',
       '**Fix:** Separate behavioral contracts (`Shape` with `area()`, or `ReadRepository` vs `WriteRepository`).',
     ].join('\n'),
-    codeSnippet: `public interface Shape { int area(); }
-public record Rectangle(int width, int height) implements Shape {
-    @Override public int area() { return width * height; }
+    codeSnippet: `// WITHOUT LSP (broken!): Square extends Rectangle secretly mutates width when height changes!
+// Rectangle r = new Square();
+// r.setWidth(5);
+// r.setHeight(10);
+// assert r.area() == 50;  // FAILS! Square turned width into 10 -> area = 100!
+
+// WITH LSP: independent contracts with no broken parent assumptions!
+interface Shape {
+    int area();
 }
-public record Square(int side) implements Shape {
-    @Override public int area() { return side * side; }
+
+record Rectangle(int width, int height) implements Shape {
+    public int area() { return width * height; }
+}
+
+record Square(int side) implements Shape {
+    public int area() { return side * side; }
+}
+
+// Any Shape can now be substituted safely without surprising callers:
+List<Shape> shapes = List.of(new Rectangle(5, 10), new Square(7));
+for (Shape s : shapes) {
+    System.out.println("Area = " + s.area()); // 50, then 49
 }`,
     rubric: ['Behavioral substitutability', 'Concrete violation + clean fix'],
     tags: ['SOLID', 'LSP'],
@@ -219,9 +269,27 @@ public record Square(int side) implements Shape {
       '- Changing one method forces every implementer to recompile/update even if they never call it.',
       '- Unit tests have to stub out 10 irrelevant methods just to test 1.',
     ].join('\n'),
-    codeSnippet: `public interface ReadableRepo<T, ID> { Optional<T> findById(ID id); }
-public interface WritableRepo<T>     { T save(T entity); }
-public interface FullRepo<T, ID> extends ReadableRepo<T, ID>, WritableRepo<T> {}`,
+    codeSnippet: `// WITHOUT ISP: fat CrudRepo forces ReadOnlyRepo to throw UnsupportedOperationException!
+// interface FatRepo<T, ID> { Optional<T> findById(ID id); T save(T e); void delete(ID id); }
+
+// WITH ISP: small, focused interfaces so callers depend ONLY on what they use!
+interface ReadableRepo<T, ID> {
+    Optional<T> findById(ID id);
+}
+
+interface WritableRepo<T> {
+    T save(T entity);
+}
+
+// Combine them cleanly only when a class truly needs both:
+interface FullRepo<T, ID> extends ReadableRepo<T, ID>, WritableRepo<T> {}
+
+// Read-only reporting service only sees findById() — cannot accidentally call save()!
+class AuditQueryService<T, ID> {
+    private final ReadableRepo<T, ID> repo;
+    AuditQueryService(ReadableRepo<T, ID> repo) { this.repo = repo; }
+    Optional<T> lookup(ID id) { return repo.findById(id); }
+}`,
     rubric: ['Defines ISP clearly', 'Gives concrete problems with fat interfaces'],
     tags: ['SOLID', 'ISP'],
   }),
@@ -254,18 +322,32 @@ public interface FullRepo<T, ID> extends ReadableRepo<T, ID>, WritableRepo<T> {}
     answerMarkdown: [
       'Think of a wall socket: your lamp (high-level) and the power grid (low-level) both agree on the plug standard (the interface). You can swap solar, grid, or battery without rewiring your lamp.',
     ].join('\n'),
-    codeSnippet: `// Domain-owned abstraction
-public interface MessageBroker { void publish(String topic, Object event); }
+    codeSnippet: `// WITHOUT DIP: OrderService is tightly glued to Kafka!
+// class OrderService {
+//     private final KafkaTemplate kafka = new KafkaTemplate(); // Hard to swap or unit test!
+// }
 
-// Low-level adapter implements it
-public class KafkaMessageBroker implements MessageBroker {
-    @Override public void publish(String topic, Object event) { /* KafkaTemplate */ }
+// WITH DIP: both high-level service AND low-level adapter depend on a domain interface!
+interface MessageBroker {
+    void publish(String topic, Object event);
 }
 
-// High-level service depends ONLY on the interface
-public class OrderService {
+// Low-level infrastructure adapter (can swap for RabbitMQ / SQS / InMemoryFake!)
+class KafkaMessageBroker implements MessageBroker {
+    public void publish(String topic, Object event) {
+        System.out.println("Publishing to Kafka [" + topic + "]: " + event);
+    }
+}
+
+// High-level business logic imports ZERO Kafka classes!
+class OrderService {
     private final MessageBroker broker;
-    public OrderService(MessageBroker broker) { this.broker = broker; }
+    OrderService(MessageBroker broker) {
+        this.broker = broker; // Easy to mock in unit tests!
+    }
+    void placeOrder(String orderId) {
+        broker.publish("orders.created", orderId);
+    }
 }`,
     rubric: ['States both halves of DIP', 'Shows service + adapter both pointing to domain interface'],
     tags: ['SOLID', 'DIP'],
@@ -280,8 +362,21 @@ public class OrderService {
       'People mix these up all the time in Spring interviews: **DIP is the design principle** that tells you to depend on interfaces instead of concrete classes. **DI is the wiring technique** of passing dependencies in from the outside (like constructor injection) instead of calling `new` inside your class.',
     answerMarkdown:
       'You can actually do DI *without* DIP — for example, injecting a concrete `MySqlOrderRepository` into `OrderService`. Combining **both** (injecting an `OrderRepository` interface via constructor) is what makes Spring services super clean and easy to mock.',
-    codeSnippet: `public OrderService(MySqlOrderRepository repo) {} // DI without DIP (still coupled)
-public OrderService(OrderRepository repo) {}      // DI + DIP (decoupled & testable)`,
+    codeSnippet: `// DI WITHOUT DIP: passed from outside, YES, but STILL coupled to concrete MySQL class!
+class CoupledOrderService {
+    private final MySqlOrderRepository repo;
+    CoupledOrderService(MySqlOrderRepository repo) {
+        this.repo = repo; // Still forces MySQL!
+    }
+}
+
+// DI + DIP (ideal Spring Boot pattern!): injected via constructor using an INTERFACE!
+class CleanOrderService {
+    private final OrderRepository repo; // Interface -> DIP!
+    CleanOrderService(OrderRepository repo) { // Supplied from outside -> DI!
+        this.repo = repo; // Can pass JpaOrderRepo in prod or InMemoryOrderRepo in tests!
+    }
+}`,
     options: [
       { id: 'A', text: 'They are exact synonyms in Spring Boot' },
       { id: 'B', text: 'DIP is the principle of depending on abstractions; DI is the technique of supplying dependencies from outside' },
@@ -347,23 +442,36 @@ public OrderService(OrderRepository repo) {}      // DI + DIP (decoupled & testa
     answerMarkdown: [
       'Notice how clean `CheckoutService` becomes: it reads almost like plain English, tests in milliseconds with mocks, and never changes when you add a new payment provider.',
     ].join('\n'),
-    codeSnippet: `public interface PaymentStrategy { PaymentResult pay(Money amount); } // OCP + DIP
-public interface Refundable      { RefundResult refund(String txId); } // ISP
+    codeSnippet: `// OCP + DIP: adding ApplePay later adds ONE new class without touching CheckoutService
+interface PaymentStrategy {
+    String pay(BigDecimal amount);
+}
 
-@Service
-public class CheckoutService { // SRP: orchestrates checkout only
-    private final OrderRepository repo;  // DIP
-    private final TaxCalculator tax;     // SRP
+// ISP: refund capability kept separate so non-refundable vouchers aren't forced to stub it!
+interface Refundable {
+    boolean refund(String txId);
+}
 
-    public CheckoutService(OrderRepository repo, TaxCalculator tax) {
+// LSP: every implementation fulfills pay() reliably (no surprise UnsupportedOperationException!)
+class UpiPayment implements PaymentStrategy {
+    public String pay(BigDecimal amount) { return "UPI-TX-" + amount; }
+}
+
+// SRP: CheckoutService ONLY coordinates checkout (delegates tax math & persistence!)
+class CheckoutService {
+    private final OrderRepository repo; // DIP
+    private final TaxCalculator tax;    // SRP
+
+    CheckoutService(OrderRepository repo, TaxCalculator tax) {
         this.repo = repo;
         this.tax = tax;
     }
-    public PaymentResult checkout(Order o, PaymentStrategy method) { // LSP-safe
-        var total = o.subtotal().add(tax.compute(o));
-        var res = method.pay(total);
-        repo.save(o.markPaid(res.txId()));
-        return res;
+
+    String checkout(String orderId, BigDecimal subtotal, PaymentStrategy method) {
+        BigDecimal total = subtotal.add(tax.compute(subtotal));
+        String txId = method.pay(total);        // Polymorphic dispatch (OCP + LSP)
+        repo.markPaid(orderId, txId, total);    // Delegated persistence (SRP + DIP)
+        return txId;
     }
 }`,
     rubric: ['Illustrates all 5 SOLID letters cleanly in one example'],
@@ -380,11 +488,32 @@ public class CheckoutService { // SRP: orchestrates checkout only
     answerMarkdown: [
       'Each extracted piece now has one clear job and can evolve independently — and making `EmployeeRepository` and `ReportGenerator` interfaces also gives you **DIP** and **OCP** for free.',
     ].join('\n'),
-    codeSnippet: `public class EmployeeService {
+    codeSnippet: `// Each extracted class now has ONE clear reason to change:
+interface EmployeeRepository {
+    void save(Employee emp); // Database team owns changes here
+}
+
+class SalaryCalculator {
+    BigDecimal monthlyPay(Employee emp) {
+        return emp.baseSalary().add(emp.bonus()); // Payroll team owns changes here
+    }
+}
+
+interface ReportGenerator {
+    byte[] generate(Employee emp, BigDecimal pay); // Reporting team owns changes here
+}
+
+// Lean coordinator — easy to read and trivial to unit test with mocks!
+class EmployeeService {
     private final EmployeeRepository repo;
     private final SalaryCalculator salaryCalculator;
     private final ReportGenerator reportGenerator;
-    // Constructor-injected, each with one reason to change
+
+    EmployeeService(EmployeeRepository repo, SalaryCalculator calc, ReportGenerator gen) {
+        this.repo = repo;
+        this.salaryCalculator = calc;
+        this.reportGenerator = gen;
+    }
 }`,
     rubric: ['Identifies SRP violation', 'Splits model, salary, DB, and report'],
     tags: ['SOLID', 'Scenario', 'SRP'],
@@ -400,9 +529,31 @@ public class CheckoutService { // SRP: orchestrates checkout only
     answerMarkdown: [
       'This also prevents accidentally breaking UPI while shipping a new Apple Pay integration.',
     ].join('\n'),
-    codeSnippet: `public interface PaymentStrategy {
+    codeSnippet: `enum PaymentType { UPI, CARD, PAYPAL }
+
+interface PaymentStrategy {
     PaymentType type();
-    PaymentReceipt process(PaymentRequest req);
+    String process(BigDecimal amount);
+}
+
+class UpiStrategy implements PaymentStrategy {
+    public PaymentType type() { return PaymentType.UPI; }
+    public String process(BigDecimal amount) { return "Paid via UPI: " + amount; }
+}
+
+// Registry built once (in Spring Boot, constructor injects List<PaymentStrategy>!)
+class PaymentService {
+    private final Map<PaymentType, PaymentStrategy> registry = new EnumMap<>(PaymentType.class);
+
+    PaymentService(List<PaymentStrategy> strategies) {
+        strategies.forEach(s -> registry.put(s.type(), s));
+    }
+
+    String pay(PaymentType type, BigDecimal amount) {
+        PaymentStrategy strategy = registry.get(type);
+        if (strategy == null) throw new IllegalArgumentException("Unsupported: " + type);
+        return strategy.process(amount); // ZERO if/else chains!
+    }
 }`,
     rubric: ['Identifies OCP violation', 'Uses Strategy interface + map/Spring DI'],
     tags: ['SOLID', 'Scenario', 'OCP'],
@@ -418,17 +569,24 @@ public class CheckoutService { // SRP: orchestrates checkout only
     answerMarkdown: [
       'Keep universal bird traits (`eat()`, `move()`) in `Bird`, and put optional abilities in focused interfaces (`Flyable`, `Swimmable`) — cleanly satisfying **LSP** and **ISP** together.',
     ].join('\n'),
-    codeSnippet: `abstract class Bird { abstract void eat(); }
+    codeSnippet: `// Base class contains ONLY traits shared by ALL birds (eat, move)
+abstract class Bird {
+    abstract void eat();
+}
+
+// Optional abilities split into focused interfaces (LSP + ISP!)
 interface Flyable { void fly(); }
 interface Swimmable { void swim(); }
 
 class Sparrow extends Bird implements Flyable {
-    @Override void eat() {}
-    @Override public void fly() {}
+    void eat() { System.out.println("Sparrow eats seeds"); }
+    public void fly() { System.out.println("Sparrow flies"); }
 }
+
 class Penguin extends Bird implements Swimmable {
-    @Override void eat() {}
-    @Override public void swim() {}
+    void eat() { System.out.println("Penguin eats fish"); }
+    public void swim() { System.out.println("Penguin swims"); }
+    // No fake fly() method throwing UnsupportedOperationException!
 }`,
     rubric: ['Names LSP violation', 'Extracts Flyable interface'],
     tags: ['SOLID', 'Scenario', 'LSP'],
@@ -444,12 +602,23 @@ class Penguin extends Bird implements Swimmable {
     answerMarkdown: [
       'Zero dummy methods, zero `UnsupportedOperationException` stubs, and super easy to add a `Stapleable` printer later without touching `BasicPrinter`.',
     ].join('\n'),
-    codeSnippet: `interface Printable { void print(Document doc); }
-interface Scannable { Document scan(); }
-interface Faxable   { void fax(Document doc, String number); }
+    codeSnippet: `// Split one bloated Printer interface into 3 small capability interfaces (ISP)
+interface Printable { void print(String doc); }
+interface Scannable { String scan(); }
+interface Faxable   { void fax(String doc, String number); }
 
+// Basic printer implements ONLY what it actually supports!
 class BasicPrinter implements Printable {
-    @Override public void print(Document doc) { /* print */ }
+    public void print(String doc) {
+        System.out.println("Printing: " + doc);
+    }
+}
+
+// All-in-one machine implements all 3 cleanly!
+class OfficeMultiFunctionPrinter implements Printable, Scannable, Faxable {
+    public void print(String doc) { System.out.println("Printing: " + doc); }
+    public String scan() { return "scanned-doc"; }
+    public void fax(String doc, String number) { System.out.println("Faxing to " + number); }
 }`,
     rubric: ['Identifies ISP violation', 'Splits into Printable/Scannable/Faxable'],
     tags: ['SOLID', 'Scenario', 'ISP'],
@@ -465,9 +634,30 @@ class BasicPrinter implements Printable {
     answerMarkdown: [
       'In Spring Boot, injecting `List<NotificationChannel>` auto-discovers every new channel bean automatically.',
     ].join('\n'),
-    codeSnippet: `public interface NotificationChannel {
-    Channel type();
-    void send(Notification notification);
+    codeSnippet: `interface NotificationChannel {
+    String channelName();
+    void send(String recipient, String message);
+}
+
+class EmailChannel implements NotificationChannel {
+    public String channelName() { return "EMAIL"; }
+    public void send(String to, String msg) { System.out.println("Email to " + to + ": " + msg); }
+}
+
+class WhatsAppChannel implements NotificationChannel {
+    public String channelName() { return "WHATSAPP"; }
+    public void send(String to, String msg) { System.out.println("WhatsApp to " + to + ": " + msg); }
+}
+
+// Adding Push or SMS later requires ZERO changes to NotificationDispatcher!
+class NotificationDispatcher {
+    private final List<NotificationChannel> channels;
+    NotificationDispatcher(List<NotificationChannel> channels) {
+        this.channels = channels;
+    }
+    void broadcast(String to, String msg) {
+        channels.forEach(ch -> ch.send(to, msg));
+    }
 }`,
     rubric: ['Applies OCP + DIP with NotificationChannel'],
     tags: ['SOLID', 'Scenario', 'OCP'],
@@ -483,12 +673,29 @@ class BasicPrinter implements Printable {
     answerMarkdown: [
       '**Bonus senior insight:** The interface isolates *Java service code* cleanly — in real production, switching SQL → MongoDB still requires rethinking data modeling (joins vs embedded documents), transactions, indexing, and safe data migration.',
     ].join('\n'),
-    codeSnippet: `public interface OrderRepository {
-    Order save(Order order);
-    Optional<Order> findById(String id);
+    codeSnippet: `// Domain-owned repository contract (zero MySQL or MongoDB imports!)
+interface OrderRepository {
+    void save(String orderId, BigDecimal total);
+    Optional<BigDecimal> findTotal(String orderId);
 }
-@Repository @Profile("mongo")
-public class MongoOrderRepository implements OrderRepository { /* ... */ }`,
+
+// Adapter 1: MySQL implementation (activated with @Profile("mysql"))
+class MySqlOrderRepository implements OrderRepository {
+    public void save(String id, BigDecimal total) { /* JDBC / JPA INSERT */ }
+    public Optional<BigDecimal> findTotal(String id) { return Optional.empty(); }
+}
+
+// Adapter 2: MongoDB implementation (activated with @Profile("mongo"))
+class MongoOrderRepository implements OrderRepository {
+    public void save(String id, BigDecimal total) { /* MongoTemplate save */ }
+    public Optional<BigDecimal> findTotal(String id) { return Optional.empty(); }
+}
+
+// OrderService never changes when switching databases!
+class OrderService {
+    private final OrderRepository repo;
+    OrderService(OrderRepository repo) { this.repo = repo; }
+}`,
     rubric: ['Identifies DIP', 'Repository interface + profile switching', 'Mentions real data-model nuance'],
     tags: ['SOLID', 'Scenario', 'DIP'],
   }),
@@ -503,10 +710,26 @@ public class MongoOrderRepository implements OrderRepository { /* ... */ }`,
     answerMarkdown: [
       'If multiple discounts can stack at once, you can even run a list of eligible `DiscountStrategy` rules sorted by priority.',
     ].join('\n'),
-    codeSnippet: `public interface DiscountStrategy { BigDecimal discountFor(BigDecimal subtotal); }
-public class StudentDiscount implements DiscountStrategy {
-    @Override public BigDecimal discountFor(BigDecimal s) {
-        return s.multiply(new BigDecimal("0.10"));
+    codeSnippet: `interface DiscountStrategy {
+    BigDecimal discountFor(BigDecimal subtotal);
+}
+
+class StudentDiscount implements DiscountStrategy {
+    public BigDecimal discountFor(BigDecimal s) {
+        return s.multiply(new BigDecimal("0.10")); // 10% off
+    }
+}
+
+class FestivalDiscount implements DiscountStrategy {
+    public BigDecimal discountFor(BigDecimal s) {
+        return s.multiply(new BigDecimal("0.20")); // 20% off
+    }
+}
+
+// PricingService never needs to be edited when marketing invents a new promo!
+class PricingService {
+    BigDecimal finalAmount(BigDecimal subtotal, DiscountStrategy strategy) {
+        return subtotal.subtract(strategy.discountFor(subtotal));
     }
 }`,
     rubric: ['Names OCP', 'Uses DiscountStrategy interface'],
@@ -523,12 +746,28 @@ public class StudentDiscount implements DiscountStrategy {
     answerMarkdown: [
       'Each piece now unit-tests independently in milliseconds, and swapping BCrypt → Argon2 or SMTP → SendGrid touches only one adapter class.',
     ].join('\n'),
-    codeSnippet: `@Service
-public class RegistrationService {
+    codeSnippet: `// Split god-class UserService into focused collaborators (SRP + DIP):
+interface UserRepository { boolean existsByEmail(String email); void save(String email, String hash); }
+interface PasswordEncoder { String encode(String raw); }
+interface NotificationSender { void sendWelcome(String email); }
+
+// Lean RegistrationService orchestrates cleanly without owning SQL, crypto, or SMTP!
+class RegistrationService {
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final NotificationSender notifier;
-    // Lean orchestrator delegating to cohesive collaborators
+
+    RegistrationService(UserRepository users, PasswordEncoder encoder, NotificationSender notifier) {
+        this.users = users;
+        this.encoder = encoder;
+        this.notifier = notifier;
+    }
+
+    void register(String email, String rawPassword) {
+        if (users.existsByEmail(email)) throw new IllegalStateException("Email already registered");
+        users.save(email, encoder.encode(rawPassword)); // Hash first, NEVER store raw password!
+        notifier.sendWelcome(email);
+    }
 }`,
     rubric: ['Separates DB, hashing, JWT/auth, emails (SRP)', 'Injects interfaces (DIP)'],
     tags: ['SOLID', 'Scenario', 'SRP'],
@@ -544,10 +783,23 @@ public class RegistrationService {
     answerMarkdown: [
       'Now the dispatcher simply picks an eligible `DeliveryStrategy` without writing special-case `instanceof Drone` checks.',
     ].join('\n'),
-    codeSnippet: `public interface DeliveryStrategy {
-    boolean canFulfill(Order order);
-    Duration estimateEta(Order order);
-    void dispatch(Order order);
+    codeSnippet: `// Thin top-level contract: NO road-only assumptions (LSP + ISP)!
+interface DeliveryStrategy {
+    boolean canFulfill(double weightKg, double distanceKm);
+    int estimateMinutes(double distanceKm);
+    void dispatch(String orderId);
+}
+
+class BikeDelivery implements DeliveryStrategy {
+    public boolean canFulfill(double kg, double km) { return kg <= 10 && km <= 8; }
+    public int estimateMinutes(double km) { return (int) Math.ceil(km * 4); }
+    public void dispatch(String orderId) { System.out.println("Assigned bike for " + orderId); }
+}
+
+class DroneDelivery implements DeliveryStrategy {
+    public boolean canFulfill(double kg, double km) { return kg <= 2.5 && km <= 15; }
+    public int estimateMinutes(double km) { return (int) Math.ceil(km * 1.5); }
+    public void dispatch(String orderId) { System.out.println("Launched drone for " + orderId); }
 }`,
     rubric: ['Avoids road assumptions on Drone (LSP)', 'Separates ground vs aerial behaviors'],
     tags: ['SOLID', 'Scenario', 'LSP', 'ISP'],
@@ -563,10 +815,23 @@ public class RegistrationService {
     answerMarkdown: [
       'That gives you **DIP** (domain stays cloud-agnostic) and **OCP** (adding MinIO for local dev takes one adapter class).',
     ].join('\n'),
-    codeSnippet: `public interface ObjectStorageService {
-    String upload(String key, InputStream data, String contentType);
-    InputStream download(String key);
+    codeSnippet: `// Vendor-neutral port: NEVER leaks S3Object, GCS Blob, or Azure SDK types!
+interface ObjectStorageService {
+    String upload(String key, byte[] data, String contentType);
+    byte[] download(String key);
     void delete(String key);
+}
+
+class S3StorageAdapter implements ObjectStorageService {
+    public String upload(String key, byte[] data, String ct) { return "s3://bucket/" + key; }
+    public byte[] download(String key) { return new byte[0]; }
+    public void delete(String key) { /* s3Client.deleteObject(...) */ }
+}
+
+class GcsStorageAdapter implements ObjectStorageService {
+    public String upload(String key, byte[] data, String ct) { return "gs://bucket/" + key; }
+    public byte[] download(String key) { return new byte[0]; }
+    public void delete(String key) { /* storage.delete(...) */ }
 }`,
     rubric: ['Vendor-neutral interface', 'No leaking SDK types', 'Config-driven adapter selection'],
     tags: ['SOLID', 'Scenario', 'DIP'],
@@ -580,12 +845,19 @@ public class RegistrationService {
     mentalModel:
       'That’s a classic **ISP** violation because robots are forced to implement `eat()` and `sleep()` for no reason. I’d split it into `Workable`, `Eatable`, and `Sleepable` so `RobotWorker` implements only `Workable`, while `HumanWorker` implements all three.',
     answerMarkdown: ['Splitting the contract eliminates dead stubs and keeps `List<Workable>` cleanly polymorphic across humans and robots.'].join('\n'),
-    codeSnippet: `interface Workable  { void work(); }
+    codeSnippet: `// ISP: keep interfaces tiny so robots never implement eat() or sleep()!
+interface Workable  { void work(); }
 interface Eatable   { void eat(); }
 interface Sleepable { void sleep(); }
 
+class HumanWorker implements Workable, Eatable, Sleepable {
+    public void work()  { System.out.println("Human working"); }
+    public void eat()   { System.out.println("Human eating"); }
+    public void sleep() { System.out.println("Human sleeping"); }
+}
+
 class RobotWorker implements Workable {
-    @Override public void work() { /* execute job */ }
+    public void work()  { System.out.println("Robot working 24/7"); }
 }`,
     rubric: ['Names ISP violation', 'Splits into focused interfaces'],
     tags: ['SOLID', 'Scenario', 'ISP'],
@@ -599,9 +871,27 @@ class RobotWorker implements Workable {
     mentalModel:
       'I’d split *fetching the data* from *formatting the file*. One `ReportDataProvider` builds the data DTO, and separate `PdfExporter`, `ExcelExporter`, and `CsvExporter` classes implement a `ReportExporter` interface — so adding JSON or HTML later never touches existing formats.',
     answerMarkdown: ['A small `ReportService` looks up the right exporter by `ReportFormat` and delegates cleanly.'].join('\n'),
-    codeSnippet: `public interface ReportExporter {
+    codeSnippet: `enum ReportFormat { PDF, EXCEL, CSV }
+
+interface ReportExporter {
     ReportFormat format();
-    byte[] export(ReportData data);
+    byte[] export(String title, List<String> rows);
+}
+
+class CsvExporter implements ReportExporter {
+    public ReportFormat format() { return ReportFormat.CSV; }
+    public byte[] export(String title, List<String> rows) {
+        return (title + "\\n" + String.join("\\n", rows)).getBytes();
+    }
+}
+
+// Adding HTML or JSON later only adds ONE new exporter class!
+class ReportService {
+    private final Map<ReportFormat, ReportExporter> exporters;
+    ReportService(Map<ReportFormat, ReportExporter> exporters) { this.exporters = exporters; }
+    byte[] generate(ReportFormat fmt, String title, List<String> rows) {
+        return exporters.get(fmt).export(title, rows);
+    }
 }`,
     rubric: ['Separates data fetching (SRP)', 'ReportExporter plugin per format (OCP)'],
     tags: ['SOLID', 'Scenario', 'SRP', 'OCP'],
@@ -615,8 +905,22 @@ class RobotWorker implements Workable {
     mentalModel:
       'I’d put a domain-owned `PaymentGatewayPort` interface between `BankService` and the payment SDKs, then wrap Stripe, Razorpay, or Adyen inside adapter classes implementing that port. `BankService` only talks to the interface, so adding or failing over between gateways never edits core banking rules.',
     answerMarkdown: ['This is the exact **Ports & Adapters (Hexagonal)** expression of **DIP + OCP**.'].join('\n'),
-    codeSnippet: `public interface PaymentGatewayPort {
-    TransferResult transfer(TransferCommand cmd);
+    codeSnippet: `// Domain-owned Port (Hexagonal Architecture): BankService depends ONLY on this!
+interface PaymentGatewayPort {
+    String transfer(String fromAcct, String toAcct, BigDecimal amount);
+}
+
+// Adapters wrap vendor SDKs cleanly:
+class StripeGatewayAdapter implements PaymentGatewayPort {
+    public String transfer(String from, String to, BigDecimal amt) { return "STR-" + amt; }
+}
+class RazorpayGatewayAdapter implements PaymentGatewayPort {
+    public String transfer(String from, String to, BigDecimal amt) { return "RZP-" + amt; }
+}
+
+class BankService {
+    private final PaymentGatewayPort gateway;
+    BankService(PaymentGatewayPort gateway) { this.gateway = gateway; }
 }`,
     rubric: ['Domain interface/port', 'Adapters wrap vendor SDKs', 'Zero edits to BankService'],
     tags: ['SOLID', 'Scenario', 'DIP'],
@@ -630,11 +934,30 @@ class RobotWorker implements Workable {
     mentalModel:
       'A `ShoppingCart` should only manage the items inside the cart. I’d pull out `PriceCalculator` (with `DiscountPolicy`), `TaxCalculator`, `PaymentProcessor`, and `InvoiceGenerator` as separate cohesive services behind interfaces, and coordinate them through a thin `CheckoutFacade`.',
     answerMarkdown: ['That applies **SRP** to shrink the cart, **OCP** for discounts/taxes/payments, and **DIP** so every collaborator is easy to mock and swap.'].join('\n'),
-    codeSnippet: `public class CheckoutFacade {
+    codeSnippet: `// ShoppingCart ONLY manages its own items (SRP):
+class ShoppingCart {
+    private final List<String> skus = new ArrayList<>();
+    void addItem(String sku) { skus.add(sku); }
+    List<String> getItems() { return List.copyOf(skus); }
+}
+
+// CheckoutFacade coordinates focused, swappable collaborators (SRP + OCP + DIP):
+class CheckoutFacade {
     private final PriceCalculator pricing;
     private final TaxCalculator tax;
     private final PaymentProcessor payment;
     private final InvoiceGenerator invoice;
+
+    CheckoutFacade(PriceCalculator p, TaxCalculator t, PaymentProcessor pay, InvoiceGenerator inv) {
+        this.pricing = p; this.tax = t; this.payment = pay; this.invoice = inv;
+    }
+
+    byte[] checkout(ShoppingCart cart) {
+        BigDecimal subtotal = pricing.calculate(cart.getItems());
+        BigDecimal total = subtotal.add(tax.compute(subtotal));
+        String txId = payment.charge(total);
+        return invoice.render(txId, total);
+    }
 }`,
     rubric: ['Keeps ShoppingCart focused on items', 'Extracts pricing/tax/payment/invoice behind interfaces'],
     tags: ['SOLID', 'Scenario', 'SRP', 'DIP'],

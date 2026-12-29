@@ -66,8 +66,18 @@ export const G1_GC_QUESTIONS: Question[] = [
       '- **Core traits:** **Region-based** · **Generational** · **Incremental compaction** · **Predictable pause-time goal**.',
       '- **Best for:** Multi-GB server heaps (**4 GB – 64 GB+**) where both high throughput *and* bounded latency matter (standard Spring Boot microservices!).',
     ].join('\n'),
-    codeSnippet: `# G1 is already the default in Java 11/17/21 — common baseline flags:
-java -Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Xlog:gc* -jar order-service.jar`,
+    codeSnippet: `# G1 GC is already the DEFAULT collector in Java 11, 17, and 21!
+# Recommended baseline flags for a Spring Boot microservice:
+java -Xms4g -Xmx4g \\
+  -XX:+UseG1GC \\
+  -XX:MaxGCPauseMillis=200 \\
+  -XX:+HeapDumpOnOutOfMemoryError \\
+  -Xlog:gc*:file=gc.log:time,uptime,level,tags \\
+  -jar order-service.jar
+
+# Quick check of which GC your JVM picked:
+java -XX:+PrintFlagsFinal -version | grep UseG1GC
+# Output: bool UseG1GC = true {product} {ergonomic}`,
     codeLang: 'bash',
     rubric: ['Region-based generational collector', 'Default since Java 9', 'Soft pause goal (200 ms)'],
     tags: ['G1GC', 'Fundamentals'],
@@ -87,8 +97,17 @@ java -Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Xlog:gc* -jar order-se
       '| **Old Gen fragmentation** | Compacts (slow whole-heap STW) | **Fragments badly!** | **Compacts incrementally** (evacuates regions!) |',
       '| **Throughput** | **Highest** | Lower | High (close to Parallel!) |',
     ].join('\n'),
-    codeSnippet: `// Parallel GC on 32 GB heap: must pause & compact ALL 32 GB at once!
-// G1 GC on 32 GB heap: picks only the ~50–100 highest-garbage 16 MB regions -> <200 ms!`,
+    codeSnippet: `// Visual comparison on a 32 GB Heap under load:
+//
+// Parallel GC (whole-generation STW):
+//   [        Young (10 GB)        ][             Old (22 GB)              ]
+//   Full GC must pause ALL app threads and compact the ENTIRE 22 GB at once!
+//   Result: unpredictable 5s - 15s freeze (HTTP 504s, Kafka consumer rebalances!)
+//
+// G1 GC (region-based incremental compaction):
+//   [E][O][ ][S][O][H][E][O][ ][O][E][O][ ][O][S][E]... (~2,048 regions x 16 MB)
+//   Mixed GC picks ONLY the ~50 dirtiest regions (e.g., 90% dead garbage)!
+//   Result: copies tiny handful of live survivors -> predictable ~50-200 ms pause!`,
     rubric: ['Solves Parallel GC unbounded pauses and CMS fragmentation', 'Explains incremental region compaction'],
     tags: ['G1GC', 'Comparison'],
   }),
@@ -106,9 +125,24 @@ java -Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Xlog:gc* -jar order-se
       '3. **Space Reclamation (Mixed GC):** Collects **all Young regions + top highest-garbage Old regions** fitting inside `MaxGCPauseMillis` (evacuating survivors compactly!).',
       '4. **Full GC fallback:** Avoided in healthy apps — runs only if allocation outpaces G1 reclamation!',
     ].join('\n'),
-    codeSnippet: `// G1 lifecycle loop:
-// [Young GC] -> [Young GC] -> (Old >= IHOP 45%) -> [Concurrent Marking (SATB)]
-//     -> [Mixed GC #1 (Young + dirtiest Old)] -> [Mixed GC #2] -> back to [Young GC]!`,
+    codeSnippet: `// Step-by-step G1 lifecycle loop in production:
+//
+// Phase 1: YOUNG-ONLY (runs continuously)
+//   App allocates into Eden regions -> Eden fills -> Young GC (STW, parallel)
+//   Live objects copied to Survivor (or promoted to Old if age >= 15)
+//
+// Phase 2: CONCURRENT MARKING (starts when Old crosses adaptive IHOP ~45%)
+//   Initial Mark (STW, piggybacked on Young GC)
+//     -> Root Region Scan (concurrent)
+//     -> Concurrent Mark (concurrent, uses SATB pre-write barrier)
+//     -> Remark (short STW, drains SATB queues)
+//     -> Cleanup (frees 100%-empty regions immediately, ranks dirty Old regions)
+//
+// Phase 3: MIXED GC (incremental Space Reclamation)
+//   Collects ALL Young regions + dirtiest Old regions that fit MaxGCPauseMillis
+//   Repeats up to 8 times (G1MixedGCCountTarget) until reclaimable waste <= 5%
+//
+// Emergency fallback (avoided in healthy apps): Full GC if allocation outpaces G1!`,
     rubric: ['Covers Young GC -> Concurrent Marking (IHOP/SATB) -> Mixed GC (+ Full GC fallback)'],
     tags: ['G1GC', 'Internals'],
   }),
@@ -130,8 +164,18 @@ java -Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Xlog:gc* -jar order-se
       '| **Cross-region tracking** | Card Table | **Card Table + Remembered Sets (RSets)** |',
       '| **Large objects** | Allocated in Old Gen | **Humongous Regions** (≥ 50% region size) |',
     ].join('\n'),
-    codeSnippet: `// Traditional: [   Young (contiguous)   ][        Old (contiguous)        ]
-// G1 GC:       [E][O][S][E][H][H][O][ ][E][O][O][S][ ][E][O]...  (~2,048 Regions!)`,
+    codeSnippet: `// Memory layout difference at a glance:
+//
+// Traditional Collectors (Serial / Parallel):
+//   [   Eden   | S0 | S1 ][          Old Generation (1 giant slab)          ]
+//   - Fixed contiguous boundaries
+//   - Old Gen collected ALL AT ONCE (pause grows with heap size!)
+//
+// G1 GC (~2,048 equal-sized Regions, 1 MB to 32 MB each):
+//   [E][O][ ][S][H][H][O][E][ ][O][O][S][ ][E][O][E][ ]...
+//   - Roles are NOT physically contiguous and change dynamically after cleanup!
+//   - RSets track incoming cross-region pointers so any subset can be collected alone
+//   - E = Eden, S = Survivor, O = Old, H = Humongous (>=50% region), [ ] = Free`,
     rubric: ['Contrasts contiguous fixed slabs vs ~2048 dynamic regions, whole vs incremental Old GC'],
     tags: ['G1GC', 'Comparison'],
   }),
@@ -149,12 +193,20 @@ java -Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Xlog:gc* -jar order-se
       '- **5 region states:** `Free`, `Eden`, `Survivor`, `Old`, and `Humongous` *(Starts / Continues)*.',
       '- **Dynamic roles:** A cleared `Old` region can become an `Eden` region on the very next cycle!',
     ].join('\n'),
-    codeSnippet: `# Example G1 auto-selected region sizes:
-#  4 GB Heap -> 2 MB regions (~2,048 regions)
-#  8 GB Heap -> 4 MB regions (~2,048 regions)
-# 32 GB Heap -> 16 MB regions (~2,048 regions)
-# Override manually (must be power of 2, 1m..32m):
-java -XX:G1HeapRegionSize=8m -jar app.jar`,
+    codeSnippet: `# G1 auto-selects a power-of-2 region size targeting ~2,048 total regions:
+#   2 GB Heap ->  1 MB regions (~2,048 regions)
+#   4 GB Heap ->  2 MB regions (~2,048 regions)
+#   8 GB Heap ->  4 MB regions (~2,048 regions)
+#  16 GB Heap ->  8 MB regions (~2,048 regions)
+#  32 GB Heap -> 16 MB regions (~2,048 regions)
+#  64 GB Heap -> 32 MB regions (~2,048 regions)
+
+# Override manually (must be power of 2 between 1m and 32m):
+java -Xms8g -Xmx8g -XX:G1HeapRegionSize=8m -jar app.jar
+
+# Dynamic role reuse:
+#   Region #104 holds Old objects -> Mixed GC evacuates live bytes -> Free
+#   Next minute, Region #104 is allocated as a fresh Eden region!`,
     codeLang: 'bash',
     rubric: ['States 1MB–32MB power of 2, ~2048 target, and dynamic region roles'],
     tags: ['G1GC', 'Regions', 'Internals'],
@@ -173,9 +225,19 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '- **Manual override:** `-XX:G1HeapRegionSize=16m` (handy if `4 MB` objects trigger excessive **Humongous** allocations with a `4 MB` or `8 MB` region size!).',
       '- **Best practice:** Set **`-Xms == -Xmx`** so G1 sizes regions optimally from boot.',
     ].join('\n'),
-    codeSnippet: `# Example: If your app allocates lots of 6 MB JSON byte[] arrays on an 8 GB heap:
-# Default 4 MB region -> 6 MB >= 2 MB (50%!) -> HUMONGOUS allocation!
-# Raising -XX:G1HeapRegionSize=16m makes 6 MB < 8 MB -> normal Eden allocation!`,
+    codeSnippet: `# Auto-sizing formula used by HotSpot at JVM startup:
+#   regionSize = clamp(nearestPowerOf2(initialHeap / 2048), 1 MB, 32 MB)
+
+# Why setting -Xms == -Xmx matters:
+#   If you start with -Xms1g -Xmx16g, G1 picks smaller regions suited for 1g!
+#   Best practice: match -Xms and -Xmx so region size is optimal from boot:
+java -Xms8g -Xmx8g -XX:+UseG1GC -jar order-service.jar
+
+# Real tuning example for large JSON payloads:
+#   On an 8 GB heap, default region size = 4 MB -> Humongous threshold = 2 MB (50%)
+#   Every 3 MB byte[] buffer triggers a HUMONGOUS allocation in Old Gen!
+#   Raising -XX:G1HeapRegionSize=16m moves threshold to 8 MB -> normal Eden alloc!
+java -Xms8g -Xmx8g -XX:G1HeapRegionSize=16m -jar order-service.jar`,
     codeLang: 'bash',
     rubric: ['Gives heap/2048 power-of-2 formula + 1MB..32MB clamp + G1HeapRegionSize flag'],
     tags: ['G1GC', 'Regions', 'Tuning'],
@@ -193,8 +255,20 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '- **`Survivor` Regions:** Hold survivors copied from `Eden`/old `Survivor` until promoted to `Old`.',
       '- **`Old` Regions:** Promoted long-lived objects (collected selectively during **Mixed GCs** based on garbage density!).',
     ].join('\n'),
-    codeSnippet: `// Unlike Parallel GC, G1 Young size is NOT fixed — G1 adjusts Eden region count
-// dynamically every cycle to keep Young GC pauses under MaxGCPauseMillis (200 ms)!`,
+    codeSnippet: `// Logical roles match classic generational GC — only the physical layout changed:
+//
+//   Eden Regions     : new allocations via lock-free TLABs (short-lived objects)
+//                      Elastic count! Auto-sized between 5% and 60% of total Heap:
+//                      -XX:G1NewSizePercent=5   -XX:G1MaxNewSizePercent=60
+//
+//   Survivor Regions : objects that survived Young GC (age counter increments)
+//                      Promoted to Old once age >= MaxTenuringThreshold (default 15)
+//
+//   Old Regions      : long-lived objects (caches, Spring beans, sessions)
+//                      Collected incrementally during Mixed GCs (dirtiest first!)
+//
+// Tip: Do NOT pin -Xmn with G1 — let G1 resize Eden regions each cycle
+//      to stay within your -XX:MaxGCPauseMillis target!`,
     rubric: ['Defines Eden, Survivor, Old roles + notes dynamic non-contiguous sizing (5%–60%)'],
     tags: ['G1GC', 'Regions'],
   }),
@@ -215,9 +289,19 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '  3. Triggers earlier **Concurrent Marking** cycles.',
       '- **Fix:** Increase **`-XX:G1HeapRegionSize`** (up to `32m`) or stream/chunk huge payloads instead of allocating giant `byte[]` buffers!',
     ].join('\n'),
-    codeSnippet: `# Example: 1 MB JSON string parsed into 2.1 MB char[]/byte[] with 4 MB regions:
-# 2.1 MB >= 2.0 MB (50% of 4 MB) -> HUMONGOUS! Reserves a full 4 MB region!
-# Fix: bump region size to 8m (50% = 4 MB) OR stream JSON with Jackson JsonParser!`,
+    codeSnippet: `# Humongous rule: any object >= 50% of G1HeapRegionSize skips Eden/Survivor!
+# Example with 4 MB regions (threshold = 2.0 MB):
+#   - 2.1 MB byte[] -> 1 Humongous region (4.0 MB reserved -> 1.9 MB wasted!)
+#   - 4.1 MB byte[] -> 2 contiguous Humongous regions (8.0 MB reserved -> 3.9 MB wasted!)
+#                      [Humongous Starts][Humongous Continues]
+
+# Diagnose humongous allocations in production logs:
+java -Xlog:gc+humongous=debug:file=gc.log:time,tags -jar app.jar
+
+# Fix 1 (JVM flag): raise region size so payloads stay < 50% threshold
+java -Xms8g -Xmx8g -XX:G1HeapRegionSize=16m -jar app.jar
+
+# Fix 2 (Code — even better!): stream huge JSON/files instead of byte[] buffering!`,
     codeLang: 'bash',
     rubric: ['States >= 50% region size threshold + contiguous Old regions', 'Explains tail waste/fragmentation + G1HeapRegionSize fix'],
     tags: ['G1GC', 'Humongous', 'Tuning', 'Trap'],
@@ -235,10 +319,16 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '- Builds a **Collection Set (CSet)** packing the highest-ROI regions into the `-XX:MaxGCPauseMillis` budget.',
       '- Regions with **> 85% live objects** (`G1MixedGCLiveThresholdPercent=85`) are skipped entirely — zero wasted copying!',
     ].join('\n'),
-    codeSnippet: `// Example Old regions after Concurrent Marking:
-// Region A: 95% garbage (5% live)   -> COLLECTED FIRST! (huge win, tiny copy cost!)
-// Region B: 70% garbage (30% live)  -> COLLECTED SECOND
-// Region C: 10% garbage (90% live)  -> SKIPPED (>85% live threshold!)`,
+    codeSnippet: `// After Concurrent Marking, G1 knows exact live% inside every Old region:
+//
+//   Region #12:  5% live, 95% garbage  -> COLLECTED FIRST!  (huge RAM win, tiny copy!)
+//   Region #88: 25% live, 75% garbage  -> COLLECTED SECOND! (good ROI)
+//   Region #45: 70% live, 30% garbage  -> Collected only if pause budget allows
+//   Region #09: 92% live,  8% garbage  -> SKIPPED! (> G1MixedGCLiveThresholdPercent=85)
+//
+// Why this is brilliant:
+//   Moving 5% live bytes out of a 16 MB region takes almost zero CPU
+//   and immediately frees a full 16 MB contiguous region!`,
     rubric: ['Explains ranking Old regions by garbage density + G1MixedGCLiveThresholdPercent'],
     tags: ['G1GC', 'Fundamentals'],
   }),
@@ -258,8 +348,17 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '| **Typical pause** | Shorter | Slightly longer (extra Old survivors + RSets) |',
       '| **Count per cycle** | Continuous | Up to **`-XX:G1MixedGCCountTarget=8`** (until free ≥ `G1HeapWastePercent=5%`) |',
     ].join('\n'),
-    codeSnippet: `// Mixed GC collects Young + dirtiest slice of Old incrementally (NO whole-heap pause!):
-// GC log tag: "GC Pause (G1 Evacuation Pause) (young)" vs "(mixed)"`,
+    codeSnippet: `// Comparing GC log lines between Young GC and Mixed GC:
+//
+// Young GC (Eden + Survivor ONLY):
+//   GC(41) Pause Young (Normal) (G1 Evacuation Pause) 2400M->480M(4096M) 28.4ms
+//
+// Concurrent Mark finishes -> G1 runs up to 8 Mixed GCs (G1MixedGCCountTarget=8):
+//   GC(42) Pause Young (Prepare Mixed) (G1 Evacuation Pause) ... 31.2ms
+//   GC(43) Pause Young (Mixed) (G1 Evacuation Pause) 2100M->1250M(4096M) 54.8ms
+//   GC(44) Pause Young (Mixed) (G1 Evacuation Pause) 1800M->920M(4096M)  48.1ms
+//
+// Stops early once reclaimable Old garbage drops below G1HeapWastePercent (5%)!`,
     rubric: ['Contrasts Young-only vs Young + subset of Old + G1MixedGCCountTarget'],
     tags: ['G1GC', 'Comparison'],
   }),
@@ -278,8 +377,17 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '4. **Remark *(short STW)*:** Processes remaining SATB queues, finalizes liveness.',
       '5. **Cleanup *(brief STW + concurrent)*:** Computes live bytes per region, frees **completely empty regions immediately**, updates RSets.',
     ].join('\n'),
-    codeSnippet: `# Initiated adaptively in Java 9+ (baseline starting point: 45% Old occupancy):
-# -XX:InitiatingHeapOccupancyPercent=45   (IHOP)`,
+    codeSnippet: `# G1 Concurrent Marking Cycle in GC logs (IHOP starts adaptively around 45%):
+#   1. Pause Young (Concurrent Start)  <- STW: Initial Mark (piggybacked on Young GC!)
+#   2. Concurrent Root Region Scan     <- Concurrent: scans Survivor -> Old pointers
+#   3. Concurrent Mark                 <- Concurrent: traces live graph using SATB
+#   4. Pause Remark                    <- Short STW: drains SATB queues, finalizes liveness
+#   5. Pause Cleanup                   <- Brief STW: frees 100%-empty regions immediately!
+
+# Watch the exact cycle live:
+java -Xlog:gc+marking=info:file=gc.log:time,uptime,tags \\
+  -XX:InitiatingHeapOccupancyPercent=45 \\
+  -jar app.jar`,
     codeLang: 'bash',
     rubric: ['Names all 5 phases + marks which are STW vs concurrent + piggyback on Young GC'],
     tags: ['G1GC', 'Internals'],
@@ -298,10 +406,19 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '- **How maintained:** Post-write barrier logs cross-region writes into **Card Table → Dirty Card Queue → Refinement Threads**.',
       '- **Overhead:** Extra **native RAM** + tiny write-barrier CPU cost on reference assignments.',
     ].join('\n'),
-    codeSnippet: `// Cross-region write: Old Region #900 stores ref to Young Region #42
-//   1. Write barrier marks the 512-byte Card in #900 as DIRTY
-//   2. Refinement thread records "Card in #900 points into #42" inside #42's RSet!
-//   3. Next Young GC only scans #42's RSet — skips scanning all 2,047 other regions!`,
+    codeSnippet: `// Problem: collecting Young Region #42 WITHOUT scanning all 2,047 other regions!
+//
+// Suppose Old Region #900 executes:
+//   oldObj.child = newYoungObj;   // Cross-region pointer (#900 -> #42)
+//
+// Step 1: Post-write barrier (inserted by JIT) sees #900 != #42
+//         -> marks the 512-byte Card in #900 as DIRTY in the Card Table
+// Step 2: Background G1 Refinement Thread processes the Dirty Card Queue
+//         -> adds entry "#900 card -> points into #42" inside #42's RSet!
+// Step 3: Next Young GC collects Region #42
+//         -> scans ONLY #42's RSet (milliseconds!), skipping the rest of the Heap!
+//
+// Cost: ~1%-20% extra native memory for RSets + tiny write-barrier overhead.`,
     rubric: ['Explains points-into cross-region tracking + avoids full-heap scan + memory/write-barrier trade-off'],
     tags: ['G1GC', 'RSet', 'Internals'],
   }),
@@ -318,11 +435,24 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '- **Mechanism:** **Pre-write barrier** records the **old reference value** before overwriting into an SATB log buffer (drained during **Remark**).',
       '- **Trade-off (“floating garbage”):** Objects that die *after* Initial Mark are treated as live during *this* cycle and reclaimed on the *next* cycle.',
     ].join('\n'),
-    codeSnippet: `// App runs during Concurrent Marking:
-//   obj.ref = newVal;
-// Pre-write barrier inserted by JIT (concept):
-//   if (markingActive && oldVal != null) satbBuffer.add(oldVal); // Preserves snapshot!
-//   obj.ref = newVal;`,
+    codeSnippet: `// Scenario during Concurrent Marking:
+//   Thread A reads oldRef from nodeA.next (nodeA was NOT scanned yet)
+//   Thread A moves oldRef into an already-scanned object: scannedObj.ref = oldRef
+//   Thread A clears the old link: nodeA.next = newVal
+//
+// WITHOUT SATB: marker might miss oldRef completely and FREE A LIVE OBJECT!
+//
+// WITH SATB (pre-write barrier emitted by JIT right before overwriting):
+//   if (concurrentMarkingActive) {
+//       Object oldVal = nodeA.next;
+//       if (oldVal != null) {
+//           satbQueue.enqueue(oldVal);  // Saves old snapshot reference!
+//       }
+//   }
+//   nodeA.next = newVal;
+//
+// During Remark (short STW), G1 drains satbQueue and marks oldVal live!
+// Trade-off: objects that die mid-cycle stay alive until NEXT cycle (floating garbage).`,
     rubric: ['Explains concurrent-marking race safety + pre-write barrier saving old ref + floating garbage trade-off'],
     tags: ['G1GC', 'SATB', 'Internals'],
   }),
@@ -339,8 +469,19 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '- **Concurrent phases in G1:** Root Region Scan, Concurrent Mark, RSet refinement.',
       '- **Compare with ZGC:** ZGC performs even relocation/evacuation **concurrently** (`< 1 ms` pauses!).',
     ].join('\n'),
-    codeSnippet: `// G1 minimizes STW duration by bounding the Collection Set (CSet) per pause!
-// Need ultra-low sub-ms STW instead? -> -XX:+UseZGC -XX:+ZGenerational (Java 21+)`,
+    codeSnippet: `// G1 GC is LOW-pause, NOT pause-less!
+//
+//   STW Phases (app threads paused):        Concurrent Phases (app keeps running):
+//   - Young GC evacuation                   - Root Region Scan
+//   - Mixed GC evacuation                   - Concurrent Marking (SATB)
+//   - Initial Mark (piggybacked on Young)   - Background RSet refinement
+//   - Remark (short)
+//   - Cleanup (brief)
+//   - Full GC (worst-case emergency only!)
+//
+// Need sub-millisecond STW (< 1 ms) on huge heaps (16 GB - TB)?
+// Use Generational ZGC in Java 21+:
+//   java -XX:+UseZGC -XX:+ZGenerational -Xmx32g -jar low-latency-api.jar`,
     rubric: ['Lists STW vs concurrent phases inside G1 + notes ZGC difference'],
     tags: ['G1GC', 'STW'],
   }),
@@ -358,8 +499,16 @@ java -XX:G1HeapRegionSize=8m -jar app.jar`,
       '- **How G1 adapts:** Shrinks/expands Young Gen (`5%–60%`) and limits Old regions per Mixed GC.',
       '- **Over-tuning danger:** Setting it too low (e.g., `10 ms`) hurts throughput, causes frequent GCs & premature promotion — if you need `< 10 ms`, use **ZGC**!',
     ].join('\n'),
-    codeSnippet: `# Reasonable G1 pause target for a Spring Boot REST API:
-java -Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -jar api.jar`,
+    codeSnippet: `# Reasonable soft pause target for a Spring Boot REST API (default is 200 ms):
+java -Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -jar api.jar
+
+# DANGER — overly aggressive target!
+# java -XX:MaxGCPauseMillis=10 -jar api.jar
+# What goes wrong:
+#   1. G1 shrinks Eden regions aggressively to stay near 10 ms
+#   2. Young GC fires constantly -> high CPU overhead, lower throughput
+#   3. Short-lived objects run out of room -> promoted early to Old Gen -> Full GCs!
+# Rule of thumb: keep G1 in 50-200 ms range; if you truly need <10 ms, pick ZGC!`,
     codeLang: 'bash',
     rubric: ['States soft goal (not hard guarantee) + default 200ms + too-low trade-off'],
     tags: ['G1GC', 'Tuning', 'Trap'],
@@ -378,8 +527,18 @@ java -Xms4g -Xmx4g -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -jar api.jar`,
       '2. **Profile code allocations:** Capture **JFR / `async-profiler` (`-e alloc`)** to find hot loops creating Strings, DTOs, boxed `Integer`s, or un-sized collections.',
       '3. **Check sizing traps:** Overly aggressive `MaxGCPauseMillis`, tiny `-Xmx`, or fixed `NewSize`/`MaxNewSize` (don’t hard-pin Young size with G1 — it disables G1’s adaptive pause tuning!).',
     ].join('\n'),
-    codeSnippet: `# Check GC logs for allocation rate & Eden shrinkage:
-java -Xlog:gc*,gc+ergo=debug:file=gc.log:time,level,tags -jar app.jar`,
+    codeSnippet: `# Step 1: Turn on GC ergonomics + detailed logs to measure allocation rate & Eden size
+java -Xms4g -Xmx4g -XX:+UseG1GC \\
+  -Xlog:gc*,gc+ergo=debug:file=gc.log:time,uptime,level,tags \\
+  -jar app.jar
+
+# Step 2: Check what to look for in gc.log:
+#   - High MB/sec between Young GCs?  -> Allocation spike in app code!
+#   - Eden shrunk to tiny % of Heap?  -> MaxGCPauseMillis too low or -Xmx too small!
+#   - Lots of "Humongous" lines?      -> Raise G1HeapRegionSize or stream payloads!
+
+# Step 3: Capture a 60s JFR allocation profile to pinpoint the exact Java method:
+jcmd <PID> JFR.start duration=60s settings=profile filename=alloc.jfr`,
     codeLang: 'bash',
     rubric: ['Measures allocation rate & Eden size in GC logs', 'Uses JFR/async-profiler + flags not pinning NewSize in G1'],
     tags: ['G1GC', 'Troubleshooting', 'Scenario'],
@@ -399,8 +558,16 @@ java -Xlog:gc*,gc+ergo=debug:file=gc.log:time,level,tags -jar app.jar`,
       '4. **Unrealistically tight goal:** e.g., `10–20 ms` target on high-allocation service *(consider **Generational ZGC**!)*.',
       '5. **Infrastructure issues:** **K8s CPU throttling**, GC thread starvation, or **OS memory swapping**.',
     ].join('\n'),
-    codeSnippet: `# Break down EVERY millisecond inside each G1 STW pause (Scan RS vs Object Copy vs Ref Proc!):
-java -Xlog:gc+phases=debug:file=gc.log:time,tags -jar app.jar`,
+    codeSnippet: `# Print per-phase millisecond breakdown for EVERY G1 STW pause:
+java -Xms8g -Xmx8g -XX:+UseG1GC \\
+  -Xlog:gc+phases=debug:file=gc.log:time,uptime,tags \\
+  -jar app.jar
+
+# What each slow phase tells you:
+#   - High "Object Copy"      -> Too many live objects surviving Young GC
+#   - High "Scan RS / Update" -> Too many cross-region Old->Young pointers (RSet bloat)
+#   - "To-space exhausted"    -> No free regions left to evacuate! (increase -Xmx / IHOP)
+#   - High "Sys" / "Real" >> "User" time -> K8s CPU throttling OR Linux swapping!`,
     codeLang: 'bash',
     rubric: ['Names Object Copy, Scan RS, To-space exhausted, unrealistic target, and CPU throttling/swapping'],
     tags: ['G1GC', 'Troubleshooting', 'Scenario'],
@@ -419,8 +586,17 @@ java -Xlog:gc+phases=debug:file=gc.log:time,tags -jar app.jar`,
       '- **Troubleshooting flag:** `-Xlog:gc+humongous=debug` shows exact size & count of humongous allocations!',
       '- **Fixes:** Increase `-XX:G1HeapRegionSize` (power of 2, max `32m`) and **stream/chunk** large files/JSON instead of buffering whole arrays.',
     ].join('\n'),
-    codeSnippet: `# Spot humongous allocation spikes directly in GC logs:
-java -Xlog:gc+humongous=debug -XX:G1HeapRegionSize=16m -jar app.jar`,
+    codeSnippet: `# Step 1: Detect exact humongous allocation sizes & frequency in GC logs
+java -Xms8g -Xmx8g -XX:+UseG1GC \\
+  -Xlog:gc+humongous=debug:file=gc.log:time,uptime,tags \\
+  -jar app.jar
+
+# Step 2: Raise region size (power of 2, max 32m) so typical buffers stay < 50%
+java -Xms8g -Xmx8g -XX:+UseG1GC -XX:G1HeapRegionSize=16m -jar app.jar
+
+# Step 3: Best long-term code fix — stream instead of loading giant byte[] into RAM:
+#   BAD:  byte[] payload = Files.readAllBytes(largeFile);  // Triggers Humongous!
+#   GOOD: try (InputStream in = Files.newInputStream(largeFile)) { streamParse(in); }`,
     codeLang: 'bash',
     rubric: ['Explains >=50% threshold, contiguous Old regions, eager reclaim, and G1HeapRegionSize/streaming fix'],
     tags: ['G1GC', 'Humongous', 'Scenario'],
@@ -442,11 +618,14 @@ java -Xlog:gc+humongous=debug -XX:G1HeapRegionSize=16m -jar app.jar`,
       '   - `-XX:G1HeapWastePercent=10` (stops Mixed GCs sooner once remaining waste is small).',
       '   - `-XX:InitiatingHeapOccupancyPercent=35` (starts Concurrent Marking earlier).',
     ].join('\n'),
-    codeSnippet: `# Example measured G1 Mixed-GC tuning flags (test under realistic load!):
+    codeSnippet: `# Apply ONLY after confirming post-Mixed occupancy drops (i.e., NOT a memory leak!):
 java -Xms8g -Xmx8g -XX:+UseG1GC \\
-  -XX:G1MixedGCCountTarget=12 \\
-  -XX:G1HeapWastePercent=10 \\
-  -Xlog:gc*,gc+phases=debug:file=gc.log -jar app.jar`,
+  -XX:G1MixedGCCountTarget=12 \\          # Spread Old cleanup across 12 smaller pauses (was 8)
+  -XX:G1MixedGCLiveThresholdPercent=80 \\ # Skip Old regions that are >80% live (was 85)
+  -XX:G1HeapWastePercent=10 \\            # Stop Mixed phase earlier if little waste remains (was 5)
+  -XX:InitiatingHeapOccupancyPercent=35 \\# Start Concurrent Marking sooner (was 45)
+  -Xlog:gc*,gc+phases=debug:file=gc.log:time,uptime,tags \\
+  -jar app.jar`,
     codeLang: 'bash',
     rubric: ['Checks leak/heap-size first', 'Names G1MixedGCCountTarget, G1MixedGCLiveThresholdPercent, G1HeapWastePercent, IHOP'],
     tags: ['G1GC', 'Tuning', 'Scenario'],
@@ -468,14 +647,21 @@ java -Xms8g -Xmx8g -XX:+UseG1GC \\
       '| **`System.gc()`** | Explicit call in code/library | Add **`-XX:+ExplicitGCInvokesConcurrent`** (or `-XX:+DisableExplicitGC`) |',
       '| **Allocation spike during Marking** | Concurrent Mark couldn’t finish before Heap filled | Lower `IHOP` or bump `-XX:ConcGCThreads` |',
     ].join('\n'),
-    codeSnippet: `# Step 1: ALWAYS read the exact Full GC reason from GC logs!
+    codeSnippet: `# Step 1: ALWAYS read the exact Full GC cause string in parentheses first!
 grep -i "Full GC" /var/log/gc.log | head -n 20
+# Examples:
+#   Pause Full (G1 Evacuation Pause)        -> To-space exhausted (leak / tiny -Xmx)
+#   Pause Full (G1 Humongous Allocation)    -> Fragmented by giant contiguous arrays
+#   Pause Full (Metadata GC Threshold)      -> Metaspace full (ClassLoader leak!)
+#   Pause Full (System.gc())                -> Explicit System.gc() call!
 
-# Example safe protection flags (plus capture heap dump on OOM!):
+# Step 2: Defensive production flags (plus automatic heap dump on OOM):
 java -Xms8g -Xmx8g -XX:+UseG1GC \\
-  -XX:+ExplicitGCInvokesConcurrent \\
-  -XX:G1ReservePercent=15 \\
-  -XX:+HeapDumpOnOutOfMemoryError -jar app.jar`,
+  -XX:+ExplicitGCInvokesConcurrent \\   # Turns System.gc() into concurrent mark!
+  -XX:G1ReservePercent=15 \\            # Keep 15% free headroom to avoid To-space exhausted
+  -XX:+HeapDumpOnOutOfMemoryError \\
+  -XX:HeapDumpPath=/dumps/oom.hprof \\
+  -jar app.jar`,
     codeLang: 'bash',
     rubric: ['Identifies To-space exhausted, Humongous, Metaspace, System.gc(), and marking lag', 'Checks exact GC cause string first'],
     tags: ['G1GC', 'Troubleshooting', 'Production', 'Scenario'],
@@ -490,8 +676,11 @@ java -Xms8g -Xmx8g -XX:+UseG1GC \\
     mentalModel:
       '`2.5 MB` is **>= `50%` of `4 MB` (`2.0 MB`)** — so G1 classifies it as a **Humongous object** and allocates it directly into a **`Humongous` Region in Old Gen** (wasting the remaining `1.5 MB` of that region)!',
     answerMarkdown: 'Directly into a **`Humongous` Region (Old Gen)** because `2.5 MB >= 2.0 MB` (50% of `4 MB`).',
-    codeSnippet: `// Humongous threshold = 50% of G1HeapRegionSize
-// Region = 4 MB -> threshold = 2 MB -> 2.5 MB byte[] is HUMONGOUS!`,
+    codeSnippet: `// Rule: any object >= 50% of G1HeapRegionSize is HUMONGOUS!
+//   -XX:G1HeapRegionSize=4m  ->  Humongous threshold = 2.0 MB
+//   2.5 MB byte[] >= 2.0 MB  ->  Allocated directly in a Humongous Region (Old Gen)!
+//   1.5 MB of that 4 MB region sits unused (internal tail fragmentation).
+byte[] payload = new byte[(int) (2.5 * 1024 * 1024)];`,
     options: [
       { id: 'A', text: 'Normal `Eden` region (via TLAB)' },
       { id: 'B', text: '`Survivor` region' },
@@ -511,7 +700,11 @@ java -Xms8g -Xmx8g -XX:+UseG1GC \\
     mentalModel:
       'Every G1 region maintains a **Remembered Set (`RSet`)** listing which *other* regions (512-byte cards) contain pointers referencing *into* that region — keeping Young and Mixed GC pauses fast and independent of total Heap size!',
     answerMarkdown: '**Remembered Set (RSet)** tracks *incoming* cross-region references into each region.',
-    codeSnippet: `// Region #42 RSet: "Cards in Old Region #10 and #900 point INTO me!"`,
+    codeSnippet: `// Remembered Set (RSet) = per-region index of INCOMING cross-region references
+//   Region #42's RSet records:
+//     - "512-byte Card #7 in Old Region #10 points INTO Region #42"
+//     - "512-byte Card #3 in Old Region #900 points INTO Region #42"
+// Payoff: Young/Mixed GC scans ONLY Region #42's RSet instead of the whole Heap!`,
     options: [
       { id: 'A', text: 'SATB Buffer' },
       { id: 'B', text: 'Remembered Set (RSet)' },
@@ -531,8 +724,12 @@ java -Xms8g -Xmx8g -XX:+UseG1GC \\
     mentalModel:
       'Official Oracle G1 Tuning Guide rule #1: **do NOT explicitly pin `-Xmn` or `-XX:NewRatio`!** Pinning a fixed Young Gen size **disables G1’s ability to dynamically shrink or grow Eden** (`5%–60%`) to meet your `-XX:MaxGCPauseMillis` goal!',
     answerMarkdown: '**`-Xmn` (or fixed `-XX:NewRatio`)** disables G1’s adaptive Young Gen sizing and breaks pause-time tuning.',
-    codeSnippet: `# Official Oracle G1 advice: avoid pinning -Xmn / -XX:NewRatio!
-# Let G1 adjust Eden dynamically via -XX:MaxGCPauseMillis=200`,
+    codeSnippet: `# ANTI-PATTERN with G1 GC (disables adaptive pause-time sizing!):
+# java -XX:+UseG1GC -Xmn2g -Xmx8g -jar app.jar
+# java -XX:+UseG1GC -XX:NewRatio=2 -Xmx8g -jar app.jar
+
+# RECOMMENDED: Let G1 dynamically resize Eden (5%-60%) to meet MaxGCPauseMillis:
+java -Xms8g -Xmx8g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -jar app.jar`,
     codeLang: 'bash',
     options: [
       { id: 'A', text: '`-XX:MaxGCPauseMillis`' },
@@ -553,7 +750,15 @@ java -Xms8g -Xmx8g -XX:+UseG1GC \\
     mentalModel:
       'A **pre-write barrier** captures the **previous (overwritten) reference value (`oldVal`)** and pushes it into a thread-local SATB buffer so the **Remark** phase marks it live — preventing live objects from being missed during concurrent mutation!',
     answerMarkdown: 'A **pre-write barrier** logs the **old reference value** into an SATB buffer so **Remark** marks it live (guaranteeing no live object is wrongly collected).',
-    codeSnippet: `// Before overwriting: save oldVal in SATB buffer so concurrent mark won't miss it!`,
+    codeSnippet: `// Concurrent Marking runs while app threads rewrite object references:
+//   obj.field = newVal;
+//
+// SATB pre-write barrier saves the OLD reference BEFORE overwriting:
+//   if (markingActive && oldVal != null) {
+//       satbBuffer.add(oldVal);  // Drained during Remark STW phase!
+//   }
+//   obj.field = newVal;
+// Result: NO live object can be accidentally missed by Concurrent Marking!`,
     options: [
       { id: 'A', text: 'Pauses all application threads permanently until marking completes' },
       { id: 'B', text: 'Saves the previous (overwritten) reference via a pre-write barrier into an SATB buffer' },

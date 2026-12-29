@@ -69,10 +69,28 @@ export const PBV_QUESTIONS: Question[] = [
       '4. Reassigning `sb = new StringBuilder("X")` only overwrites the local parameter copy — **not** visible to the caller.',
     ].join('\n'),
     codeSnippet: `void demo(int x, StringBuilder sb) {
-    x = 99;                      // caller's int stays 5
-    sb.append("!");              // caller sees "hi!" (same Heap object)
-    sb = new StringBuilder("X"); // ONLY local parameter changes
-}`,
+    // 1. x is a COPY of caller's int (5). Changing x only edits demo()'s local slot:
+    x = 99;
+    System.out.println("Inside demo: x = " + x);          // 99
+
+    // 2. sb is a COPY of the reference pointing to caller's SAME StringBuilder on Heap.
+    //    Following that reference mutates the shared object -> caller SEES "hi!"
+    sb.append("!");
+    System.out.println("Inside demo after append: " + sb); // hi!
+
+    // 3. Reassigning sb only changes demo()'s LOCAL variable copy to a new Heap object.
+    //    Caller's original variable is NOT touched at all!
+    sb = new StringBuilder("COMPLETELY_NEW");
+    System.out.println("Inside demo after reassign: " + sb); // COMPLETELY_NEW
+}
+
+// Caller code:
+int num = 5;
+StringBuilder text = new StringBuilder("hi");
+demo(num, text);
+
+System.out.println("Caller num  = " + num);   // 5   (primitive copy untouched!)
+System.out.println("Caller text = " + text);  // hi! (same object mutated, NOT replaced!)`,
     rubric: ['Clearly says Java is strictly pass-by-value', 'Explains copied reference vs object mutation'],
     tags: ['PassByValue', 'Memory'],
   }),
@@ -107,11 +125,23 @@ export const PBV_QUESTIONS: Question[] = [
       'Primitives (`byte`, `short`, `int`, `long`, `float`, `double`, `char`, `boolean`) store their actual value directly. Because Java copies that value into the callee’s stack frame, the caller and callee work on completely independent copies.',
     ].join('\n'),
     codeSnippet: `void triple(int n) {
-    n = n * 3; // changes ONLY triple()'s copy (now 15)
+    // n lives in triple()'s own Stack frame.
+    // It received a COPY of the number 5 — NOT a link to count!
+    System.out.println("Before multiply (inside): n = " + n); // 5
+    n = n * 3;
+    System.out.println("After multiply  (inside): n = " + n); // 15
+    // The moment triple() returns, its Stack frame (and n) are destroyed!
 }
+
+// Caller's Stack frame:
 int count = 5;
 triple(count);
-System.out.println(count); // Still 5!`,
+System.out.println("After triple()  (caller): count = " + count); // Still 5!
+
+// Step-by-step trace:
+//   caller frame: [count = 5]
+//   triple frame: [n = 5] -> [n = 15] -> frame popped!
+//   caller frame: [count = 5] (never touched!)`,
     rubric: ['Mentions copying raw value across stack frames'],
     tags: ['PassByValue', 'Primitives'],
   }),
@@ -126,13 +156,26 @@ System.out.println(count); // Still 5!`,
     answerMarkdown: [
       'That’s why reading or mutating fields (`b.value = 42`) affects the original object — both references lead to the same spot in Heap memory.',
     ].join('\n'),
-    codeSnippet: `class Box { int value = 1; }
-void update(Box b) {
-    b.value = 42; // follows copied reference to the SAME Box on Heap
+    codeSnippet: `class Box {
+    int value = 1;
 }
-Box myBox = new Box();
-update(myBox);
-System.out.println(myBox.value); // 42`,
+
+void update(Box b) {
+    // b holds a COPY of myBox's memory address (e.g., 0xABC1).
+    // Both 'myBox' and 'b' point to the SINGLE Box object on the Heap!
+    System.out.println("Inside before: b.value = " + b.value); // 1
+    b.value = 42; // Follows address 0xABC1 and mutates the shared Heap object
+    System.out.println("Inside after:  b.value = " + b.value); // 42
+}
+
+Box myBox = new Box();       // Heap object created at 0xABC1 (value = 1)
+update(myBox);               // Copies address 0xABC1 into parameter b
+System.out.println("Caller after: myBox.value = " + myBox.value); // 42!
+
+// Mental picture:
+//   caller frame: [myBox = 0xABC1] ──┐
+//                                    ├──> Heap Box@0xABC1 { value: 1 -> 42 }
+//   update frame: [b     = 0xABC1] ──┘`,
     rubric: ['Object stays on Heap', 'Reference is copied onto Stack'],
     tags: ['PassByValue', 'Heap'],
   }),
@@ -147,8 +190,19 @@ System.out.println(myBox.value); // 42`,
     answerMarkdown: [
       'If you ever want to guarantee a method *cannot* mutate your object, either pass an **immutable** type (like a `record` with defensive copies) or pass an explicit copy into the method.',
     ].join('\n'),
-    codeSnippet: `void rename(User u) { u.setName("Updated"); }
-// Original user now has name "Updated"`,
+    codeSnippet: `void rename(User u) {
+    // Uses the dot operator (.) -> modifies the SHARED User object on the Heap
+    u.setName("Updated");
+    System.out.println("Inside rename(): " + u.getName()); // Updated
+}
+
+// Caller:
+User alice = new User("Alice");
+rename(alice);
+System.out.println("In caller: " + alice.getName()); // Updated!
+
+// Why? Both 'alice' and 'u' are copies of the same house key.
+// Unlocking the door and repainting the living room affects the real house!`,
     rubric: ['Answers Yes', 'Explains shared Heap object'],
     tags: ['PassByValue', 'Mutability'],
   }),
@@ -164,8 +218,17 @@ System.out.println(myBox.value); // 42`,
       'Remember: Java passes *what was inside* the caller’s variable, not a link to the caller’s variable itself. So `u = new User("X")` only repoints the local `u`.',
     ].join('\n'),
     codeSnippet: `void replace(User u) {
-    u = new User("Brand New"); // repoints local copy ONLY
-}`,
+    // u originally held address 0x100 (pointing to "Alice").
+    // Reassigning with '=' ONLY overwrites the LOCAL variable u with 0x200!
+    u = new User("Brand New"); // Local u now points to 0x200
+    System.out.println("Inside replace(): " + u.getName()); // Brand New
+    // When replace() finishes, local u (0x200) is thrown away!
+}
+
+// Caller:
+User original = new User("Alice"); // original holds 0x100
+replace(original);
+System.out.println("In caller: " + original.getName()); // Still Alice! (still 0x100!)`,
     rubric: ['Answers No', 'Explains local stack parameter reassignment'],
     tags: ['PassByValue', 'References'],
   }),
@@ -199,10 +262,29 @@ System.out.println(myBox.value); // 42`,
       '- Use **`Collections.swap(list, i, j)`** or swap two indices in an array `arr[i]` ↔ `arr[j]`.',
       '- Or return a small record/pair with the values in swapped order.',
     ].join('\n'),
-    codeSnippet: `void swap(User a, User b) {
-    User tmp = a; a = b; b = tmp; // Swaps LOCAL copies only!
+    codeSnippet: `// WITHOUT understanding why swap() fails:
+void swap(User a, User b) {
+    System.out.println("Before swap (inside): a=" + a.getName() + ", b=" + b.getName());
+    User tmp = a;
+    a = b;     // Only swaps local parameter a
+    b = tmp;   // Only swaps local parameter b
+    System.out.println("After swap  (inside): a=" + a.getName() + ", b=" + b.getName());
 }
-Collections.swap(users, 0, 1);    // Works — mutates the shared List`,
+
+User first = new User("Alice");
+User second = new User("Bob");
+swap(first, second);
+System.out.println("Caller after swap(): first=" + first.getName() + ", second=" + second.getName());
+// Output:
+//   Before swap (inside): a=Alice, b=Bob
+//   After swap  (inside): a=Bob, b=Alice
+//   Caller after swap(): first=Alice, second=Bob  <-- NOT swapped!
+
+// WITH working Java approach (swap inside a shared container):
+List<User> users = new ArrayList<>(List.of(first, second));
+Collections.swap(users, 0, 1); // Mutates the List slots on the Heap!
+System.out.println("After Collections.swap: " + users.get(0).getName() + ", " + users.get(1).getName());
+// Output: After Collections.swap: Bob, Alice`,
     rubric: ['Explains why reference swap fails', 'Gives container/return workaround'],
     tags: ['PassByValue', 'Swap'],
   }),
@@ -218,11 +300,25 @@ Collections.swap(users, 0, 1);    // Works — mutates the shared List`,
       'Even if someone writes `s = s.concat(" world")`, the caller’s `String` stays untouched because no method on `String` can ever mutate its underlying characters. If you genuinely want a method to modify text in place, pass a mutable `StringBuilder` (or simply return the new `String`).',
     ].join('\n'),
     codeSnippet: `void shout(String s) {
-    s = s.toUpperCase(); // NEW String assigned to local copy only
+    // String is IMMUTABLE: toUpperCase() CANNOT edit "hello" in place!
+    // Instead, it creates a brand-new String "HELLO" on the Heap.
+    // Then '=' assigns "HELLO" ONLY to the local copy s (pass-by-value).
+    s = s.toUpperCase();
+    System.out.println("Inside shout(): " + s); // HELLO
 }
+
 String msg = "hello";
 shout(msg);
-System.out.println(msg); // Still "hello"`,
+System.out.println("In caller: " + msg); // Still "hello"!
+
+// WITH mutable StringBuilder when you DO want in-place modification:
+void shoutInPlace(StringBuilder sb) {
+    String upper = sb.toString().toUpperCase();
+    sb.replace(0, sb.length(), upper); // Mutates the shared Heap object!
+}
+StringBuilder buf = new StringBuilder("hello");
+shoutInPlace(buf);
+System.out.println("StringBuilder after: " + buf); // HELLO`,
     rubric: ['Mentions both immutability and pass-by-value'],
     tags: ['PassByValue', 'String', 'Immutability'],
   }),
@@ -242,11 +338,26 @@ System.out.println(msg); // Still "hello"`,
       'If you actually need a mutable integer counter shared across method calls, use **`AtomicInteger`** (or return the updated value).',
     ].join('\n'),
     codeSnippet: `void addTen(Integer n) {
-    n += 10; // unbox -> add -> box NEW Integer -> assign to local n
+    // What you write:
+    n += 10;
+    // What javac ACTUALLY compiles that line into:
+    //   1. int raw = n.intValue();             (unbox 20 -> primitive 20)
+    //   2. int sum = raw + 10;                 (20 + 10 = 30)
+    //   3. n = Integer.valueOf(sum);           (box NEW Integer(30) into LOCAL n!)
+    System.out.println("Inside addTen(): n = " + n); // 30
 }
+
 Integer score = 20;
 addTen(score);
-System.out.println(score); // Still 20!`,
+System.out.println("In caller: score = " + score); // Still 20!
+
+// WITH AtomicInteger if you truly want the caller to see the updated number:
+void addTenMutable(AtomicInteger n) {
+    n.addAndGet(10); // Mutates the shared Heap object in place!
+}
+AtomicInteger liveScore = new AtomicInteger(20);
+addTenMutable(liveScore);
+System.out.println("AtomicInteger after: " + liveScore.get()); // 30!`,
     followUps: [
       {
         q: 'What if you pass `AtomicInteger` instead?',
@@ -265,10 +376,15 @@ System.out.println(score); // Still 20!`,
     mentalModel:
       'It stays `10`. Because `a` is a primitive, Java puts an independent copy of `10` into the method’s stack frame — changing that copy to `50` never touches `a` in the caller.',
     answerMarkdown: 'Once the method returns, its stack frame is popped and `a` is still `10`.',
-    codeSnippet: `void change(int x) { x = 50; }
+    codeSnippet: `void change(int x) {
+    System.out.println("Inside before: x = " + x); // 10 (copy of a)
+    x = 50;                                        // edits ONLY x in change()'s frame
+    System.out.println("Inside after:  x = " + x); // 50
+}
+
 int a = 10;
 change(a);
-System.out.println(a); // 10`,
+System.out.println("Caller after:  a = " + a);     // Still 10! (a was never changed)`,
     options: [
       { id: 'A', text: '50' },
       { id: 'B', text: '10' },
@@ -288,10 +404,16 @@ System.out.println(a); // 10`,
     mentalModel:
       'It becomes `₹50,000`. Java copied the reference to the `Employee`, so both caller and callee point to the exact same object on the Heap — mutating `salary` through that reference changes the original object.',
     answerMarkdown: 'The reference was copied, **not** the `Employee` object itself.',
-    codeSnippet: `void raise(Employee e) { e.setSalary(50_000); }
+    codeSnippet: `void raise(Employee e) {
+    // Both 'emp' and 'e' hold the same Heap address pointing to this Employee.
+    System.out.println("Before raise: " + e.getSalary()); // 30000
+    e.setSalary(50_000); // Modifies the SINGLE shared Employee object on the Heap
+    System.out.println("After raise:  " + e.getSalary()); // 50000
+}
+
 Employee emp = new Employee(30_000);
 raise(emp);
-System.out.println(emp.getSalary()); // 50000`,
+System.out.println("Caller sees salary = " + emp.getSalary()); // 50000!`,
     options: [
       { id: 'A', text: '₹30,000' },
       { id: 'B', text: '₹50,000' },
@@ -311,10 +433,17 @@ System.out.println(emp.getSalary()); // 50000`,
     mentalModel:
       'No — `s1` will still point to the original `Student`. Assigning `param = new Student()` only changes the local parameter variable inside the method, never the caller’s `s1` reference.',
     answerMarkdown: 'Java passed a copy of the address stored in `s1`, not a reference to the variable `s1` itself.',
-    codeSnippet: `void reassign(Student s) { s = new Student("New"); }
+    codeSnippet: `void reassign(Student s) {
+    System.out.println("Inside before: " + s.getName()); // Original
+    // Repoints ONLY the local parameter s to a brand-new Student on the Heap!
+    s = new Student("New");
+    System.out.println("Inside after:  " + s.getName()); // New
+}
+
 Student s1 = new Student("Original");
 reassign(s1);
-System.out.println(s1.getName()); // Original`,
+// Caller's s1 still holds the original Heap reference!
+System.out.println("Caller sees:   " + s1.getName());    // Original!`,
     rubric: ['Answers No', 'Explains local parameter copy'],
     tags: ['PassByValue', 'Scenario'],
   }),
@@ -328,12 +457,19 @@ System.out.println(s1.getName()); // Original`,
       'It contains `{100, 20, 30}`. Arrays in Java are objects: setting `a[0] = 100` mutates the **shared array on the Heap**, which the caller sees. Reassigning `a = new int[]{40, 50, 60}` only repoints the local copy, so the caller’s array reference stays on `{100, 20, 30}`.',
     answerMarkdown: 'This is a favorite interview trick because both behaviors happen back-to-back in two lines of code.',
     codeSnippet: `void modify(int[] a) {
-    a[0] = 100;                // Mutates caller's array!
-    a = new int[]{40, 50, 60}; // Local copy only!
+    // Step 1: Element mutation using [] -> modifies the SHARED array on the Heap!
+    a[0] = 100;
+    System.out.println("Inside after a[0]=100: " + Arrays.toString(a)); // [100, 20, 30]
+
+    // Step 2: Reassignment using '=' -> ONLY repoints local parameter 'a' to a NEW array!
+    a = new int[]{40, 50, 60};
+    System.out.println("Inside after reassign: " + Arrays.toString(a)); // [40, 50, 60]
 }
+
 int[] arr = {10, 20, 30};
 modify(arr);
-System.out.println(Arrays.toString(arr)); // [100, 20, 30]`,
+// Caller STILL points to the first array — which had index 0 changed to 100!
+System.out.println("Caller sees:           " + Arrays.toString(arr)); // [100, 20, 30]`,
     options: [
       { id: 'A', text: '{10, 20, 30}' },
       { id: 'B', text: '{40, 50, 60}' },
@@ -354,9 +490,25 @@ System.out.println(Arrays.toString(arr)); // [100, 20, 30]`,
       'No — `emp1` and `emp2` remain unchanged. `a` and `b` are just local copies of those references inside `swap()`, so swapping them has zero effect once the method returns.',
     answerMarkdown: 'To swap objects visibly in Java, swap their positions inside a shared `List` (`Collections.swap`) or array, or return a pair/record with the new order.',
     codeSnippet: `void swap(Employee a, Employee b) {
-    Employee temp = a; a = b; b = temp; // Local frame only
+    // Only swaps the local copies inside swap()'s Stack frame:
+    Employee temp = a;
+    a = b;
+    b = temp;
+    System.out.println("Inside swap: a=" + a.getName() + ", b=" + b.getName()); // Bob, Alice
 }
-// Caller's emp1 and emp2 stay unchanged`,
+
+Employee emp1 = new Employee("Alice");
+Employee emp2 = new Employee("Bob");
+swap(emp1, emp2);
+// Caller's variables were NEVER touched!
+System.out.println("Caller: emp1=" + emp1.getName() + ", emp2=" + emp2.getName()); // Alice, Bob
+
+// Working alternative: swap slots inside a shared array or List
+Employee[] pair = { emp1, emp2 };
+Employee tmp = pair[0];
+pair[0] = pair[1];
+pair[1] = tmp;
+System.out.println("Array swapped: " + pair[0].getName() + ", " + pair[1].getName()); // Bob, Alice`,
     rubric: ['Answers No', 'Explains temporary local reference swap'],
     tags: ['PassByValue', 'Scenario', 'Swap'],
   }),

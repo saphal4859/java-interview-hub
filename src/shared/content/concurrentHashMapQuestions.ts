@@ -70,14 +70,21 @@ export const CONCURRENT_HASHMAP_QUESTIONS: Question[] = [
       '  - **Weakly consistent iterators** (never throw `ConcurrentModificationException`).',
       '  - Built-in atomic compound operations (`putIfAbsent`, `merge`, `computeIfAbsent`).',
     ].join('\n'),
-    codeSnippet: `// Typical Spring Boot / backend cache & counter use case:
-private final ConcurrentHashMap<String, RateCounter> limiters = new ConcurrentHashMap<>();
+    codeSnippet: `// Typical Spring Boot / backend cache & rate-limiter use case:
+ConcurrentHashMap<String, AtomicInteger> requestCounts = new ConcurrentHashMap<>();
 
-public boolean allowRequest(String clientId) {
-    // Atomic lazy creation — safe under 500 concurrent requests for the same clientId!
-    RateCounter counter = limiters.computeIfAbsent(clientId, id -> new RateCounter());
-    return counter.tryAcquire();
-}`,
+boolean allowRequest(String clientId, int maxPerWindow) {
+    // Atomic lazy creation: even if 500 threads hit the SAME new clientId at once,
+    // only ONE AtomicInteger is created and shared by all threads!
+    AtomicInteger counter = requestCounts.computeIfAbsent(clientId, id -> new AtomicInteger(0));
+    int current = counter.incrementAndGet();
+    return current <= maxPerWindow;
+}
+
+// Trace:
+//   Thread A & B call allowRequest("client-1", 5) simultaneously
+//   -> Both get the SAME AtomicInteger instance
+//   -> Thread A gets 1 (true), Thread B gets 2 (true)`,
     rubric: ['Explains thread-safety + scalability vs HashMap/Hashtable', 'Mentions lock-free reads, per-bucket locking, atomic methods'],
     tags: ['ConcurrentHashMap', 'Fundamentals'],
   }),
@@ -99,14 +106,21 @@ public boolean allowRequest(String clientId) {
       '| **Atomic helpers** | Non-atomic | `putIfAbsent`, `computeIfAbsent`, `merge` are atomic |',
       '| **Best use case** | Single thread or read-only snapshot | Shared mutable map across threads |',
     ].join('\n'),
-    codeSnippet: `Map<String, Integer> hm = new HashMap<>();
-hm.put(null, 1);           // OK in HashMap
-hm.put("a", null);         // OK in HashMap
+    codeSnippet: `// HashMap: allows 1 null key + multiple null values (single-threaded only!)
+Map<String, Integer> hm = new HashMap<>();
+hm.put(null, 1);
+hm.put("a", null);
+System.out.println("HashMap: " + hm); // {null=1, a=null}
 
+// ConcurrentHashMap: forbids null keys AND null values (throws NPE!)
 ConcurrentHashMap<String, Integer> chm = new ConcurrentHashMap<>();
-// chm.put(null, 1);       // NullPointerException!
-// chm.put("a", null);     // NullPointerException!
-chm.merge("hits", 1, Integer::sum); // Atomic thread-safe increment!`,
+// chm.put(null, 1);  // Throws NullPointerException!
+// chm.put("a", null);// Throws NullPointerException!
+
+// Atomic thread-safe counter update with zero external locking:
+chm.merge("hits", 1, Integer::sum); // Absent -> inserts 1
+chm.merge("hits", 1, Integer::sum); // Present -> atomically updates 1 -> 2!
+System.out.println("CHM hits: " + chm.get("hits")); // 2`,
     rubric: ['Compares thread-safety, nulls, iterator behavior, locking, and atomic helpers'],
     tags: ['ConcurrentHashMap', 'HashMap', 'Comparison'],
   }),
@@ -128,13 +142,18 @@ chm.merge("hits", 1, Integer::sum); // Atomic thread-safe increment!`,
       '| **`null` key / value?** | No (`NPE`) | No (`NPE`) |',
       '| **Use in new code?** | **Never** (obsolete) | **Yes — standard choice** |',
     ].join('\n'),
-    codeSnippet: `// WITHOUT ConcurrentHashMap: Hashtable blocks ALL readers during ANY write!
+    codeSnippet: `// WITHOUT ConcurrentHashMap: Hashtable puts ONE global mutex on the entire table!
+// Even 50 reader threads block each other while waiting for one writer!
 // Map<String, String> legacy = new Hashtable<>();
 
-// WITH ConcurrentHashMap: concurrent reads NEVER block writes or other reads!
-Map<String, String> fast = new ConcurrentHashMap<>();
-fast.put("session-1", "Asha");
-String user = fast.get("session-1"); // Lock-free volatile read!`,
+// WITH ConcurrentHashMap: reads are 100% LOCK-FREE; writes lock ONLY 1 bucket!
+ConcurrentHashMap<String, String> sessions = new ConcurrentHashMap<>();
+sessions.put("session-1", "Asha");        // Empty bucket -> lock-free CAS!
+String user = sessions.get("session-1");  // Volatile read -> ZERO locks!
+System.out.println("User: " + user);      // User: Asha
+
+// Plus modern atomic helpers that Hashtable lacks:
+sessions.computeIfAbsent("session-2", k -> "Guest");`,
     rubric: ['Contrasts whole-table lock vs lock-free reads + per-bucket lock', 'Marks Hashtable obsolete'],
     tags: ['ConcurrentHashMap', 'Hashtable', 'Comparison'],
   }),
@@ -155,18 +174,22 @@ String user = fast.get("session-1"); // Lock-free volatile read!`,
       '6. **Cooperative resize:** When resizing, threads hitting a `ForwardingNode` (`hash == -1`) **help migrate buckets in parallel**!',
       '7. **Scalable `size()`:** Uses **`baseCount` + striped `CounterCell[]`** (same idea as `LongAdder`).',
     ].join('\n'),
-    codeSnippet: `// Exact Java 8+ spread formula (0x7fffffff clears sign bit!):
+    codeSnippet: `// Exact Java 8+ spread formula (clears sign bit so hash is always >= 0):
+// Negative hashes are reserved for special nodes: MOVED(-1), TREEBIN(-2), RESERVED(-3)
 static final int HASH_BITS = 0x7fffffff;
 static final int spread(int h) {
     return (h ^ (h >>> 16)) & HASH_BITS;
 }
 
-// Simplified putVal() flow inside OpenJDK 8+ ConcurrentHashMap:
-// if (tab == null)                 -> initTable() using CAS on sizeCtl
-// else if (tabAt(tab, i) == null)  -> casTabAt(tab, i, null, new Node(...))  // LOCK-FREE!
-// else if (f.hash == MOVED)        -> helpTransfer(tab, f)                   // CO-OP RESIZE!
-// else synchronized (f) {          -> update existing or append / TreeBin    // 1 BUCKET LOCK!
-// }`,
+// Simplified putVal() decision tree inside OpenJDK 8+ ConcurrentHashMap:
+// 1. table == null?                -> initTable() using CAS on sizeCtl
+// 2. target bucket is empty?       -> casTabAt(tab, i, null, newNode)  // LOCK-FREE CAS!
+// 3. head.hash == MOVED (-1)?      -> helpTransfer(tab, head)          // HELP RESIZE!
+// 4. otherwise (collision/update): -> synchronized (head) {
+//                                         walk linked list OR TreeBin (Red-Black Tree)
+//                                         update existing value or append at tail
+//                                     }                                // 1 BUCKET LOCK ONLY!
+// 5. addCount() using baseCount + striped CounterCell[] (like LongAdder)!`,
     rubric: ['Volatile Node fields', 'CAS empty bucket + synchronized head node', 'Special hashes (MOVED/TREEBIN) & cooperative resize', 'Striped CounterCell size'],
     tags: ['ConcurrentHashMap', 'Internals', 'Java8'],
   }),
@@ -215,13 +238,18 @@ for (Node<K, V>[] tab = table;;) {
       '- **Read + Write on the SAME key:** Never blocks! Read returns either the clean *previous* value or the clean *new* value (never corrupt/partial state).',
       '- **Resize during Read:** Readers follow `ForwardingNode.nextTable` seamlessly without stopping!',
     ].join('\n'),
-    codeSnippet: `// Node fields make lock-free reads safe under the Java Memory Model:
-static class Node<K, V> implements Map.Entry<K, V> {
-    final int hash;      // Immutable after publish
-    final K key;         // Immutable after publish
-    volatile V val;      // Volatile write -> happens-before volatile read!
+    codeSnippet: `// Node fields make lock-free reads safe under the Java Memory Model (JMM):
+static class Node<K, V> {
+    final int hash;           // Immutable after creation
+    final K key;              // Immutable after creation
+    volatile V val;           // Write to val happens-before any subsequent read!
     volatile Node<K, V> next; // Safe lock-free traversal while tail appends happen!
-}`,
+}
+
+// Trace when Thread 1 writes & Thread 2 reads at the exact same moment:
+// - Thread 2 calls get(k): acquires ZERO locks!
+// - Thread 2 reads volatile table[] -> reads volatile Node.next -> reads volatile Node.val
+// - Result: Thread 2 ALWAYS sees either clean old value OR clean new value (never torn)!`,
     rubric: ['Lock-free volatile reads (happens-before)', 'Parallel writes across different buckets', 'ForwardingNode during resize'],
     tags: ['ConcurrentHashMap', 'JMM', 'Concurrency'],
   }),
@@ -238,16 +266,20 @@ static class Node<K, V> implements Map.Entry<K, V> {
       '- **Internal clarity:** `null` values are prohibited so internal CAS checks (`tabAt == null`) and `putIfAbsent()` return values stay unambiguous.',
       '- **Workaround if needed:** Store **`Optional.ofNullable(value)`** or a custom sentinel constant (e.g., `static final Object NONE = new Object()`).',
     ].join('\n'),
-    codeSnippet: `ConcurrentHashMap<String, Optional<String>> cache = new ConcurrentHashMap<>();
+    codeSnippet: `// Problem: raw ConcurrentHashMap rejects null values (to avoid get() vs containsKey() race)
+ConcurrentHashMap<String, Optional<String>> cache = new ConcurrentHashMap<>();
 
-// Cache "negative lookup" (DB returned null) safely without inserting raw null:
-cache.put("user:missing", Optional.empty());
+// Pattern: wrap nullable DB results in Optional so "cached null" is distinct from "absent"!
+cache.put("user:missing", Optional.empty()); // Present in cache -> means user doesn't exist!
+cache.put("user:101", Optional.of("Asha"));  // Present in cache -> means user is "Asha"
 
 Optional<String> result = cache.get("user:missing");
 if (result == null) {
-    // Truly NOT in cache yet — query DB!
+    System.out.println("Cache MISS — query DB now");
 } else if (result.isEmpty()) {
-    // Cached "does not exist" — skip DB!
+    System.out.println("Cache HIT (negative lookup) — skip DB!");
+} else {
+    System.out.println("Cache HIT: " + result.get());
 }`,
     rubric: ['Explains get()/containsKey() race ambiguity', 'Shows Optional or sentinel workaround'],
     tags: ['ConcurrentHashMap', 'NullHandling', 'Design'],
@@ -267,13 +299,18 @@ if (result == null) {
       '- **Why `TreeBin` matters:** During tree **rotations**, readers safely traverse the fallback linked list using lightweight `lockState` flags instead of seeing broken tree links!',
       '- **Untreeifies at:** **6** nodes.',
     ].join('\n'),
-    codeSnippet: `// Constants match HashMap (8 / 6 / 64):
-// TREEIFY_THRESHOLD    = 8   -> list converts to TreeBin
-// UNTREEIFY_THRESHOLD  = 6   -> TreeBin converts back to list
-// MIN_TREEIFY_CAPACITY = 64  -> resizes instead of treeifying when table < 64
+    codeSnippet: `// Collision thresholds match HashMap (8 / 6 / 64):
+//   TREEIFY_THRESHOLD    = 8   -> linked list upgrades to TreeBin (Red-Black Tree)
+//   UNTREEIFY_THRESHOLD  = 6   -> TreeBin downgrades back to linked list
+//   MIN_TREEIFY_CAPACITY = 64  -> below 64, CHM resizes table instead of treeifying!
 
-// Special negative hash marker on bucket head:
-// static final int TREEBIN = -2; // Tells readers to use TreeBin.find()!`,
+// Special negative hash marker placed on the bucket head node:
+//   static final int MOVED    = -1;  // ForwardingNode (table is resizing)
+//   static final int TREEBIN  = -2;  // TreeBin wrapper (holds Red-Black Tree + fallback list!)
+//   static final int RESERVED = -3;  // ReservationNode (computeIfAbsent placeholder)
+//
+// Why TreeBin keeps a fallback linked list:
+//   If a writer is rotating the Red-Black Tree, lock-free readers safely scan the list!`,
     rubric: ['Per-bucket synchronized + 8/64/6 thresholds', 'Explains TreeBin protecting readers during rotations'],
     tags: ['ConcurrentHashMap', 'Collisions', 'Internals'],
   }),
@@ -295,11 +332,17 @@ if (result == null) {
       '| **Collision worst-case** | `O(n)` linked list | **`O(log n)`** `TreeBin` (Red-Black Tree) |',
       '| **Resizing** | Per-segment independently | **Cooperative multi-threaded resize** |',
     ].join('\n'),
-    codeSnippet: `// Java 7: 16 Segments -> locking Segment[0] blocked ALL keys in buckets 0..N/16!
-// [Seg0: ReentrantLock -> b0, b1, b2] [Seg1: ReentrantLock -> b3, b4, b5] ...
+    codeSnippet: `// Java 7: fixed 16 Segments (each Segment extends ReentrantLock)
+//   [Seg0 Lock -> b0, b1, b2]  [Seg1 Lock -> b3, b4, b5] ... [Seg15 Lock -> ...]
+//   Writing to b0 ALSO blocked writing to b1 & b2! Max parallel writers = 16!
 
-// Java 8+: Every single bucket is independent!
-// b0 (empty -> CAS!)  b1 (synchronized node1)  b2 (empty -> CAS!)  b3 (synchronized node3) ...`,
+// Java 8+: flat volatile Node[] table — NO Segments!
+//   b0 (empty -> LOCK-FREE CAS!)
+//   b1 (occupied -> synchronized(node1) ONLY!)
+//   b2 (empty -> LOCK-FREE CAS!)
+//   b3 (occupied -> synchronized(node3) ONLY!)
+//
+// Payoff: 1,024 buckets = up to 1,024 simultaneous writers + much lower memory!`,
     rubric: ['Contrasts fixed 16 ReentrantLock Segments vs dynamic per-bucket CAS/synchronized', 'Mentions memory savings, TreeBin, and cooperative resize'],
     tags: ['ConcurrentHashMap', 'Java7vsJava8', 'Internals'],
   }),
@@ -317,10 +360,18 @@ if (result == null) {
       '- **Locked paths (`synchronized` on 1 bucket head):** Inserting into an **occupied bucket**, updating/removing an existing key, `compute()`/`computeIfAbsent()`/`merge()`, and migrating a bucket during resize.',
     ].join('\n'),
     codeSnippet: `ConcurrentHashMap<String, Integer> map = new ConcurrentHashMap<>();
-map.put("a", 1);      // Empty bucket -> LOCK-FREE CAS!
-map.get("a");         // Read         -> LOCK-FREE volatile read!
-map.put("a", 2);      // Occupied bucket -> acquires synchronized(bucketHead)!
-map.compute("a", (k, v) -> v + 1); // Acquires synchronized(bucketHead)!`,
+
+// 1. LOCK-FREE fast paths:
+map.put("a", 1);                   // Empty bucket -> lock-free CAS!
+int v = map.get("a");              // Read         -> lock-free volatile read!
+boolean has = map.containsKey("a");// Read         -> lock-free volatile read!
+
+// 2. LOCKED paths (acquires synchronized on JUST that single bucket's head node):
+map.put("a", 2);                   // Existing key / collision -> synchronized(bucketHead)
+map.compute("a", (k, old) -> old + 1); // Atomic remapping -> synchronized(bucketHead)
+map.remove("a");                   // Delete node -> synchronized(bucketHead)
+
+System.out.println(v + " | " + has); // 1 | true`,
     rubric: ['Clearly answers No (hybrid)', 'Lists which operations are lock-free vs per-bucket locked'],
     tags: ['ConcurrentHashMap', 'Concurrency', 'Internals'],
   }),
@@ -339,11 +390,21 @@ map.compute("a", (k, v) -> v + 1); // Acquires synchronized(bucketHead)!`,
       '- **If bucket was already occupied:** Both serialize briefly on `synchronized (bucketHead)` — first appends, releases lock, second appends.',
       '- **Other buckets:** Completely unaffected (full parallel writes!).',
     ].join('\n'),
-    codeSnippet: `// Thread 1: map.put("FB", 1)  (hashCode 2236)
-// Thread 2: map.put("Ea", 2)  (hashCode 2236 -> SAME bucket!)
-// Result after both complete:
-// map.size() == 2
-// bucket[idx]: [Node("FB", 1)] -> [Node("Ea", 2)]  (NO lost update!)`,
+    codeSnippet: `// "FB" and "Ea" famously have the EXACT SAME hashCode (2236) -> SAME bucket!
+ConcurrentHashMap<String, Integer> map = new ConcurrentHashMap<>();
+
+// Simulate Thread 1 & Thread 2 racing simultaneously:
+//   Thread 1: map.put("FB", 1);
+//   Thread 2: map.put("Ea", 2);
+//
+// Case A (bucket starts empty):
+//   Both invoke casTabAt(tab, idx, null, node) simultaneously
+//   -> CPU lets Thread 1 win lock-free (bucket[idx] = Node("FB", 1))
+//   -> Thread 2 retries loop, sees Node("FB", 1), locks it with synchronized,
+//      checks equals() (false), and appends Node("Ea", 2) at the tail!
+//
+// Result: BOTH stored safely! map.size() == 2
+// bucket[idx]: [Node("FB", 1)] -> [Node("Ea", 2)]`,
     rubric: ['Covers both empty-bucket CAS race and occupied-bucket synchronized serialization', 'Confirms zero lost data'],
     tags: ['ConcurrentHashMap', 'Scenario', 'Concurrency'],
   }),
@@ -363,12 +424,16 @@ map.compute("a", (k, v) -> v + 1); // Acquires synchronized(bucketHead)!`,
     ].join('\n'),
     codeSnippet: `ConcurrentHashMap<String, String> winners = new ConcurrentHashMap<>();
 
-// Two threads race to claim the same coupon:
+// Two threads race to claim the same coupon code simultaneously:
+String threadName = Thread.currentThread().getName();
 String existing = winners.putIfAbsent("PROMO50", threadName);
+
 if (existing == null) {
-    // THIS thread atomically won the claim!
+    // THIS thread atomically won the claim (map now holds "PROMO50" -> threadName)!
+    System.out.println(threadName + " WON coupon PROMO50!");
 } else {
     // Another thread ("existing") already claimed it first!
+    System.out.println(threadName + " lost; already claimed by " + existing);
 }`,
     rubric: ['Explains last-writer-wins with zero corruption', 'Shows putIfAbsent() / merge() / replace() for atomic semantics'],
     tags: ['ConcurrentHashMap', 'Scenario', 'Concurrency'],
@@ -393,10 +458,13 @@ if (existing == null) {
 scores.put("A", 1);
 scores.put("B", 2);
 
-for (var entry : scores.entrySet()) {
-    scores.put("C", 3); // Safe! ZERO ConcurrentModificationException!
-    // Note: "C" may or may not appear in THIS loop (weakly consistent).
-}`,
+// Weakly consistent iterator: NEVER throws ConcurrentModificationException!
+for (Map.Entry<String, Integer> entry : scores.entrySet()) {
+    scores.put("C", 3); // Safe even while iterating!
+    System.out.println("Visited: " + entry.getKey() + "=" + entry.getValue());
+    // Note: "C" MAY or MAY NOT appear in this loop depending on bucket index!
+}
+System.out.println("Final map: " + scores); // {A=1, B=2, C=3}`,
     rubric: ['Answers No CME', 'Defines weakly consistent (may/may not reflect edits, not a frozen snapshot)'],
     tags: ['ConcurrentHashMap', 'Iterator', 'Scenario'],
   }),
@@ -414,14 +482,21 @@ for (var entry : scores.entrySet()) {
       '- **Fix 2:** **`map.compute(key, (k, v) -> v == null ? 1 : v + 1)`** — atomic arbitrary remapping.',
       '- **Fix 3 (Ultra-high contention):** **`ConcurrentHashMap<String, LongAdder>`** → `counters.computeIfAbsent(k, x -> new LongAdder()).increment()` (lock-free striped increments!).',
     ].join('\n'),
-    codeSnippet: `// WITHOUT atomic op -> LOSES UPDATES under concurrency!
+    codeSnippet: `ConcurrentHashMap<String, Integer> hits = new ConcurrentHashMap<>();
+String path = "/api/orders";
+
+// WITHOUT atomic op -> LOSES UPDATES (read 10, read 10, write 11, write 11)!
 // Integer c = hits.get(path);
-// hits.put(path, c == null ? 1 : c + 1); // Race between get() and put()!
+// hits.put(path, c == null ? 1 : c + 1);
 
-// WITH merge() -> 100% atomic & clean!
-hits.merge(path, 1, Integer::sum);
+// FIX 1 (Cleanest): merge() runs atomically under the bucket monitor!
+hits.merge(path, 1, Integer::sum); // 1
+hits.merge(path, 1, Integer::sum); // 2
 
-// WITH LongAdder -> best for HOT keys hit by 100+ threads/sec (no lock per increment!):
+// FIX 2: compute() allows arbitrary atomic transformation
+hits.compute(path, (k, v) -> (v == null) ? 1 : v + 1); // 3
+
+// FIX 3 (Ultra-high contention): LongAdder stripes increments across CPU cores!
 ConcurrentHashMap<String, LongAdder> hotHits = new ConcurrentHashMap<>();
 hotHits.computeIfAbsent(path, k -> new LongAdder()).increment();`,
     rubric: ['Explains check-then-act / lost update race', 'Shows merge(), compute(), and LongAdder high-contention upgrade'],
@@ -443,12 +518,20 @@ hotHits.computeIfAbsent(path, k -> new LongAdder()).increment();`,
       '  1. **Slow blocking I/O inside `mappingFunction`** stalls *all* writes to that bucket (and can even delay unrelated colliding keys!).',
       '  2. **Calling `map.put()` / `map.computeIfAbsent()` recursively inside `mappingFunction`** throws **`IllegalStateException: Recursive update`** (Java 9+; deadlocked in Java 8!).',
     ].join('\n'),
-    codeSnippet: `// Safe: fast, non-reentrant factory runs EXACTLY ONCE even with 50 concurrent threads!
-UserCacheEntry entry = cache.computeIfAbsent(userId, id -> new UserCacheEntry(id));
+    codeSnippet: `ConcurrentHashMap<String, String> cache = new ConcurrentHashMap<>();
 
-// TRAP: Recursive update inside computeIfAbsent()!
-// map.computeIfAbsent("Aa", k -> map.computeIfAbsent("BB", k2 -> 1));
-// "Aa" & "BB" collide -> Java 9+ throws IllegalStateException: Recursive update!`,
+// SAFE: fast, non-recursive factory runs AT MOST ONCE even with 50 racing threads!
+String value = cache.computeIfAbsent("user:101", id -> "Profile-" + id);
+System.out.println(value); // Profile-user:101
+
+// TRAP: Recursive update on the SAME bucket (keys "Aa" & "BB" collide at hash 2112)!
+try {
+    cache.computeIfAbsent("Aa", k ->
+        cache.computeIfAbsent("BB", k2 -> "boom") // Same bucket monitor already held!
+    );
+} catch (IllegalStateException e) {
+    System.out.println("Java 9+ caught: " + e.getMessage()); // Recursive update!
+}`,
     rubric: ['Explains at-most-once execution & ReservationNode lock', 'Mentions slow-I/O contention & recursive update trap'],
     tags: ['ConcurrentHashMap', 'Scenario', 'Concurrency', 'Trap'],
   }),
@@ -485,8 +568,14 @@ map.computeIfAbsent("Aa", k -> map.computeIfAbsent("BB", k2 -> 42));
     mentalModel:
       'If 64 threads hammered one single `AtomicLong size` on every `put()`, cache-line ping-ponging would kill scalability! So `ConcurrentHashMap` maintains a **`baseCount`** plus a striped **`CounterCell[]` array** — threads under contention update different cells, and `size()` (or `mappingCount()`) sums them all up! (Bonus: prefer **`mappingCount()`** for huge maps since it returns `long`, not capped `int`!)',
     answerMarkdown: 'It sums **`baseCount` + striped `CounterCell[]`** (like `LongAdder`). Because it doesn’t lock the whole map, `size()` returns a **best-effort estimate** during active writes.',
-    codeSnippet: `// Preferred on very large maps (> Integer.MAX_VALUE entries):
-long approxEntries = concurrentMap.mappingCount();`,
+    codeSnippet: `// On Java 8+: size() sums baseCount + striped CounterCell[] (no single-lock bottleneck!)
+ConcurrentHashMap<String, Integer> map = new ConcurrentHashMap<>();
+map.put("A", 1);
+map.put("B", 2);
+
+// Prefer mappingCount() on huge maps — returns long instead of int capped at 2.1B!
+long count = map.mappingCount();
+System.out.println("Approximate entry count: " + count); // 2`,
     options: [
       { id: 'A', text: 'Locks every bucket in the map and counts nodes one by one' },
       { id: 'B', text: 'Uses `baseCount` plus a striped `CounterCell[]` array (like `LongAdder`)' },
@@ -506,10 +595,12 @@ long approxEntries = concurrentMap.mappingCount();`,
     mentalModel:
       'When `ConcurrentHashMap` resizes (`2×`), it replaces each already-migrated bucket in the old table with a **`ForwardingNode`** pointing to **`nextTable`**! Readers encountering it transparently jump straight to `nextTable` to find the key, while **writers encountering it call `helpTransfer()` and pitch in to migrate remaining buckets in parallel**!',
     answerMarkdown: '`ForwardingNode` (`hash == -1`) marks a bucket that has already been migrated to `nextTable` during resizing — redirecting readers and inviting other writers to help resize cooperatively.',
-    codeSnippet: `// Special negative node hashes inside ConcurrentHashMap:
-// static final int MOVED     = -1; // ForwardingNode (bucket migrated; help resize!)
-// static final int TREEBIN   = -2; // TreeBin root (Red-Black Tree wrapper)
-// static final int RESERVED  = -3; // ReservationNode (computeIfAbsent placeholder)`,
+    codeSnippet: `// Special negative hash values on bucket head nodes inside ConcurrentHashMap:
+//   static final int MOVED    = -1;  // ForwardingNode: bucket migrated to nextTable!
+//                                    //   - Readers follow nextTable transparently
+//                                    //   - Writers call helpTransfer() to help resize!
+//   static final int TREEBIN  = -2;  // TreeBin: Red-Black Tree wrapper
+//   static final int RESERVED = -3;  // ReservationNode: computeIfAbsent placeholder`,
     options: [
       { id: 'A', text: 'The bucket has been permanently deleted' },
       { id: 'B', text: 'A resize is in progress and that bucket moved to `nextTable` (other writers help migrate)' },
@@ -531,7 +622,14 @@ long approxEntries = concurrentMap.mappingCount();`,
     answerMarkdown: '`merge()` atomically updates `"k"` from `5` to `6` and returns `6`. (If the key had been absent, it would insert `1` without calling the remapping function!)',
     codeSnippet: `ConcurrentHashMap<String, Integer> counts = new ConcurrentHashMap<>();
 counts.put("k", 5);
-int updated = counts.merge("k", 1, Integer::sum); // Atomic -> 6!`,
+
+// Key "k" is present (5) -> atomically runs Integer.sum(5, 1) = 6 and stores 6!
+int updated = counts.merge("k", 1, Integer::sum);
+System.out.println("Updated: " + updated); // 6
+
+// When key "m" is absent -> inserts 1 directly WITHOUT calling Integer::sum!
+int inserted = counts.merge("m", 1, Integer::sum);
+System.out.println("Inserted: " + inserted); // 1`,
     options: [
       { id: 'A', text: 'Throws `IllegalStateException` because `"k"` already exists' },
       { id: 'B', text: 'Overwrites `5` with `1` without calling `Integer::sum`' },

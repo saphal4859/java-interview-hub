@@ -70,16 +70,25 @@ export const HASHMAP_INTERNAL_QUESTIONS: Question[] = [
     ].join('\n'),
     codeSnippet: `// Core Node structure inside OpenJDK HashMap:
 static class Node<K, V> implements Map.Entry<K, V> {
-    final int hash;    // Cached spread hash (avoids recomputing!)
-    final K key;       // Final so key ref can't change inside Node
-    V value;           // Replaced on duplicate key put()
-    Node<K, V> next;   // Pointer to next colliding node in same bucket
+    final int hash;   // Cached spread hash (avoids recomputing during resize/lookup!)
+    final K key;      // Final so the key reference inside the Node never changes
+    V value;          // Updated in place when put() gets an existing equal key
+    Node<K, V> next;  // Points to the next colliding entry in the same bucket
 }
 
-// Memory sketch of table (capacity 16):
-// table[0] -> [null -> "default"]               // null key always lands in bucket 0!
-// table[3] -> [hash, "FB", 1] -> [hash, "Ea", 2]// Collision chained in same bucket
-// table[7] -> TreeNode (Red-Black Tree)         // >= 8 nodes AND table.length >= 64`,
+// Visual memory sketch of table[] (default initial capacity = 16):
+//   table[0]  -> [hash=0, key=null, val="default"]  <-- null key ALWAYS lands in bucket 0
+//   table[3]  -> [hash, "FB", 1] -> [hash, "Ea", 2] <-- collision chained via linked list
+//   table[7]  -> TreeNode (Red-Black Tree)          <-- >= 8 nodes AND table.length >= 64
+//   table[15] -> null                               <-- empty bucket
+
+// Trace put("Java", 100):
+//   1. hash   = spread("Java".hashCode())
+//   2. index  = (table.length - 1) & hash
+//   3. If table[index] is null -> place new Node directly (O(1))
+//   4. Else -> walk list/tree checking hash + == / equals():
+//      - match found -> replace value & return old value
+//      - no match    -> append Node; treeify if >= 8 & capacity >= 64; resize if size > 12`,
     followUps: [
       {
         q: 'Why must `HashMap` table capacity always be a power of 2?',
@@ -141,13 +150,20 @@ int bucketIndex = (n - 1) & h; // Guaranteed in range [0, 15], even if h is nega
       '- **Tie-breaker inside tree:** Compares `Comparable` if keys implement it, else uses `System.identityHashCode()` + class name.',
     ].join('\n'),
     codeSnippet: `// OpenJDK HashMap collision constants:
-static final int TREEIFY_THRESHOLD    = 8;  // List -> Red-Black Tree
-static final int UNTREEIFY_THRESHOLD  = 6;  // Tree -> List (hysteresis gap prevents thrashing!)
-static final int MIN_TREEIFY_CAPACITY = 64; // Below 64, table resizes instead of treeifying
+static final int TREEIFY_THRESHOLD    = 8;  // Linked list -> Red-Black Tree
+static final int UNTREEIFY_THRESHOLD  = 6;  // Red-Black Tree -> Linked list (hysteresis gap!)
+static final int MIN_TREEIFY_CAPACITY = 64; // If table < 64, RESIZE instead of treeifying!
 
-// Tail-insertion in Java 8+:
-// bucket[5]: [k1, v1] -> [k2, v2] -> [k3, v3] -> ... -> [k8, v8]
-// Once 9th node arrives (and table.length >= 64) -> treeifyBin() -> Red-Black Tree!`,
+// Step-by-step collision evolution in bucket 5:
+//   1st-8th colliding key -> appended to tail of singly linked list (Java 8+):
+//       [k1] -> [k2] -> [k3] -> ... -> [k8]
+//
+//   9th colliding key arrives:
+//       - If table.length < 64  -> resize() (doubles table to spread keys out!)
+//       - If table.length >= 64 -> treeifyBin() converts bucket 5 into Red-Black Tree!
+//
+//   Lookup worst-case drops from O(n) -> O(log n)!
+//   If removals later drop bucket 5 back to 6 nodes -> untreeifies to plain linked list!`,
     rubric: ['Explains separate chaining', 'States both 8 & 64 thresholds + 6 untreeify threshold', 'Notes Java 7 head vs Java 8 tail insert'],
     tags: ['HashMap', 'Collisions', 'Internals'],
   }),
@@ -202,14 +218,20 @@ System.out.println(good.get(new GoodKey(1))); // "Asha"!`,
       '  - Else → moves to bucket **`index + oldCap`**.',
       '- **Tuning tip:** When inserting `N` known items, pre-size with **`new HashMap<>((int)(N / 0.75f) + 1)`** (or `HashMap.newHashMap(N)` in **Java 19+!**) to eliminate resizing entirely.',
     ].join('\n'),
-    codeSnippet: `// Example: oldCap = 16 (0b10000), newCap = 32 (0b100000)
-// Entry currently in bucket 5 (old mask 0b01111 = 15):
-// - If (e.hash & 16) == 0 -> stays in bucket 5!
-// - If (e.hash & 16) != 0 -> moves to bucket 5 + 16 = 21!
-// Preserves order inside split loHead/hiHead lists (no Java 7 reversal bug!).
-
-// Java 19+ built-in helper that computes the exact pre-sized capacity for you:
-Map<String, Order> orders = HashMap.newHashMap(100_000); // Zero resizes!`,
+    codeSnippet: `// Java 8+ smart resize: oldCap = 16 (0b10000), newCap = 32 (0b100000)
+// Notice ONLY 1 extra bit matters when capacity doubles!
+// So HashMap does NOT recompute key.hashCode() — it checks one single bit:
+//
+//   if ((node.hash & oldCap) == 0)  -> stays at bucket [index]
+//   else                            -> moves to bucket [index + oldCap]
+//
+// Example for bucket 5 (mask was 0b01111 = 15):
+//   - Entry A with (hash & 16) == 0 -> stays in bucket 5!
+//   - Entry B with (hash & 16) != 0 -> moves to bucket 5 + 16 = 21!
+//
+// Pre-sizing tip when you know you'll store 100,000 entries (avoids ALL resizes!):
+Map<String, Order> sized1 = new HashMap<>((int)(100_000 / 0.75f) + 1); // Classic formula
+Map<String, Order> sized2 = HashMap.newHashMap(100_000);               // Java 19+ built-in!`,
     rubric: ['Gives threshold formula (16 * 0.75 = 12)', 'Explains 2x resize + O(n) cost', 'Mentions (hash & oldCap) bit split & pre-sizing'],
     tags: ['HashMap', 'Resizing', 'Internals'],
   }),
@@ -266,12 +288,25 @@ System.out.println(map.get(e2));  // "Platform Engineer"`,
       '- **Keep-existing alternative:** `map.putIfAbsent("Java", 300)` leaves `100` untouched.',
     ].join('\n'),
     codeSnippet: `Map<String, Integer> map = new HashMap<>();
-System.out.println(map.put("Java", 100));   // null  (new key)
-System.out.println(map.put("Python", 200)); // null  (new key)
-System.out.println(map.put("Java", 300));   // 100   (old value returned & replaced!)
 
-System.out.println(map.size());             // 2
-System.out.println(map.get("Java"));        // 300`,
+// 1st insert: "Java" is new -> stores 100, returns null (no previous value)
+Integer prev1 = map.put("Java", 100);
+System.out.println("put(Java, 100) returned:   " + prev1); // null
+
+// 2nd insert: "Python" is new -> stores 200, returns null
+Integer prev2 = map.put("Python", 200);
+System.out.println("put(Python, 200) returned: " + prev2); // null
+
+// 3rd insert: "Java" ALREADY EXISTS -> overwrites 100 with 300, returns 100!
+Integer prev3 = map.put("Java", 300);
+System.out.println("put(Java, 300) returned:   " + prev3); // 100
+
+System.out.println("Final size: " + map.size());           // 2
+System.out.println("Java value: " + map.get("Java"));      // 300
+
+// Want to KEEP 100 instead of overwriting? Use putIfAbsent():
+map.putIfAbsent("Java", 999);
+System.out.println("After putIfAbsent: " + map.get("Java")); // Still 300!`,
     rubric: ['States final size 2', 'States 100 is overwritten and returned by put()'],
     tags: ['HashMap', 'Scenario'],
   }),
@@ -294,14 +329,21 @@ System.out.println(map.get("Java"));        // 300`,
     codeSnippet: `// WITHOUT immutability: silent lost lookup + orphaned memory leak!
 Employee emp = new Employee(101);
 Map<Employee, String> map = new HashMap<>();
-map.put(emp, "Senior Engineer"); // Node stores cached final hash = hash(101)
+map.put(emp, "Senior Engineer");     // Node stores cached 'final int hash = hash(101)'
 
-emp.setId(999);                  // MUTATED key after put!
-System.out.println(map.get(emp));// null! (Wrong bucket AND node.hash != hash(999)!)
-System.out.println(map.size());  // 1 (Entry is permanently stranded!)
+emp.setId(999);                      // MUTATED key after inserting!
+// Now two things fail during lookup:
+//   1. hash(999) likely jumps to a DIFFERENT bucket!
+//   2. Even if it hit the same bucket, node.hash (101) != hash(999)!
+System.out.println("get(emp):    " + map.get(emp));    // null!
+System.out.println("remove(emp): " + map.remove(emp)); // null! (Can't even delete it!)
+System.out.println("size():      " + map.size());      // 1 (Permanently leaked entry!)
 
-// WITH immutable record key: impossible to mutate after insertion!
-record EmployeeKey(int id) {}`,
+// WITH immutable Java record key: impossible to mutate after insertion!
+record EmployeeKey(int id) {}
+Map<EmployeeKey, String> safe = new HashMap<>();
+safe.put(new EmployeeKey(101), "Senior Engineer");
+System.out.println("safe get:    " + safe.get(new EmployeeKey(101))); // "Senior Engineer"!`,
     rubric: ['Predicts null + memory leak', 'Explains bucket mismatch AND cached Node.hash', 'Recommends immutable keys'],
     tags: ['HashMap', 'Scenario', 'Immutability', 'Trap'],
   }),
@@ -349,13 +391,17 @@ System.out.println(map.containsKey("z"));  // false (absent)`,
       '  - Untreeifies back to linked list at **6** nodes.',
       '- **Real engineering fix:** Fix the key’s `hashCode()` distribution (e.g., `Objects.hash(...)` / `record`), and pre-size via `HashMap.newHashMap(expected)`!',
     ].join('\n'),
-    codeSnippet: `// 1,000,000 colliding keys in ONE bucket:
-// - Java 7 (linked list):      up to 1,000,000 comparisons per get() -> O(n)
-// - Java 8+ (Red-Black Tree):  at most ~20 comparisons per get()     -> O(log n)
-// - Well-distributed hashCode: ~1 comparison per get()               -> O(1)
+    codeSnippet: `// Comparing lookup cost for 1,000,000 colliding keys in a SINGLE bucket:
+//   - Java 7 (linked list):      up to 1,000,000 steps per get() -> O(n) (HashDoS risk!)
+//   - Java 8+ (Red-Black Tree):  at most ~20 steps per get()     -> O(log n) (log2(1M) ≈ 20)
+//   - Well-distributed hashCode: ~1 step per get()               -> O(1) (FASTEST!)
 
-// Good hash distribution with Java 16+ record + pre-sized map:
-record OrderKey(String tenantId, long orderId) {} // Well-mixed hashCode()
+// Why the tree is only built at >= 8 colliding nodes (and capacity >= 64):
+//   - With a healthy hashCode(), 8+ collisions in one bucket happens < 1 in 10,000,000!
+//   - TreeNode uses ~2x more memory than Node, so small buckets stay lightweight linked lists.
+
+// Best real-world defense: well-mixed immutable key + pre-sized HashMap:
+record OrderKey(String tenantId, long orderId) {} // Good hash distribution automatically!
 Map<OrderKey, Order> cache = HashMap.newHashMap(1_000_000);`,
     rubric: ['Contrasts Java 7 O(n)/HashDoS vs Java 8 O(log n) Red-Black Tree', 'Cites 8, 64, 6 constants + fix hashCode()'],
     tags: ['HashMap', 'Performance', 'Collisions', 'Scenario'],
@@ -370,10 +416,18 @@ Map<OrderKey, Order> cache = HashMap.newHashMap(1_000_000);`,
     mentalModel:
       'Because `(n - 1) & hash` *requires* a power-of-2 table size, `HashMap` passes your `10` through `tableSizeFor(10)` — rounding **up to the next power of 2**, which is **`16`**! (And note: `new HashMap<>(10)` doesn’t even allocate the array until the first `put()` — storing `16` temporarily in `this.threshold`!)',
     answerMarkdown: '`tableSizeFor(10)` rounds up to **`16`** (smallest power of 2 ≥ 10). Similarly, `new HashMap<>(17)` allocates **`32`**, and `new HashMap<>(16)` allocates **`16`**.',
-    codeSnippet: `// tableSizeFor(cap) bit-twiddling rounds UP to power of 2:
-// new HashMap<>(10) -> capacity 16, threshold 12 (16 * 0.75)
-// new HashMap<>(16) -> capacity 16, threshold 12
-// new HashMap<>(17) -> capacity 32, threshold 24`,
+    codeSnippet: `// HashMap ALWAYS rounds initialCapacity UP to the next power of 2 via tableSizeFor(cap):
+//   new HashMap<>(10) -> allocates table[16], threshold = 12 (16 * 0.75)
+//   new HashMap<>(16) -> allocates table[16], threshold = 12
+//   new HashMap<>(17) -> allocates table[32], threshold = 24
+//   new HashMap<>(32) -> allocates table[32], threshold = 24
+//
+// Why? Because (table.length - 1) & hash ONLY works as a uniform modulo
+// when table.length is a power of 2 (all lower bits are 1s: 15=0b1111, 31=0b11111)!
+//
+// Lazy allocation note:
+//   The array isn't even created inside new HashMap<>(10) — it's allocated
+//   on the VERY FIRST put() call (saves RAM if the map stays empty)!`,
     options: [
       { id: 'A', text: '`10`' },
       { id: 'B', text: '`12`' },
@@ -393,9 +447,16 @@ Map<OrderKey, Order> cache = HashMap.newHashMap(1_000_000);`,
     mentalModel:
       'Watch the strict **`>`** check! `threshold = 16 × 0.75 = 12`. The 12th entry leaves `size == 12`, and `12 > 12` is **`false`** — so **no resize** happens yet. Inserting the **13th unique entry** makes `size == 13 > 12`, which triggers `resize()` (`16 → 32`, new `threshold = 24`)!',
     answerMarkdown: 'The **13th unique entry** triggers resizing because `threshold = 16 × 0.75 = 12` and OpenJDK checks `if (++size > threshold)`.',
-    codeSnippet: `// threshold = (int)(16 * 0.75f) = 12
-// 12th put() -> size = 12 (12 > 12 is false) -> NO resize
-// 13th put() -> size = 13 (13 > 12 is true)  -> resize() 16 -> 32!`,
+    codeSnippet: `// Default capacity = 16, loadFactor = 0.75
+// threshold = (int)(16 * 0.75f) = 12
+//
+// Trace insertions 1 through 13:
+//   put #1  .. #11 -> size = 1..11 -> no resize
+//   put #12        -> size = 12    -> (12 > 12) is FALSE -> STILL capacity 16!
+//   put #13        -> size = 13    -> (13 > 12) is TRUE  -> resize() fires!
+//                                     New capacity = 32, new threshold = 24!
+//
+// Note: Updating an EXISTING key does NOT increment size and does NOT trigger resize!`,
     options: [
       { id: 'A', text: '11th entry' },
       { id: 'B', text: '12th entry' },
@@ -415,8 +476,16 @@ Map<OrderKey, Order> cache = HashMap.newHashMap(1_000_000);`,
     mentalModel:
       'Think of **hysteresis** (like a thermostat)! If `HashMap` converted to a tree at `8` and back to a list at `7`, alternating `put()` / `remove()` right at the boundary would rebuild the tree over and over! So OpenJDK sets **`TREEIFY_THRESHOLD = 8`** and **`UNTREEIFY_THRESHOLD = 6`**.',
     answerMarkdown: '`UNTREEIFY_THRESHOLD = 6`. The gap between `8` and `6` prevents repeated tree↔list conversion thrashing.',
-    codeSnippet: `static final int TREEIFY_THRESHOLD   = 8; // List -> Red-Black Tree
-static final int UNTREEIFY_THRESHOLD = 6; // Red-Black Tree -> List`,
+    codeSnippet: `// Inside OpenJDK HashMap:
+static final int TREEIFY_THRESHOLD    = 8;  // Bucket grows to 8+  -> Red-Black Tree
+static final int UNTREEIFY_THRESHOLD  = 6;  // Bucket shrinks to 6 -> Linked List
+static final int MIN_TREEIFY_CAPACITY = 64; // Resize table instead if length < 64
+
+// Why NOT untreeify at 7?
+//   Suppose a bucket sits right at the boundary:
+//     add 8th -> treeify -> remove 8th -> untreeify -> add 8th -> treeify!
+//   That rapid flip-flopping (thrashing) wastes CPU rebuilding the tree repeatedly.
+//   The gap between 8 and 6 (hysteresis) keeps the structure stable!`,
     options: [
       { id: 'A', text: '`8`' },
       { id: 'B', text: '`7`' },
@@ -436,9 +505,17 @@ static final int UNTREEIFY_THRESHOLD = 6; // Red-Black Tree -> List`,
     mentalModel:
       'In Java 7, resizing reversed every colliding bucket list because of head insertion. Under concurrent writes (unsynchronized `HashMap`), two threads reversing the same list created a **circular linked list (`A → B → A`)**, sending future `get()` calls into an **infinite loop at 100% CPU**! Java 8 switched to **tail insertion** (preserving node order with `loHead`/`loTail` and `hiHead`/`hiTail` pointers) — eliminating the resize cycle bug (*though `HashMap` is still NOT thread-safe — always use `ConcurrentHashMap` for concurrency!*).',
     answerMarkdown: 'Tail insertion preserves list order during resize and prevents Java 7’s notorious **circular linked list / infinite loop** bug (note: `HashMap` is still *not* thread-safe for concurrent writes).',
-    codeSnippet: `// Java 8 split loop preserves order (no cycle created during resize):
-// loHead -> loTail  (stays at index j)
-// hiHead -> hiTail  (moves to index j + oldCap)`,
+    codeSnippet: `// Java 7 BUG (head insertion reversed list order during resize):
+//   Before resize: A -> B -> null
+//   2 threads resize concurrently on unsynchronized HashMap:
+//   Thread 1 & 2 rewire pointers -> A -> B -> A  (CIRCULAR LOOP!)
+//   Next get("missing") spins at 100% CPU FOREVER!
+//
+// Java 8+ FIX (tail insertion preserves exact order using 2 split lists):
+//   loHead -> loTail  (entries where (e.hash & oldCap) == 0 -> stay at index j)
+//   hiHead -> hiTail  (entries where (e.hash & oldCap) != 0 -> move to index j + oldCap)
+//   Zero reversal -> circular loop eliminated!
+//   (Still NOT thread-safe though — always use ConcurrentHashMap for concurrent writes!)`,
     options: [
       { id: 'A', text: 'To make `HashMap` fully thread-safe without locks' },
       { id: 'B', text: 'To preserve order during resize and avoid Java 7’s circular-list infinite loop' },

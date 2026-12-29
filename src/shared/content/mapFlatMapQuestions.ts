@@ -69,10 +69,12 @@ export const MAP_FLATMAP_QUESTIONS: Question[] = [
     ].join('\n'),
     codeSnippet: `List<String> words = List.of("java", "spring", "kafka");
 
-// 1-to-1 type change: String -> Integer (3 in, 3 out!)
+// 1-to-1 transformation: String -> Integer (3 elements in -> 3 elements out!)
 List<Integer> lengths = words.stream()
     .map(String::length)          // Stream<String> -> Stream<Integer>
-    .toList();                    // [4, 6, 5]`,
+    .toList();
+
+System.out.println(lengths);      // [4, 6, 5]`,
     rubric: ['Explains 1-to-1 Function<T, R>, lazy, preserves count & order'],
     tags: ['Streams', 'map'],
   }),
@@ -149,8 +151,14 @@ List<String> withFlatMap = words.stream()
       '- **If mapper returns `Optional<String>`:** `map()` returns **`Stream<Optional<String>>`**.',
       '- **If mapper returns `Stream<String>`:** `map()` returns **`Stream<Stream<String>>`**.',
     ].join('\n'),
-    codeSnippet: `Stream<List<String>> s1 = orders.stream().map(Order::items);        // Nested List!
-Stream<Stream<String>> s2 = orders.stream().map(o -> o.items().stream()); // Nested Stream!`,
+    codeSnippet: `record Order(String id, List<String> items) {}
+
+// map() NEVER unwraps nested Lists or Streams:
+Stream<List<String>>   s1 = orders.stream().map(Order::items);              // Nested List!
+Stream<Stream<String>> s2 = orders.stream().map(o -> o.items().stream());   // Nested Stream!
+
+// To unwrap into a flat Stream<String>, switch to flatMap():
+Stream<String> flat = orders.stream().flatMap(o -> o.items().stream());`,
     rubric: ['States Stream<R> matching exact mapper return type including nested cases'],
     tags: ['Streams', 'map'],
   }),
@@ -167,9 +175,18 @@ Stream<Stream<String>> s2 = orders.stream().map(o -> o.items().stream()); // Nes
       '- **Resource safety:** `flatMap()` automatically **closes every inner `Stream`** it produces (great when flattening `Files.lines()` streams!).',
       '- **Empty output:** Returns an empty `Stream<R>` if the source is empty or every mapper returns `Stream.empty()` / `null`.',
     ].join('\n'),
-    codeSnippet: `// Mapper produces Stream<String> per order, flatMap() returns ONE flat Stream<String>:
-Stream<String> allSkus = orders.stream()
-    .flatMap(order -> order.items().stream()); // Type: Stream<String> (NOT Stream<Stream<String>>!)`,
+    codeSnippet: `record Order(String id, List<String> items) {}
+List<Order> orders = List.of(
+    new Order("O1", List.of("Phone", "Case")),
+    new Order("O2", List.of("Laptop"))
+);
+
+// Mapper returns Stream<String> per order, flatMap() returns ONE flat Stream<String>!
+List<String> allSkus = orders.stream()
+    .flatMap(order -> order.items().stream()) // Flattens 1 level!
+    .toList();
+
+System.out.println(allSkus); // [Phone, Case, Laptop]`,
     rubric: ['States flat Stream<R> + notes inner stream auto-closing bonus'],
     tags: ['Streams', 'flatMap'],
   }),
@@ -379,9 +396,20 @@ int total = rows.stream().flatMapToInt(Arrays::stream).sum(); // 15`,
       '- **`map()` structure:** `[A, B, C]` → `[f(A), f(B), f(C)]` *(adds nesting if `f` returns a container!)*',
       '- **`flatMap()` structure:** `[A, B, C]` → `[...f(A), ...f(B), ...f(C)]` *(always 1D flat stream of unwrapped `R`!)*',
     ].join('\n'),
-    codeSnippet: `// Input:  [ ["x", "y"], ["z"] ]
-// map():  [ Stream("x","y"), Stream("z") ]   -> Stream<Stream<String>> (2D)
-// flatMap(): [ "x", "y", "z" ]               -> Stream<String>         (1D)`,
+    codeSnippet: `// Compare the output shapes visually:
+List<List<String>> input = List.of(List.of("x", "y"), List.of("z"));
+
+// map(): keeps 2D nesting (each element stays wrapped in its own Stream/List)
+List<List<String>> as2D = input.stream()
+    .map(inner -> inner)
+    .toList();
+System.out.println("map() 2D:     " + as2D); // [[x, y], [z]]
+
+// flatMap(): collapses 1 level into a 1D flat stream!
+List<String> as1D = input.stream()
+    .flatMap(Collection::stream)
+    .toList();
+System.out.println("flatMap() 1D: " + as1D); // [x, y, z]`,
     rubric: ['Clearly visualizes 2D nested vs 1D flat stream output'],
     tags: ['Streams', 'map', 'flatMap'],
   }),
@@ -402,11 +430,21 @@ int total = rows.stream().flatMapToInt(Arrays::stream).sum(); // 15`,
       '',
       '**Keep `map()` when:** Every input produces **exactly 1 output** (`dto → entity`, `name → name.toUpperCase()`).',
     ].join('\n'),
-    codeSnippet: `// 1-to-1 -> map()
-List<String> ids = orders.stream().map(Order::id).toList();
+    codeSnippet: `record Order(String id, List<String> items) {}
+List<Order> orders = List.of(
+    new Order("O1", List.of("Book", "Pen")),
+    new Order("O2", List.of("Bag"))
+);
 
-// 1-to-many -> flatMap()
-List<Item> items = orders.stream().flatMap(o -> o.items().stream()).toList();`,
+// 1-to-1 (each Order -> 1 String id): use map()
+List<String> ids = orders.stream()
+    .map(Order::id)
+    .toList(); // [O1, O2]
+
+// 1-to-many (each Order -> 0..N item Strings): use flatMap()
+List<String> items = orders.stream()
+    .flatMap(o -> o.items().stream())
+    .toList(); // [Book, Pen, Bag]`,
     rubric: ['Gives crisp 1-to-1 vs 1-to-many/Optional decision rule'],
     tags: ['Streams', 'BestPractices', 'map', 'flatMap'],
   }),
@@ -553,8 +591,17 @@ List<String> present = input.stream()
       'Subtle trap! `Optional.map()` wraps your return value using `Optional.ofNullable(result)` (so returning `null` safely gives `Optional.empty()`). **`Optional.flatMap()`** explicitly calls **`Objects.requireNonNull(mapper.apply(value))`** — so returning `null` throws **`NullPointerException`**!',
     answerMarkdown: '`Optional.flatMap()` calls `Objects.requireNonNull(...)` on the mapper’s return value and throws **`NullPointerException`** — always return `Optional.empty()`, never `null`!',
     codeSnippet: `Optional<String> opt = Optional.of("hi");
-opt.map(s -> null);     // Returns Optional.empty() (safe!)
-opt.flatMap(s -> null); // Throws NullPointerException!`,
+
+// Optional.map() wraps null return safely into Optional.empty()!
+Optional<String> r1 = opt.map(s -> null);
+System.out.println("map returned: " + r1); // Optional.empty
+
+// Optional.flatMap() calls Objects.requireNonNull() -> throws NPE on null return!
+try {
+    opt.flatMap(s -> null);
+} catch (NullPointerException e) {
+    System.out.println("flatMap threw NPE! Always return Optional.empty(), not null!");
+}`,
     options: [
       { id: 'A', text: 'Returns `Optional.empty()` safely' },
       { id: 'B', text: 'Throws `NullPointerException`' },
@@ -574,8 +621,14 @@ opt.flatMap(s -> null); // Throws NullPointerException!`,
     mentalModel:
       'Because `map()` wraps each returned value directly without flattening, returning `Stream<Item>` from the mapper produces **`Stream<Stream<Item>>`**! Switch `map` → `flatMap` to get **`Stream<Item>`**.',
     answerMarkdown: '**`Stream<Stream<Item>>`** — use **`flatMap()`** instead of `map()` to flatten it to `Stream<Item>`.',
-    codeSnippet: `Stream<Stream<Item>> nested = orders.stream().map(o -> o.items().stream());
-Stream<Item>         flat   = orders.stream().flatMap(o -> o.items().stream());`,
+    codeSnippet: `record Order(String id, List<String> items) {}
+List<Order> orders = List.of(new Order("O1", List.of("Pen", "Pad")));
+
+// map() does NOT unwrap the inner Stream -> Stream<Stream<String>>!
+Stream<Stream<String>> nested = orders.stream().map(o -> o.items().stream());
+
+// flatMap() unwraps 1 level -> flat Stream<String>!
+Stream<String> flat = orders.stream().flatMap(o -> o.items().stream());`,
     options: [
       { id: 'A', text: '`Stream<Item>`' },
       { id: 'B', text: '`Stream<List<Item>>`' },
@@ -595,9 +648,12 @@ Stream<Item>         flat   = orders.stream().flatMap(o -> o.items().stream());`
     mentalModel:
       'Unlike `Optional.flatMap()` (which throws `NPE`!), **`Stream.flatMap()`** safely checks `if (result != null)` — treating a `null` returned `Stream` as **empty (0 elements emitted)** with no exception! Still, always return `Stream.empty()` for clarity.',
     answerMarkdown: '`Stream.flatMap()` treats a `null` stream return as **empty (emits 0 elements)** with no exception.',
-    codeSnippet: `List<String> out = Stream.of("a", "b")
+    codeSnippet: `// Unlike Optional.flatMap(), Stream.flatMap() treats a null Stream return as EMPTY!
+List<String> out = Stream.of("a", "b", "c")
     .flatMap(s -> s.equals("a") ? null : Stream.of(s.toUpperCase()))
-    .toList(); // ["B"] (no NPE — though Stream.empty() is much cleaner!)`,
+    .toList();
+
+System.out.println(out); // [B, C] (no NPE — though returning Stream.empty() is cleaner!)`,
     options: [
       { id: 'A', text: 'Throws `NullPointerException`' },
       { id: 'B', text: 'Inserts `null` into the resulting stream' },

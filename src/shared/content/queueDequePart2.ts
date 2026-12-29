@@ -70,11 +70,20 @@ export const QUEUE_DEQUE_PART2: Question[] = [
 
 PriorityQueue<Task> queue = new PriorityQueue<>(
     Comparator.comparingInt(Task::priority)
-              .thenComparingLong(Task::seq) // Fair FIFO for same priority!
+              .thenComparingLong(Task::seq) // Fair FIFO order for equal priority!
 );
-queue.offer(new Task("email", 3, 1));
-queue.offer(new Task("pager-alert", 1, 2));
-System.out.println(queue.poll().name()); // "pager-alert"`,
+
+queue.offer(new Task("email-batch", 3, 1));
+queue.offer(new Task("pager-alert-1", 1, 2));
+queue.offer(new Task("pager-alert-2", 1, 3));
+
+while (!queue.isEmpty()) {
+    System.out.println("Running: " + queue.poll().name());
+}
+// Output:
+//   Running: pager-alert-1
+//   Running: pager-alert-2
+//   Running: email-batch`,
     rubric: ['Chooses PriorityQueue / PriorityBlockingQueue', 'Adds FIFO tie-breaker'],
     tags: ['PriorityQueue', 'Scenario'],
   }),
@@ -146,11 +155,18 @@ while (!pq.isEmpty()) {
       '- **Why:** Explicit null guard at the very top of `PriorityQueue.offer(e)`.',
     ].join('\n'),
     codeSnippet: `PriorityQueue<String> pq = new PriorityQueue<>();
-pq.offer(null); // Throws NullPointerException immediately!
 
-// Even with Comparator.nullsFirst, PriorityQueue STILL rejects null!
-PriorityQueue<String> evenNullSafe = new PriorityQueue<>(Comparator.nullsFirst(String::compareTo));
-// evenNullSafe.offer(null); // STILL throws NullPointerException!`,
+// Immediate NPE on insert (even when queue is empty!)
+try {
+    pq.offer(null);
+} catch (NullPointerException e) {
+    System.out.println("PriorityQueue rejected null immediately!");
+}
+
+// TRAP: Even with Comparator.nullsFirst, PriorityQueue STILL rejects null!
+PriorityQueue<String> evenNullSafe =
+    new PriorityQueue<>(Comparator.nullsFirst(String::compareTo));
+// evenNullSafe.offer(null); // STILL throws NullPointerException inside offer()!`,
     rubric: ['Predicts immediate NPE', 'Bonus: even nullsFirst Comparator still rejects null'],
     tags: ['PriorityQueue', 'NullHandling', 'Scenario', 'Trap'],
   }),
@@ -196,10 +212,11 @@ System.out.println(stack.pollFirst()); // "B" (safe — returns null if empty!)`
       '- **Complexity:** **`O(1)`** amortized for all three!',
     ].join('\n'),
     codeSnippet: `Queue<String> printQueue = new ArrayDeque<>();
-printQueue.offer("doc1.pdf"); // Enqueue tail
+printQueue.offer("doc1.pdf"); // Enqueue at tail — O(1) amortized
 printQueue.offer("doc2.pdf");
 printQueue.offer("doc3.pdf");
 
+System.out.println("Next up: " + printQueue.peek()); // "doc1.pdf" (not removed)
 while (!printQueue.isEmpty()) {
     System.out.println("Printing: " + printQueue.poll()); // doc1 -> doc2 -> doc3 (FIFO!)
 }`,
@@ -222,10 +239,15 @@ while (!printQueue.isEmpty()) {
     ].join('\n'),
     codeSnippet: `// Sliding-window / palindrome / work-stealing deque -> ArrayDeque!
 Deque<Integer> window = new ArrayDeque<>();
-window.offerFirst(1);
-window.offerLast(2);
-window.pollFirst(); // 1
-window.pollLast();  // 2`,
+window.offerFirst(10);              // [10]
+window.offerLast(20);               // [10, 20]
+window.offerFirst(5);               // [5, 10, 20]
+
+System.out.println(window.pollFirst()); // 5  -> [10, 20]
+System.out.println(window.pollLast());  // 20 -> [10]
+
+// Multi-threaded lock-free double-ended queue:
+Deque<Integer> concurrent = new ConcurrentLinkedDeque<>();`,
     rubric: ['Chooses ArrayDeque + mentions ConcurrentLinkedDeque / LinkedList exceptions'],
     tags: ['Deque', 'ArrayDeque', 'Scenario'],
   }),
@@ -357,15 +379,17 @@ ExecutorService workers = new ThreadPoolExecutor(
       '  2. **Remove → mutate → re-insert:** `pq.remove(item); item.setPriority(p); pq.offer(item);` (`O(n)`).',
       '  3. **Lazy deletion (fastest):** Mark old entry stale/invalid, insert updated copy, skip stale entries on `poll()` (`O(log n)` — classic Dijkstra trick!).',
     ].join('\n'),
-    codeSnippet: `// WITHOUT re-heapify -> stale priority stays buried at bottom of heap!
-Task t = new Task("job-1", 10);
-pq.offer(t);
-t.setPriority(1); // BUG! PriorityQueue does NOT re-sift automatically!
+    codeSnippet: `// WITHOUT re-heapify: mutating priority after offer() silently corrupts heap order!
+// Task t = new Task("job-1", 10);
+// pq.offer(t);
+// t.setPriority(1); // BUG! PriorityQueue does NOT notice or re-sift!
 
-// WITH explicit remove + update + re-offer (small queues):
-pq.remove(t);
+// WITH explicit remove -> update -> re-offer (safe for small queues):
+pq.remove(t);        // O(n) linear scan + O(log n) sift
 t.setPriority(1);
-pq.offer(t); // Now sifted properly to the root!`,
+pq.offer(t);         // O(log n) sifts cleanly to its new priority position!
+
+// BEST for large queues: keep priority immutable & use lazy deletion (mark old cancelled)!`,
     rubric: ['Explains heap does NOT auto-reheapify', 'Shows immutable / remove+re-offer / lazy-deletion fixes'],
     tags: ['PriorityQueue', 'Immutability', 'Trap', 'Scenario'],
   }),
@@ -403,11 +427,12 @@ Order next = deque.pollFirst(); // O(1), contiguous CPU-cache hit!`,
     mentalModel:
       'A classic trivia/internals gotcha: **`ArrayList` = `10`**, **`HashMap` = `16`**, **`ArrayDeque` = `16`**, and **`PriorityQueue` = `11`**!',
     answerMarkdown: '`PriorityQueue`’s default initial capacity is **`11`** (`DEFAULT_INITIAL_CAPACITY = 11`).',
-    codeSnippet: `// Quick OpenJDK default capacity cheat sheet:
-// ArrayList     -> 10 (lazy on first add)
-// HashMap       -> 16 (lazy on first put)
-// ArrayDeque    -> 16 (17 slots internally in Java 17)
-// PriorityQueue -> 11`,
+    codeSnippet: `// Quick OpenJDK default initial capacity cheat sheet:
+//   ArrayList     -> 10 (lazy, allocated on first add)
+//   HashMap       -> 16 (lazy, allocated on first put)
+//   ArrayDeque    -> 16 (backing array has 17 slots internally in Java 17)
+//   PriorityQueue -> 11 (DEFAULT_INITIAL_CAPACITY = 11!)
+PriorityQueue<Integer> pq = new PriorityQueue<>();`,
     options: [
       { id: 'A', text: '`8`' },
       { id: 'B', text: '`10`' },
@@ -428,8 +453,10 @@ Order next = deque.pollFirst(); // O(1), contiguous CPU-cache hit!`,
       'The min-heap orders removals as `10, 20, 30, 40`. `pq.poll()` removes and returns **`10`**, sifting `20` up to the root `queue[0]`. Then `pq.peek()` reads **`20`** (leaving `20, 30, 40` in the queue). Output: **`10, 20`**!',
     answerMarkdown: '`poll()` returns **`10`** and promotes `20` to `queue[0]`; `peek()` returns **`20`** → **`10, 20`**.',
     codeSnippet: `PriorityQueue<Integer> pq = new PriorityQueue<>(List.of(40, 10, 30, 20));
-int first  = pq.poll(); // 10 (removed)
-int second = pq.peek(); // 20 (kept; size is now 3)`,
+
+int first  = pq.poll(); // Removes & returns 10; sifts 20 up to root queue[0]
+int second = pq.peek(); // Inspects 20 (does NOT remove; size is still 3!)
+System.out.println(first + ", " + second); // Output: 10, 20`,
     options: [
       { id: 'A', text: '`40, 30`' },
       { id: 'B', text: '`10, 10`' },
@@ -449,8 +476,14 @@ int second = pq.peek(); // 20 (kept; size is now 3)`,
     mentalModel:
       'Calling `offer()` `n` times in a loop costs `O(n log n)`. Passing a collection directly into **`new PriorityQueue<>(list)`** copies the array and runs **Floyd’s bottom-up `heapify()`** (`siftDown` from `(size / 2) - 1` down to `0`), mathematically converging in **`O(n)` linear time**!',
     answerMarkdown: '**`O(n)`** — OpenJDK uses **Floyd’s bottom-up `heapify()`** starting from the last non-leaf node (`(size >>> 1) - 1`).',
-    codeSnippet: `// O(n) — faster than calling pq.offer(x) inside a loop (O(n log n))!
-PriorityQueue<Integer> pq = new PriorityQueue<>(unsortedList);`,
+    codeSnippet: `List<Integer> unsortedList = List.of(50, 20, 40, 10, 30);
+
+// O(n) — Floyd's bottom-up heapify() starting from (size >>> 1) - 1!
+PriorityQueue<Integer> fast = new PriorityQueue<>(unsortedList);
+
+// Compare with inserting one by one in a loop -> O(n log n):
+PriorityQueue<Integer> slower = new PriorityQueue<>();
+for (int x : unsortedList) slower.offer(x);`,
     options: [
       { id: 'A', text: '`O(1)`' },
       { id: 'B', text: '`O(n)` (Floyd’s bottom-up `heapify()`)' },
@@ -470,9 +503,13 @@ PriorityQueue<Integer> pq = new PriorityQueue<>(unsortedList);`,
     mentalModel:
       'Almost every modern queue/deque in Java bans `null` because `poll()`/`peek()` return `null` to mean “empty.” **`LinkedList`** is the classic exception (allowed only for backward compatibility with its `List` heritage)!',
     answerMarkdown: '**`LinkedList`** allows `null`. `ArrayDeque`, `PriorityQueue`, and `ConcurrentLinkedQueue` all throw **`NullPointerException`** on `null`.',
-    codeSnippet: `new LinkedList<>().offer(null);          // Allowed!
-// new ArrayDeque<>().offer(null);       // NullPointerException!
-// new PriorityQueue<>().offer(null);    // NullPointerException!
+    codeSnippet: `// ONLY LinkedList allows null (for backward compatibility with List heritage):
+Queue<String> ll = new LinkedList<>();
+ll.offer(null); // Allowed!
+
+// ALL modern Queue/Deque implementations reject null with NullPointerException:
+// new ArrayDeque<>().offer(null);            // NullPointerException!
+// new PriorityQueue<>().offer(null);         // NullPointerException!
 // new ConcurrentLinkedQueue<>().offer(null); // NullPointerException!`,
     options: [
       { id: 'A', text: '`ArrayDeque`' },

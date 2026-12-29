@@ -70,13 +70,17 @@ export const METHOD_REFERENCE_QUESTIONS: Question[] = [
     ].join('\n'),
     codeSnippet: `List<String> names = List.of("Asha", "Ravi", "Meera");
 
-// WITHOUT method reference (noisy pass-through lambdas):
-List<String> a = names.stream().map(s -> s.toUpperCase()).toList();
+// WITHOUT method references (repetitive pass-through lambdas):
+List<String> a = names.stream()
+    .map(s -> s.toUpperCase())
+    .toList();
 a.forEach(s -> System.out.println(s));
 
-// WITH method reference (reads like English!):
-List<String> b = names.stream().map(String::toUpperCase).toList();
-b.forEach(System.out::println);`,
+// WITH method references (reads cleanly like plain English!):
+List<String> b = names.stream()
+    .map(String::toUpperCase)      // Calls toUpperCase() on each String
+    .toList();
+b.forEach(System.out::println);    // Prints: ASHA, RAVI, MEERA`,
     rubric: ['Defines :: shorthand for forwarding lambdas', 'Notes readability & reuse benefits'],
     tags: ['MethodReferences', 'Java8', 'Fundamentals'],
   }),
@@ -93,12 +97,19 @@ b.forEach(System.out::println);`,
       '- **Direction:** Method Reference ⇒ always convertible to Lambda; Lambda ⇒ convertible to Method Reference **only if it performs a single direct call**.',
       '- **Bytecode:** Both target Functional Interfaces via **`invokedynamic`**.',
     ].join('\n'),
-    codeSnippet: `// Directly interchangeable:
-Function<String, Integer> f1 = s -> Integer.parseInt(s);
-Function<String, Integer> f2 = Integer::parseInt;
+    codeSnippet: `// 1. Direct equivalent: lambda simply forwards 's' unchanged
+Function<String, Integer> viaLambda = s -> Integer.parseInt(s);
+Function<String, Integer> viaRef    = Integer::parseInt;
+System.out.println(viaLambda.apply("42")); // 42
+System.out.println(viaRef.apply("42"));    // 42
 
-// Lambda with extra logic -> CANNOT be simplified to a single method reference:
-Function<String, Integer> f3 = s -> Integer.parseInt(s.trim()) * 2;`,
+// 2. Extra logic (trim + multiply) -> CANNOT be a single method reference!
+Function<String, Integer> complex = s -> Integer.parseInt(s.trim()) * 2;
+System.out.println(complex.apply("  21 ")); // 42
+
+// 3. Reordering arguments -> CANNOT be a method reference!
+BiPredicate<String, String> reversed = (a, b) -> b.startsWith(a);
+System.out.println(reversed.test("Sp", "Spring")); // true`,
     rubric: ['Explains subset relationship + shared target typing / invokedynamic'],
     tags: ['MethodReferences', 'Lambda'],
   }),
@@ -118,10 +129,24 @@ Function<String, Integer> f3 = s -> Integer.parseInt(s.trim()) * 2;`,
       '| 3 | **Unbound instance method** | `String::compareToIgnoreCase` | `(a, b) -> a.compareToIgnoreCase(b)` |',
       '| 4 | **Constructor reference** | `ArrayList::new` / `String[]::new` | `() -> new ArrayList<>()` / `n -> new String[n]` |',
     ].join('\n'),
-    codeSnippet: `Function<String, Integer>          sRef = Integer::parseInt;            // 1. Static
-Consumer<String>                   bRef = System.out::println;          // 2. Bound instance
-BiPredicate<String, String>        uRef = String::startsWith;           // 3. Unbound instance
-Supplier<List<String>>             cRef = ArrayList::new;               // 4. Constructor`,
+    codeSnippet: `// 1. STATIC method reference: ClassName::staticMethod
+Function<String, Integer> staticRef = Integer::parseInt;       // s -> Integer.parseInt(s)
+System.out.println(staticRef.apply("100"));                    // 100
+
+// 2. BOUND instance method reference: specificObj::instanceMethod
+String prefix = "ORD-";
+Predicate<String> boundRef = prefix::contains;                 // s -> prefix.contains(s)
+System.out.println(boundRef.test("ORD"));                      // true
+
+// 3. UNBOUND instance method reference: ClassName::instanceMethod (1st arg = receiver!)
+BiPredicate<String, String> unboundRef = String::startsWith;   // (a, b) -> a.startsWith(b)
+System.out.println(unboundRef.test("SpringBoot", "Spring"));   // true
+
+// 4. CONSTRUCTOR reference: ClassName::new / Type[]::new
+Supplier<List<String>> ctorRef = ArrayList::new;               // () -> new ArrayList<>()
+IntFunction<String[]> arrayRef = String[]::new;                // n -> new String[n]
+System.out.println(ctorRef.get().getClass().getSimpleName());  // ArrayList
+System.out.println(arrayRef.apply(3).length);                  // 3`,
     rubric: ['Names all 4 types with syntax and lambda equivalents'],
     tags: ['MethodReferences', 'Fundamentals'],
   }),
@@ -138,12 +163,20 @@ Supplier<List<String>>             cRef = ArrayList::new;               // 4. Co
       '- **Parameter forwarding:** `(a, b, ...) -> ClassName.staticMethodName(a, b, ...)`.',
       '- **Popular JDK examples:** `Integer::parseInt`, `Integer::sum`, `Objects::nonNull`, `String::valueOf`, `Math::max`.',
     ].join('\n'),
-    codeSnippet: `List<String> raw = List.of("10", "20", "30");
+    codeSnippet: `List<String> raw = Arrays.asList("10", null, "20", "30");
 
+// Every lambda parameter is forwarded straight in order to the static method:
 int total = raw.stream()
-    .filter(Objects::nonNull)     // o -> Objects.nonNull(o)
-    .map(Integer::parseInt)       // s -> Integer.parseInt(s)
-    .reduce(0, Integer::sum);     // (a, b) -> Integer.sum(a, b) -> 60`,
+    .filter(Objects::nonNull)     // o -> Objects.nonNull(o)    (keeps "10", "20", "30")
+    .map(Integer::parseInt)       // s -> Integer.parseInt(s)   (10, 20, 30)
+    .reduce(0, Integer::sum);     // (a, b) -> Integer.sum(a, b) -> 60
+
+System.out.println("Total: " + total); // Output: Total: 60
+
+// Another common static method reference:
+int max = List.of(7, 42, 19).stream()
+    .reduce(Integer.MIN_VALUE, Math::max); // (a, b) -> Math.max(a, b)
+System.out.println("Max: " + max);     // Output: Max: 42`,
     rubric: ['Shows ClassName::staticMethodName syntax + examples'],
     tags: ['MethodReferences', 'Syntax'],
   }),
@@ -160,7 +193,8 @@ int total = raw.stream()
       '- **Parameter forwarding:** `(a, b) -> instance.methodName(a, b)`.',
       '- **Eager receiver note:** `instance` is evaluated **immediately** when created (can throw `NPE` early if `null`!).',
     ].join('\n'),
-    codeSnippet: `class DiscountService {
+    codeSnippet: `// Bound instance reference captures a specific object ('this', 'formatter', etc.)
+class DiscountService {
     private final BigDecimal rate = new BigDecimal("0.10");
 
     BigDecimal applyDiscount(BigDecimal price) {
@@ -169,10 +203,17 @@ int total = raw.stream()
 
     List<BigDecimal> discountAll(List<BigDecimal> prices) {
         return prices.stream()
-            .map(this::applyDiscount) // Bound instance ref capturing 'this'!
+            .map(this::applyDiscount) // Captures 'this' instance upfront!
             .toList();
     }
-}`,
+}
+
+DiscountService service = new DiscountService();
+System.out.println(service.discountAll(List.of(new BigDecimal("100")))); // [90.00]
+
+// Eager receiver check trap:
+String nullStr = null;
+// Predicate<String> bad = nullStr::equals; // Throws NullPointerException RIGHT HERE!`,
     rubric: ['Shows instance::methodName (+ this/super) and notes eager receiver evaluation'],
     tags: ['MethodReferences', 'Syntax', 'Trap'],
   }),
@@ -193,15 +234,20 @@ int total = raw.stream()
       '| **Null receiver risk** | Fails **eagerly** at creation if `obj == null` | Fails **lazily** when invoked with `null` |',
       '| **Classic example** | `System.out::println`, `repo::save` | `String::toUpperCase`, `String::compareTo` |',
     ].join('\n'),
-    codeSnippet: `// 1. BOUND: specific 'prefix' String is captured upfront (receiver fixed!)
-String prefix = "ORD-";
-Predicate<String> startsWithOrd = prefix::startsWith; // s -> prefix.startsWith(s) (1 arg)
+    codeSnippet: `// 1. BOUND (particular object): receiver 'prefix' is FIXED upfront -> takes 1 arg!
+String prefix = "ORD-123";
+Predicate<String> boundStartsWith = prefix::startsWith; // s -> prefix.startsWith(s)
+System.out.println(boundStartsWith.test("ORD"));        // "ORD-123".startsWith("ORD") -> true
+System.out.println(boundStartsWith.test("INV"));        // "ORD-123".startsWith("INV") -> false
 
-// 2. UNBOUND: NO object captured — 1st arg becomes receiver 'this'!
-BiPredicate<String, String> startsWith = String::startsWith; // (a, b) -> a.startsWith(b) (2 args!)
+// 2. UNBOUND (arbitrary object): NO object fixed -> 1st arg becomes receiver -> takes 2 args!
+BiPredicate<String, String> unboundStartsWith = String::startsWith; // (a, b) -> a.startsWith(b)
+System.out.println(unboundStartsWith.test("Spring", "Sp")); // "Spring".startsWith("Sp") -> true
+System.out.println(unboundStartsWith.test("Java", "Sp"));   // "Java".startsWith("Sp")   -> false
 
-System.out.println(startsWithOrd.test("O"));         // Wait: prefix.startsWith("O") -> true!
-System.out.println(startsWith.test("Spring", "Sp")); // "Spring".startsWith("Sp") -> true!`,
+// Note the null difference:
+//   nullPrefix::startsWith -> throws NPE EAGERLY when created!
+//   String::startsWith     -> throws NPE only if called with a null 1st argument!`,
     rubric: ['Distinguishes fixed receiver vs 1st-arg receiver + arity shift'],
     tags: ['MethodReferences', 'Comparison', 'Trap'],
   }),
@@ -218,18 +264,25 @@ System.out.println(startsWith.test("Spring", "Sp")); // "Spring".startsWith("Sp"
       '- **Array constructor:** `Type[]::new` (matches `IntFunction<Type[]>` — e.g., `stream.toArray(Employee[]::new)`).',
       '- **Great JDK uses:** `Collectors.toCollection(LinkedHashSet::new)`, `stream.map(UserDto::new).toList()`.',
     ].join('\n'),
-    codeSnippet: `// Object constructor reference (1-arg Employee(String name)):
-List<Employee> staff = List.of("Asha", "Ravi").stream()
+    codeSnippet: `record Employee(String name) {}
+
+// 1. Object constructor reference (picks 1-arg Employee(String) automatically!)
+List<Employee> staff = List.of("Asha", "Ravi", "Meera").stream()
     .map(Employee::new)            // name -> new Employee(name)
     .toList();
+System.out.println(staff);         // [Employee[name=Asha], Employee[name=Ravi], ...]
 
-// Collection factory reference:
-Set<String> ordered = staff.stream()
+// 2. Collection factory reference (preserves insertion order with LinkedHashSet!)
+Set<String> orderedNames = staff.stream()
     .map(Employee::name)
     .collect(Collectors.toCollection(LinkedHashSet::new));
+System.out.println(orderedNames);  // [Asha, Ravi, Meera]
 
-// Typed array constructor reference (avoids raw Object[]!):
-String[] nameArray = staff.stream().map(Employee::name).toArray(String[]::new);`,
+// 3. Array constructor reference (strongly typed String[], NOT raw Object[]!)
+String[] nameArray = staff.stream()
+    .map(Employee::name)
+    .toArray(String[]::new);       // n -> new String[n]
+System.out.println(Arrays.toString(nameArray)); // [Asha, Ravi, Meera]`,
     rubric: ['Explains ClassName::new + overload selection + Type[]::new array form'],
     tags: ['MethodReferences', 'Constructors'],
   }),
@@ -249,11 +302,18 @@ String[] nameArray = staff.stream().map(Employee::name).toArray(String[]::new);`
       '| **Reorder/modify arguments?** | **No** | **Yes** |',
       '| **Bound receiver evaluation** | **Eager** (at creation) | **Lazy** (at invocation) |',
     ].join('\n'),
-    codeSnippet: `// Use Method Reference (simple pass-through):
-names.stream().map(String::trim).forEach(System.out::println);
+    codeSnippet: `List<String> names = List.of("  asha ", "", "  ravi");
 
-// Use Lambda (needs transformation + conditional logic):
-names.stream().map(s -> s.isBlank() ? "UNKNOWN" : s.trim()).forEach(System.out::println);`,
+// Use METHOD REFERENCE when forwarding straight to ONE existing method:
+names.stream()
+    .map(String::trim)
+    .forEach(System.out::println);
+
+// Use LAMBDA when you need extra logic, conditions, or multiple calls:
+List<String> cleaned = names.stream()
+    .map(s -> s.isBlank() ? "UNKNOWN" : s.trim().toUpperCase())
+    .toList();
+System.out.println(cleaned); // [ASHA, UNKNOWN, RAVI]`,
     rubric: ['Contrasts conciseness vs flexibility + eager receiver caveat'],
     tags: ['MethodReferences', 'Lambda', 'Comparison'],
   }),
@@ -270,12 +330,16 @@ names.stream().map(s -> s.isBlank() ? "UNKNOWN" : s.trim()).forEach(System.out::
       '- **Invalid:** `var f = String::length;` or `Object f = Integer::parseInt;` (compile error: no target type!).',
       '- **Valid with cast:** `Function<String, Integer> f = String::length;`.',
     ].join('\n'),
-    codeSnippet: `// COMPILE ERROR — no target Functional Interface!
+    codeSnippet: `// COMPILE ERROR — Java cannot infer a target type from 'var' or 'Object'!
 // var ref = System.out::println;
+// Object fn = String::length;
 
-// VALID — target Functional Interface supplies exact type!
-Consumer<String> ref = System.out::println;
-ref.accept("Hello");`,
+// VALID — Target Functional Interface supplies exact parameter & return types!
+Consumer<String> printer = System.out::println;
+Function<String, Integer> len = String::length;
+
+printer.accept("Java 8");               // Java 8
+System.out.println(len.apply("Java"));  // 4`,
     rubric: ['Answers No + explains target typing + var failure'],
     tags: ['MethodReferences', 'FunctionalInterface'],
   }),
@@ -293,14 +357,19 @@ ref.accept("Hello");`,
       '3. Selects the **most specific** match (Java Language Specification §15.13.1).',
       '4. **Ambiguity error:** If two overloads tie (e.g., `static Integer.toString(int)` vs instance `Integer.toString()`), compilation fails — disambiguate with a lambda!',
     ].join('\n'),
-    codeSnippet: `// Works cleanly — target Functional Interface disambiguates constructor/method overload!
-Supplier<StringBuilder>            sb0 = StringBuilder::new; // Picks StringBuilder()
-Function<String, StringBuilder>    sb1 = StringBuilder::new; // Picks StringBuilder(String)
-IntFunction<StringBuilder>         sb2 = StringBuilder::new; // Picks StringBuilder(int)
+    codeSnippet: `// Target Functional Interface picks the EXACT matching constructor overload!
+Supplier<StringBuilder>         sb0 = StringBuilder::new; // () -> new StringBuilder()
+Function<String, StringBuilder> sb1 = StringBuilder::new; // s  -> new StringBuilder(s)
+IntFunction<StringBuilder>      sb2 = StringBuilder::new; // n  -> new StringBuilder(n)
 
-// Ambiguity trap — BOTH static Integer.toString(int) & instance Integer.toString() match!
-// Function<Integer, String> ambig = Integer::toString; // COMPILE ERROR: reference is ambiguous!
-Function<Integer, String> clear = n -> n.toString();    // Fixed with explicit lambda!`,
+System.out.println(sb0.get().capacity());            // 16 (default capacity)
+System.out.println(sb1.apply("hello").toString());   // hello
+System.out.println(sb2.apply(100).capacity());       // 100
+
+// AMBIGUITY TRAP — BOTH static Integer.toString(int) AND instance Integer.toString() match!
+// Function<Integer, String> ambig = Integer::toString; // COMPILE ERROR: ambiguous!
+Function<Integer, String> viaLambda = n -> n.toString(); // Fixed: explicit instance call
+Function<Integer, String> viaStatic = String::valueOf;   // Fixed: unambiguous static ref`,
     rubric: ['Explains target-type arity/type matching', 'Gives classic ambiguous Integer::toString trap'],
     tags: ['MethodReferences', 'Overloading', 'Trap'],
   }),
@@ -322,8 +391,12 @@ Function<Integer, String> clear = n -> n.toString();    // Fixed with explicit l
 // Lambda form:
 names.forEach(name -> System.out.println(name));
 
-// Method reference form (bound instance):
-names.forEach(System.out::println);`,
+// Method reference form (bound instance: System.out is captured):
+names.forEach(System.out::println);
+// Output:
+//   Asha
+//   Ravi
+//   Meera`,
     rubric: ['Uses names.forEach(System.out::println)'],
     tags: ['MethodReferences', 'Scenario'],
   }),
@@ -339,12 +412,14 @@ names.forEach(System.out::println);`,
       '- **`String::toUpperCase`** = unbound instance method reference (`s -> s.toUpperCase()`).',
       '- Add **`Objects::nonNull`** (static method reference!) before `map()` for null safety.',
     ].join('\n'),
-    codeSnippet: `List<String> words = List.of("java", "spring", "kafka");
+    codeSnippet: `List<String> words = Arrays.asList("java", null, "spring", "kafka");
 
 List<String> upper = words.stream()
-    .filter(Objects::nonNull)     // Static method reference
-    .map(String::toUpperCase)     // Unbound instance method reference
-    .toList();                    // ["JAVA", "SPRING", "KAFKA"]`,
+    .filter(Objects::nonNull)     // Static method reference (drops null safely!)
+    .map(String::toUpperCase)     // Unbound instance ref: s -> s.toUpperCase()
+    .toList();
+
+System.out.println(upper); // [JAVA, SPRING, KAFKA]`,
     rubric: ['Uses map(String::toUpperCase) + optional Objects::nonNull'],
     tags: ['MethodReferences', 'Scenario'],
   }),
@@ -362,15 +437,22 @@ List<String> upper = words.stream()
     ].join('\n'),
     codeSnippet: `record Employee(int id, String name, BigDecimal salary) {}
 
-// Ascending by name (case-insensitive & null-safe):
+List<Employee> employees = new ArrayList<>(List.of(
+    new Employee(1, "zara", new BigDecimal("90000")),
+    new Employee(2, "Asha", new BigDecimal("85000")),
+    new Employee(3, null,   new BigDecimal("70000"))
+));
+
+// Ascending by name (case-insensitive AND null-safe!):
 employees.sort(Comparator.comparing(
     Employee::name,                                     // Unbound method reference!
     Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
 ));
+// Order: Asha, zara, null
 
 // Non-mutating Stream version:
 List<Employee> sorted = employees.stream()
-    .sorted(Comparator.comparing(Employee::name))
+    .sorted(Comparator.comparing(Employee::name, Comparator.nullsLast(String::compareToIgnoreCase)))
     .toList();`,
     rubric: ['Uses Comparator.comparing(Employee::name)'],
     tags: ['MethodReferences', 'Sorting', 'Scenario'],
@@ -394,13 +476,22 @@ List<Employee> sorted = employees.stream()
     Employee() { this("New Hire", BigDecimal.ZERO); }
     Employee(String name) { this(name, BigDecimal.ZERO); }
     Employee(String name, BigDecimal salary) { this.name = name; this.salary = salary; }
+    public String toString() { return name + ":" + salary; }
 }
 
-Supplier<Employee> defaultEmp = Employee::new;                  // Picks 0-arg
+// 0-arg constructor
+Supplier<Employee> defaultEmp = Employee::new;
+System.out.println(defaultEmp.get());                          // New Hire:0
+
+// 1-arg constructor (great inside Stream.map!)
 List<Employee> batch = List.of("Asha", "Ravi").stream()
-    .map(Employee::new)                                         // Picks 1-arg(String)
+    .map(Employee::new)                                        // name -> new Employee(name)
     .toList();
-BiFunction<String, BigDecimal, Employee> full = Employee::new;  // Picks 2-arg`,
+System.out.println(batch);                                     // [Asha:0, Ravi:0]
+
+// 2-arg constructor
+BiFunction<String, BigDecimal, Employee> full = Employee::new;
+System.out.println(full.apply("Meera", new BigDecimal("95000"))); // Meera:95000`,
     rubric: ['Demonstrates Employee::new across Supplier/Function/BiFunction'],
     tags: ['MethodReferences', 'Constructors', 'Scenario'],
   }),
@@ -416,13 +507,18 @@ BiFunction<String, BigDecimal, Employee> full = Employee::new;  // Picks 2-arg`,
       '- **Recommended:** `nums.stream().filter(Objects::nonNull).map(String::valueOf).toList()`.',
       '- **Watch out:** **`Integer::toString`** causes a **compile-time ambiguity error** (static `toString(int)` vs instance `toString()`)!',
     ].join('\n'),
-    codeSnippet: `List<Integer> nums = List.of(10, 20, 30);
+    codeSnippet: `List<Integer> nums = Arrays.asList(10, null, 20, 30);
 
 // Clean & unambiguous (static method reference):
 List<String> asStrings = nums.stream()
     .filter(Objects::nonNull)
-    .map(String::valueOf)     // ["10", "20", "30"]
+    .map(String::valueOf)
     .toList();
+System.out.println(asStrings); // [10, 20, 30]
+
+// If you don't filter nulls first:
+//   String::valueOf  -> converts null to "null" (no crash)
+//   Object::toString -> throws NullPointerException on null!
 
 // COMPILE ERROR if you try Integer::toString:
 // nums.stream().map(Integer::toString).toList(); // Ambiguous! static vs instance!`,
@@ -439,8 +535,16 @@ List<String> asStrings = nums.stream()
     mentalModel:
       'One of Java’s nastiest method-reference puzzlers! **`Integer` has BOTH** `public static String toString(int i)` **AND** inherited `public String toString()` (unbound instance method taking `Integer` as receiver!). Both match `Function<Integer, String>` equally, so javac fails with **`error: reference to toString is ambiguous`**! Use `String::valueOf` or `Object::toString` instead.',
     answerMarkdown: '**Compile error (`reference to toString is ambiguous`)** — matches both static `Integer.toString(int)` and instance `Integer.toString()`.',
-    codeSnippet: `// Function<Integer, String> f = Integer::toString; // COMPILE ERROR!
-Function<Integer, String> safe = String::valueOf;   // Compiles cleanly!`,
+    codeSnippet: `// Integer has BOTH:
+//   1. public static String toString(int i)
+//   2. public String toString()   (unbound instance method -> Integer is receiver!)
+// Both match Function<Integer, String> equally -> javac rejects it!
+
+// Function<Integer, String> f = Integer::toString; // COMPILE ERROR: ambiguous!
+Function<Integer, String> safe1 = String::valueOf;  // Unambiguous static ref
+Function<Integer, String> safe2 = n -> n.toString();// Unambiguous lambda
+System.out.println(safe1.apply(42));                // "42"
+System.out.println(safe2.apply(42));                // "42"`,
     options: [
       { id: 'A', text: 'Compiles and calls the static `Integer.toString(int)`' },
       { id: 'B', text: 'Compiles and calls the instance `Integer.toString()`' },
@@ -461,7 +565,11 @@ Function<Integer, String> safe = String::valueOf;   // Compiles cleanly!`,
       'In Java, a **bound instance method reference** (`out::println`) calls `Objects.requireNonNull(out)` **eagerly RIGHT AT CREATION TIME** — throwing **`NullPointerException`** even though `c.accept(...)` is never invoked! (By contrast, the lambda `s -> out.println(s)` only throws if `c.accept(...)` runs!)',
     answerMarkdown: 'Throws **`NullPointerException` immediately** at `out::println`, because bound method references evaluate and null-check their receiver **eagerly**.',
     codeSnippet: `PrintStream out = null;
-Consumer<String> lazy  = s -> out.println(s); // Does NOT throw yet!
+
+// Lambda captures 'out' WITHOUT checking it yet:
+Consumer<String> lazy = s -> out.println(s);  // OK here! Throws only if lazy.accept() runs
+
+// Bound method reference null-checks 'out' IMMEDIATELY at creation time:
 Consumer<String> eager = out::println;        // Throws NullPointerException RIGHT HERE!`,
     options: [
       { id: 'A', text: 'Compiles and does nothing since `accept()` is never called' },
@@ -482,8 +590,12 @@ Consumer<String> eager = out::println;        // Throws NullPointerException RIG
     mentalModel:
       '`compareToIgnoreCase` is an **instance method** (not static), and no specific `String` instance is captured before `::`. So the **first parameter becomes the receiver** (`(a, b) -> a.compareToIgnoreCase(b)`) — making it an **instance method of an arbitrary object of a particular type (unbound)**!',
     answerMarkdown: '**Instance method of an arbitrary object of a particular type** (`(a, b) -> a.compareToIgnoreCase(b)`).',
-    codeSnippet: `List<String> names = new ArrayList<>(List.of("zara", "Asha"));
-names.sort(String::compareToIgnoreCase); // (a, b) -> a.compareToIgnoreCase(b)`,
+    codeSnippet: `List<String> names = new ArrayList<>(List.of("zara", "Asha", "meera"));
+
+// Comparator<String> expects (String a, String b) -> int
+// No specific String instance is captured before :: -> 1st arg 'a' becomes 'this'!
+names.sort(String::compareToIgnoreCase); // Equivalent to: (a, b) -> a.compareToIgnoreCase(b)
+System.out.println(names);               // [Asha, meera, zara]`,
     options: [
       { id: 'A', text: 'Reference to a static method' },
       { id: 'B', text: 'Reference to an instance method of a particular object' },
@@ -503,8 +615,13 @@ names.sort(String::compareToIgnoreCase); // (a, b) -> a.compareToIgnoreCase(b)`,
     mentalModel:
       'Passing the **array constructor reference `String[]::new`** (`IntFunction<String[]>`) tells `Stream` to allocate a properly typed **`String[]`**, avoiding ugly `ClassCastException` casts from no-arg `toArray()` (which returns `Object[]`)!',
     answerMarkdown: 'Returns a strongly typed **`String[]`** (whereas no-arg `toArray()` returns `Object[]`).',
-    codeSnippet: `Object[] raw   = Stream.of("a", "b").toArray();               // Object[]
-String[] typed = Stream.of("a", "b").toArray(String[]::new);  // String[]`,
+    codeSnippet: `// No-arg toArray() returns Object[] (loses compile-time String type!)
+Object[] raw = Stream.of("a", "b", "c").toArray();
+
+// Array constructor reference String[]::new matches IntFunction<String[]> (n -> new String[n])
+String[] typed = Stream.of("a", "b", "c").toArray(String[]::new);
+System.out.println(typed.getClass().getSimpleName()); // String[]
+System.out.println(Arrays.toString(typed));           // [a, b, c]`,
     options: [
       { id: 'A', text: '`Object[]`' },
       { id: 'B', text: '`String[]`' },

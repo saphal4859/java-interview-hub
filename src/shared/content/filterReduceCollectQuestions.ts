@@ -66,12 +66,14 @@ export const FILTER_REDUCE_COLLECT_QUESTIONS: Question[] = [
       '- **Traits:** Intermediate, **lazy**, **stateless**, preserves encounter order.',
       '- **Tip:** Place **`filter()` before `map()` and `sorted()`** to avoid transforming/sorting discarded rows!',
     ].join('\n'),
-    codeSnippet: `List<String> emails = List.of("a@x.com", "invalid", "b@y.com", "");
+    codeSnippet: `List<String> emails = Arrays.asList("a@x.com", null, "invalid", "b@y.com", "");
 
 List<String> valid = emails.stream()
-    .filter(Objects::nonNull)           // Guard 1
-    .filter(e -> e.contains("@"))       // Gatekeeper Predicate<String>
-    .toList();                          // ["a@x.com", "b@y.com"]`,
+    .filter(Objects::nonNull)       // Guard 1: drop null safely
+    .filter(e -> e.contains("@"))   // Guard 2: Predicate<String> gatekeeper
+    .toList();
+
+System.out.println(valid);          // [a@x.com, b@y.com]`,
     rubric: ['States Predicate<T>, lazy stateless intermediate op, preserves type & order'],
     tags: ['Streams', 'filter'],
   }),
@@ -91,11 +93,16 @@ List<String> valid = emails.stream()
     ].join('\n'),
     codeSnippet: `List<Integer> prices = List.of(120, 80, 200);
 
-// Repeatedly combines: ((0 + 120) + 80) + 200 = 400
+// 2-arg reduce with neutral identity 0:
+//   step 1: 0   + 120 = 120
+//   step 2: 120 + 80  = 200
+//   step 3: 200 + 200 = 400
 int total = prices.stream().reduce(0, Integer::sum);
+System.out.println("Total: " + total); // 400
 
-// Without identity -> returns Optional<T> (safe if stream is empty!):
-Optional<Integer> maxPrice = prices.stream().reduce(Integer::max); // Optional[200]`,
+// 1-arg reduce (no identity -> returns Optional<T>, safe on empty streams!):
+Optional<Integer> maxPrice = prices.stream().reduce(Integer::max);
+System.out.println("Max: " + maxPrice.orElse(0)); // 200`,
     rubric: ['Explains immutable fold N -> 1, terminal op, associativity'],
     tags: ['Streams', 'reduce'],
   }),
@@ -113,14 +120,16 @@ Optional<Integer> maxPrice = prices.stream().reduce(Integer::max); // Optional[2
       '- **Why mutable reduction?** Mutates a `StringBuilder` / `ArrayList` / `HashMap` **in place** — `O(n)` instead of `O(n²)` copying!',
       '- **Common `Collectors`:** `toList`, `toSet`, `toMap`, `joining`, `groupingBy`, `partitioningBy`, `summarizingDouble`.',
     ].join('\n'),
-    codeSnippet: `List<String> names = List.of("Asha", "Ravi", "Meera");
+    codeSnippet: `List<String> names = List.of("Asha", "Ravi", "Meera", "Om");
 
-// Mutable reduction using Collectors.joining (internally uses StringBuilder — O(n)!):
-String csv = names.stream().collect(Collectors.joining(", ")); // "Asha, Ravi, Meera"
+// 1. Mutable reduction into String via StringBuilder under the hood -> O(n)!
+String csv = names.stream().collect(Collectors.joining(", "));
+System.out.println("CSV: " + csv); // Asha, Ravi, Meera, Om
 
-// Group into a Map<Length, List<String>>:
+// 2. Mutable reduction into Map<Length, List<String>>:
 Map<Integer, List<String>> byLen = names.stream()
-    .collect(Collectors.groupingBy(String::length));`,
+    .collect(Collectors.groupingBy(String::length));
+System.out.println("Grouped: " + byLen); // {2=[Om], 4=[Asha, Ravi], 5=[Meera]}`,
     rubric: ['Explains mutable reduction via Collector', 'Lists key Collectors helpers & parallel safety'],
     tags: ['Streams', 'collect', 'Collectors'],
   }),
@@ -165,10 +174,16 @@ BigDecimal grandTotal = orders.stream()
       '- **Return type:** `Stream<T>`.',
       '- **Consequence:** Calling `list.stream().filter(...)` *without* a terminal operation executes nothing at all.',
     ].join('\n'),
-    codeSnippet: `Stream<Integer> filtered = List.of(1, 2, 3, 4).stream()
-    .filter(n -> n > 2);          // Intermediate: NOTHING executed yet!
+    codeSnippet: `// Trace lazy intermediate vs eager terminal:
+Stream<Integer> filtered = List.of(1, 2, 3, 4).stream()
+    .filter(n -> {
+        System.out.println("Checking: " + n);
+        return n > 2;
+    }); // Intermediate — NOTHING printed yet!
 
-List<Integer> result = filtered.toList(); // Terminal: NOW filter runs -> [3, 4]`,
+System.out.println("About to trigger terminal op...");
+List<Integer> result = filtered.toList(); // Terminal — NOW filter runs!
+System.out.println("Result: " + result);  // [3, 4]`,
     rubric: ['States intermediate + lazy + returns Stream<T>'],
     tags: ['Streams', 'filter'],
   }),
@@ -185,8 +200,15 @@ List<Integer> result = filtered.toList(); // Terminal: NOW filter runs -> [3, 4]
       '- Calling another operation on the same `Stream` reference afterward throws **`IllegalStateException: stream has already been operated upon or closed`**.',
     ].join('\n'),
     codeSnippet: `Stream<Integer> s = List.of(1, 2, 3).stream();
-int sum = s.reduce(0, Integer::sum); // Terminal — closes 's'!
-// s.collect(Collectors.toList());   // Throws IllegalStateException!`,
+int sum = s.reduce(0, Integer::sum); // Terminal op — consumes & closes 's'!
+System.out.println("Sum: " + sum);   // 6
+
+// Trying to attach another terminal op throws IllegalStateException!
+try {
+    s.collect(Collectors.toList());
+} catch (IllegalStateException e) {
+    System.out.println("Stream already closed: " + e.getMessage());
+}`,
     rubric: ['States both are terminal and close the stream'],
     tags: ['Streams', 'reduce', 'collect'],
   }),
@@ -208,11 +230,13 @@ int sum = s.reduce(0, Integer::sum); // Terminal — closes 's'!
     ].join('\n'),
     codeSnippet: `List<String> words = List.of("a", "b", "c", "d");
 
-// WITHOUT collect(): O(n²) string copying!
+// WITHOUT collect(): immutable String concat copies characters every step -> O(n²)!
 String slow = words.stream().reduce("", (a, b) -> a + b);
 
-// WITH collect(): O(n) via mutable StringBuilder inside Collectors.joining()!
-String fast = words.stream().collect(Collectors.joining());`,
+// WITH collect(): mutable StringBuilder inside Collectors.joining() -> O(n)!
+String fast = words.stream().collect(Collectors.joining());
+
+System.out.println(slow + " == " + fast); // abcd == abcd`,
     rubric: ['Contrasts immutable vs mutable reduction', 'Shows O(n²) String/List pitfall with reduce() vs O(n) collect()'],
     tags: ['Streams', 'reduce', 'collect', 'Comparison'],
   }),
@@ -293,8 +317,13 @@ int right = 100 + List.of(1, 2, 3, 4).parallelStream().reduce(0, Integer::sum); 
     ].join('\n'),
     codeSnippet: `List<Integer> empty = List.of();
 
-int sum = empty.stream().reduce(0, Integer::sum);             // 0 (plain int)
-Optional<Integer> max = empty.stream().reduce(Integer::max);  // Optional.empty()`,
+// With identity (0): ALWAYS returns plain int -> 0 on empty stream!
+int sum = empty.stream().reduce(0, Integer::sum);
+System.out.println("sum on empty: " + sum); // 0
+
+// Without identity: returns Optional<Integer> -> Optional.empty on empty stream!
+Optional<Integer> max = empty.stream().reduce(Integer::max);
+System.out.println("max on empty: " + max); // Optional.empty`,
     rubric: ['Contrasts T vs Optional<T> and empty-stream behavior'],
     tags: ['Streams', 'reduce', 'Comparison'],
   }),
@@ -369,13 +398,22 @@ Set<String> orderedUnique = input.stream()
       '- **3-arg:** `groupingBy(classifier, mapFactory, downstream)` → control map type (`TreeMap::new`, `LinkedHashMap::new`).',
       '- **Null-key trap:** Classifier returning `null` throws **`NullPointerException`** (`element cannot be mapped to a null key`).',
     ].join('\n'),
-    codeSnippet: `// Group employees by department -> count per department (sorted alphabetically by dept!)
+    codeSnippet: `record Employee(String name, String dept) {}
+List<Employee> employees = List.of(
+    new Employee("Asha", "Platform"),
+    new Employee("Ravi", "Billing"),
+    new Employee("Meera", "Platform")
+);
+
+// 3-arg groupingBy: classifier + custom Map factory (TreeMap sorted!) + downstream Collector
 Map<String, Long> headcount = employees.stream()
     .collect(Collectors.groupingBy(
         Employee::dept,
-        TreeMap::new,             // Sorted keys!
-        Collectors.counting()     // Downstream collector!
-    ));`,
+        TreeMap::new,             // Sorted department keys: Billing, Platform
+        Collectors.counting()     // Downstream count per group
+    ));
+
+System.out.println(headcount);    // {Billing=1, Platform=2}`,
     rubric: ['Explains SQL GROUP BY analogy + all 3 overloads + null-key NPE'],
     tags: ['Streams', 'Collectors', 'groupingBy'],
   }),
@@ -574,8 +612,13 @@ Map<String, BigDecimal> exactAvgByDept = employees.stream()
     mentalModel:
       'In a **sequential** stream, `reduce(10, Integer::sum)` gives `20`. In a **parallel** stream, **every split chunk starts with `10`**, so `10` gets added **once per worker task** (e.g., `10+1=11`, `10+2=12`, `10+3=13`, `10+4=14` → **`50`**, *not* `20`!) — non-deterministic wrong output!',
     answerMarkdown: '`10` is **not** a true identity for addition (`10 + x != x`). A parallel stream applies it per chunk, producing an **incorrect result larger than `20`** (e.g., `50` with 4 chunks).',
-    codeSnippet: `// Wrong on parallelStream()! Add 10 AFTER reducing with identity 0:
-int correct = 10 + List.of(1, 2, 3, 4).parallelStream().reduce(0, Integer::sum); // Always 20!`,
+    codeSnippet: `// WRONG on parallelStream(): 10 is NOT a true additive identity (10 + x != x)!
+// Each worker chunk starts with 10, so 10 gets added MULTIPLE times (e.g., 50 instead of 20!)
+int wrong = List.of(1, 2, 3, 4).parallelStream().reduce(10, Integer::sum);
+
+// RIGHT: always use true identity 0 inside reduce(), then add offset 10 OUTSIDE!
+int correct = 10 + List.of(1, 2, 3, 4).parallelStream().reduce(0, Integer::sum);
+System.out.println("Correct: " + correct); // Always 20!`,
     options: [
       { id: 'A', text: 'Always `20`' },
       { id: 'B', text: 'Incorrect value greater than `20` (e.g. `50`), because `10` is applied to every parallel chunk' },
@@ -595,9 +638,15 @@ int correct = 10 + List.of(1, 2, 3, 4).parallelStream().reduce(0, Integer::sum);
     mentalModel:
       '`Collectors.partitioningBy()` **always guarantees BOTH `true` and `false` keys** exist in the returned `Map<Boolean, List<T>>` — so even with zero odd numbers, it returns **`{false=[], true=[2, 4, 6]}`** (unlike `groupingBy()`, which omits `false`!).',
     answerMarkdown: '`{false=[], true=[2, 4, 6]}` — `partitioningBy()` **always includes both `true` and `false` keys**.',
-    codeSnippet: `Map<Boolean, List<Integer>> res = List.of(2, 4, 6).stream()
+    codeSnippet: `List<Integer> onlyEvens = List.of(2, 4, 6);
+
+// partitioningBy() ALWAYS creates BOTH false AND true keys!
+Map<Boolean, List<Integer>> res = onlyEvens.stream()
     .collect(Collectors.partitioningBy(n -> n % 2 == 0));
-// res.containsKey(false) == true! res.get(false) == []`,
+
+System.out.println(res);                     // {false=[], true=[2, 4, 6]}
+System.out.println(res.containsKey(false));  // true!
+System.out.println(res.get(false));          // [] (never null!)`,
     options: [
       { id: 'A', text: '`{true=[2, 4, 6]}` (`false` key omitted)' },
       { id: 'B', text: '`{false=[], true=[2, 4, 6]}` (both keys present)' },

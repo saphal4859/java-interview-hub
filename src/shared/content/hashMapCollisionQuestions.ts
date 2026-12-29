@@ -68,15 +68,16 @@ export const HASHMAP_COLLISION_QUESTIONS: Question[] = [
       '  2. Different `hashCode()`, same lower bits after `(n - 1) & hash` (e.g., `hash 3` and `hash 19` both land in bucket `3` when `n = 16`).',
       '- **Why unavoidable:** `hashCode()` is a 32-bit `int` (~4.3B values) squeezed into a tiny array (16, 32, 64 buckets) — **Pigeonhole Principle**!',
     ].join('\n'),
-    codeSnippet: `// Cause 1: Identical hashCode() for different strings
-System.out.println("FB".hashCode()); // 2236
-System.out.println("Ea".hashCode()); // 2236
-System.out.println("FB".equals("Ea")); // false -> COLLISION!
+    codeSnippet: `// Cause 1: Two DIFFERENT Strings produce the EXACT SAME 32-bit hashCode()!
+System.out.println("FB hashCode: " + "FB".hashCode()); // 2236
+System.out.println("Ea hashCode: " + "Ea".hashCode()); // 2236 (identical!)
+System.out.println("FB.equals(Ea): " + "FB".equals("Ea")); // false -> HASH COLLISION!
 
-// Cause 2: Different hashCode(), same bucket index when table.length == 16
-int n = 16;
-int bucketA = (n - 1) & 3;  // 3
-int bucketB = (n - 1) & 19; // 3 -> SAME bucket even though 3 != 19!`,
+// Cause 2: DIFFERENT hashCodes, SAME bucket index after masking with (table.length - 1)!
+int tableLength = 16; // mask = 16 - 1 = 15 (binary: 0000_1111)
+int bucketA = (tableLength - 1) & 3;   // 3  (binary: 0011 -> last 4 bits = 3)
+int bucketB = (tableLength - 1) & 19;  // 19 (binary: 1_0011 -> last 4 bits = 3!)
+System.out.println("bucketA=" + bucketA + ", bucketB=" + bucketB); // Both 3!`,
     rubric: ['Defines collision as unequal keys in same bucket', 'Mentions both identical hashCode and modulo/mask collision'],
     tags: ['HashMap', 'Collisions'],
   }),
@@ -121,7 +122,7 @@ int bucketB = (n - 1) & 19; // 3 -> SAME bucket even though 3 != 19!`,
       '  3. Singly-linked list of `Node<K, V>` (`node1 → node2 → ... → node7`)',
       '  4. Balanced Red-Black Tree root (`TreeNode<K, V>`) once bucket size ≥ 8 & capacity ≥ 64.',
     ].join('\n'),
-    codeSnippet: `// Node fields allow chaining multiple entries in one bucket:
+    codeSnippet: `// A Node holds 1 entry AND a 'next' link for collisions in the same bucket:
 static class Node<K, V> {
     final int hash;   // Cached spread hash
     final K key;
@@ -129,8 +130,13 @@ static class Node<K, V> {
     Node<K, V> next;  // Points to the NEXT colliding entry in this same bucket!
 }
 
-// TreeNode extends LinkedHashMap.Entry (which extends Node) — so it fits inside Node[] table!
-// Adds: TreeNode parent, left, right, prev; boolean red;`,
+// 4 possible states of any bucket slot table[i]:
+//   1. null                 -> empty bucket
+//   2. Node (next == null)  -> single entry (ideal O(1) case!)
+//   3. Node -> Node -> ...  -> singly linked list (2 to 8 colliding entries)
+//   4. TreeNode (root)      -> Red-Black Tree (>= 8 entries AND table.length >= 64)
+//      (TreeNode extends LinkedHashMap.Entry which extends Node,
+//       so it fits right inside the exact same Node<K, V>[] table array!)`,
     rubric: ['Defines bucket as table[index]', 'Lists empty, single Node, linked list, and TreeNode states'],
     tags: ['HashMap', 'Buckets', 'Internals'],
   }),
@@ -148,12 +154,21 @@ static class Node<K, V> {
       '| **Separate Chaining** | Each bucket holds a **linked list / tree** of colliding entries | Clean deletes, graceful degradation, `O(log n)` w/ tree · extra `next` pointers | **`HashMap`**, `ConcurrentHashMap` |',
       '| **Open Addressing** (Linear/Quadratic Probing) | Places colliding entry in the **next free array slot** | Better CPU cache locality, zero node pointers · needs tombstones on delete, sensitive to high load factor | `ThreadLocal.ThreadLocalMap` |',
     ].join('\n'),
-    codeSnippet: `// Separate chaining (HashMap): colliding keys stay in bucket[2]
-// bucket[0]: null
-// bucket[1]: [kA]
-// bucket[2]: [kB] -> [kC] -> [kD]   <-- independent chain at index 2!
-
-// Open addressing (contrast): kC probes forward into bucket[3] if bucket[2] is taken!`,
+    codeSnippet: `// 1. SEPARATE CHAINING (used by HashMap & ConcurrentHashMap):
+//    Colliding keys stay at their HOME bucket in a linked list / Red-Black Tree:
+//      table[0]: null
+//      table[1]: [kA]
+//      table[2]: [kB] -> [kC] -> [kD]   <-- all hashed to bucket 2!
+//      table[3]: [kE]
+//    Pros: simple deletes (just unlink node), works smoothly past 0.75 load factor.
+//
+// 2. OPEN ADDRESSING / LINEAR PROBING (used by ThreadLocal.ThreadLocalMap):
+//    No linked list! If bucket[2] is taken, kC probes forward to bucket[3]:
+//      table[0]: null
+//      table[1]: [kA]
+//      table[2]: [kB]   <-- home bucket
+//      table[3]: [kC]   <-- pushed into next free slot!
+//    Pros: great CPU cache locality, zero Node wrapper allocations.`,
     rubric: ['Defines separate chaining accurately', 'Contrasts with open addressing (e.g., ThreadLocalMap)'],
     tags: ['HashMap', 'Collisions', 'Algorithms'],
   }),
@@ -206,14 +221,21 @@ record TxKey(long timestamp, String id) implements Comparable<TxKey> {
       '- **Overwrite?** **No** — overwriting happens *only* when `equals()` returns `true`.',
       '- **Storage:** Chained together inside the same bucket (linked list → Red-Black Tree at ≥ 8 nodes & capacity ≥ 64).',
     ].join('\n'),
-    codeSnippet: `// "Aa" and "BB" both produce hashCode 2112, but "Aa".equals("BB") is false!
-Map<String, String> map = new HashMap<>();
-map.put("Aa", "Alpha");
-map.put("BB", "Beta");
+    codeSnippet: `// "Aa" and "BB" both produce hashCode() == 2112, but "Aa".equals("BB") is false!
+System.out.println("Aa hash: " + "Aa".hashCode()); // 2112
+System.out.println("BB hash: " + "BB".hashCode()); // 2112
 
-System.out.println(map.size());    // 2 (NO overwrite!)
-System.out.println(map.get("Aa")); // "Alpha"
-System.out.println(map.get("BB")); // "Beta"`,
+Map<String, String> map = new HashMap<>();
+map.put("Aa", "Alpha"); // Placed in bucket for hash 2112
+map.put("BB", "Beta");  // Same bucket -> equals("Aa") is FALSE -> chained next to "Aa"!
+
+System.out.println("size: " + map.size());        // 2 (NO overwrite, NO data loss!)
+System.out.println("Aa -> " + map.get("Aa"));     // "Alpha"
+System.out.println("BB -> " + map.get("BB"));     // "Beta"
+
+// Overwrite happens ONLY if equals() returns true!
+map.put("Aa", "Gamma");
+System.out.println("Aa after overwrite: " + map.get("Aa")); // "Gamma" (size still 2!)`,
     rubric: ['Confirms both stored with no overwrite', 'Explains equals() prevents overwriting'],
     tags: ['HashMap', 'Collisions', 'Scenario'],
   }),
@@ -232,13 +254,29 @@ System.out.println(map.get("BB")); // "Beta"`,
       '4. Otherwise → walk `e = e.next` sequentially checking `hash` + `==` / `equals()` (**`O(k)`** for bucket length `k`).',
       '5. Return `node.value` on match, or `null` if no node matches.',
     ].join('\n'),
-    codeSnippet: `// OpenJDK HashMap.getNode() short-circuit match condition:
-// 1. Check cached int hash FIRST (1 CPU instruction — super fast!)
-// 2. Check reference identity '==' SECOND (avoids calling equals() on same instance!)
-// 3. Call key.equals(node.key) ONLY if hashes matched and refs differed!
-if (e.hash == hash && ((k = e.key) == key || (key != null && key.equals(k)))) {
-    return e.value;
-}`,
+    codeSnippet: `// Inside OpenJDK HashMap.getNode(Object key):
+int hash = hash(key);
+Node<K, V> first = table[(table.length - 1) & hash];
+
+if (first != null) {
+    // Step 1: Fast path — check the very first node in the bucket!
+    if (first.hash == hash && (first.key == key || (key != null && key.equals(first.key)))) {
+        return first.value;
+    }
+    // Step 2: Bucket has more entries -> branch to Red-Black Tree OR linked list:
+    if (first.next != null) {
+        if (first instanceof TreeNode) {
+            return ((TreeNode<K, V>) first).getTreeNode(hash, key).value; // O(log n)!
+        }
+        // Walk linked list sequentially until hash + == / equals() matches:
+        for (Node<K, V> e = first.next; e != null; e = e.next) {
+            if (e.hash == hash && (e.key == key || (key != null && key.equals(e.key)))) {
+                return e.value;
+            }
+        }
+    }
+}
+return null; // Not found`,
     rubric: ['Traces bucket jump + fast hash/==/equals check', 'Distinguishes linked-list walk vs TreeNode search'],
     tags: ['HashMap', 'Collisions', 'Scenario'],
   }),
@@ -256,15 +294,22 @@ if (e.hash == hash && ((k = e.key) == key || (key != null && key.equals(k)))) {
       '  - **Case B (`table.length >= 64` AND bucket has ≥ 8 nodes):** Converts the bucket’s linked list into a **Red-Black Tree (`TreeNode`)**!',
       '- **Exact trigger count:** Inserting the **9th node** into a list of 8 (`binCount` starts at `0`, checks `binCount >= 7`).',
     ].join('\n'),
-    codeSnippet: `// Exact OpenJDK 8+ logic inside HashMap.putVal() & treeifyBin():
-// if (binCount >= TREEIFY_THRESHOLD - 1) // 0-indexed: 9th colliding node triggers!
-//     treeifyBin(tab, hash);
+    codeSnippet: `// Exact OpenJDK 8+ decision inside HashMap.putVal() and treeifyBin():
 //
-// treeifyBin():
-// if (tab == null || (n = tab.length) < MIN_TREEIFY_CAPACITY) // 64
-//     resize();   // Double capacity to spread keys first!
-// else
-//     /* convert chain to Red-Black Tree */;`,
+// In putVal():
+//   if (binCount >= TREEIFY_THRESHOLD - 1)   // 0-indexed: triggers on the 9th colliding node!
+//       treeifyBin(tab, hash);
+//
+// In treeifyBin(Node<K,V>[] tab, int hash):
+//   if (tab == null || (n = tab.length) < MIN_TREEIFY_CAPACITY) // 64
+//       resize();        // Table is small (< 64) -> DOUBLE capacity to spread keys out!
+//   else
+//       /* convert bucket linked list into a balanced Red-Black Tree! */;
+//
+// Trace example starting at capacity 16:
+//   - 9th key hits bucket 3 -> cap 16 < 64 -> RESIZES to 32 (NOT a tree yet!)
+//   - Still colliding at 32 -> cap 32 < 64 -> RESIZES to 64 (NOT a tree yet!)
+//   - Still >= 8 keys in 1 bucket at 64 -> NOW converts to Red-Black Tree!`,
     rubric: ['Distinguishes capacity < 64 (resizes!) vs capacity >= 64 (treeifies!)', 'Notes 9th node triggers treeifyBin()'],
     tags: ['HashMap', 'Collisions', 'Scenario', 'Trap'],
   }),
@@ -283,11 +328,16 @@ if (e.hash == hash && ((k = e.key) == key || (key != null && key.equals(k)))) {
       '  2. Inside `TreeNode.removeTreeNode()` when removals leave the tree too shallow/small.',
       '- **Why `6` instead of `7`?** **Hysteresis gap (`8` vs `6`)** stops rapid add/remove loops from thrashing between tree and list.',
     ].join('\n'),
-    codeSnippet: `// Lifecycle of a single hot bucket (table.length >= 64):
-//  1..8 entries  -> Linked List (Node)
-//  9th entry     -> TREEIFIES -> Red-Black Tree (TreeNode)
-//  removes/split -> stays Tree at 7..8 nodes
-//  <= 6 nodes    -> UNTREEIFIES -> back to plain Linked List (Node)!`,
+    codeSnippet: `// Full lifecycle of ONE hot bucket (assuming table.length >= 64):
+//
+//   1 .. 8 colliding entries  -> Singly Linked List (Node)
+//   9th colliding entry       -> TREEIFIES into Red-Black Tree (TreeNode) -> O(log n)
+//   shrinks to 7 or 8 entries -> STAYS a Red-Black Tree (prevents thrashing!)
+//   shrinks to <= 6 entries   -> UNTREEIFIES back into plain Linked List (Node)!
+//
+// Where untreeification happens in OpenJDK:
+//   1. TreeNode.split() during resize() -> if loCount <= 6 or hiCount <= 6, untreeify that half
+//   2. TreeNode.removeTreeNode()        -> if tree becomes small/shallow, untreeify!`,
     rubric: ['States UNTREEIFY_THRESHOLD = 6', 'Explains hysteresis gap (8 vs 6) + resize split / remove triggers'],
     tags: ['HashMap', 'Collisions', 'Scenario'],
   }),
@@ -333,8 +383,17 @@ record GoodKey(String tenantId, long orderId) {}`,
     mentalModel:
       'Even though `binCount` triggers `treeifyBin()`, **`table.length (32) < MIN_TREEIFY_CAPACITY (64)`**! So `HashMap` **resizes `32 → 64`** *instead of* building a Red-Black Tree right away. Only if a **10th colliding key** still leaves ≥ 8 nodes in one bucket *at capacity `64`* does it actually treeify!',
     answerMarkdown: 'Since `capacity (32) < 64`, `treeifyBin()` calls **`resize()`** to double the table from **`32` to `64`** instead of converting the bucket to a Red-Black Tree.',
-    codeSnippet: `// capacity = 32, bucket size hits 9:
-// treeifyBin() checks: if (tab.length < 64) resize(); -> table doubles to 64!`,
+    codeSnippet: `// Trace what happens when table.length == 32 and a 9th colliding key arrives:
+//
+//   TREEIFY_THRESHOLD    = 8
+//   MIN_TREEIFY_CAPACITY = 64
+//
+//   Step 1: binCount triggers treeifyBin(tab, hash)
+//   Step 2: treeifyBin checks: is tab.length (32) < 64?  YES!
+//   Step 3: Calls resize() -> table doubles 32 -> 64! (NO Red-Black Tree built yet!)
+//
+//   Why? Doubling the table is cheaper and usually spreads colliding keys apart.
+//   Only if the bucket STILL has >= 8 nodes when capacity >= 64 does it treeify!`,
     options: [
       { id: 'A', text: 'The bucket immediately becomes a Red-Black Tree' },
       { id: 'B', text: 'The table resizes from `32` to `64` instead of treeifying' },
@@ -354,9 +413,20 @@ record GoodKey(String tenantId, long orderId) {}`,
     mentalModel:
       'A classic deep-internals question! When `hash` ties and keys don’t implement `Comparable` (or `compareTo` returns `0`), OpenJDK calls **`tieBreakOrder(Object a, Object b)`**: first comparing **class names** (`a.getClass().getName().compareTo(...)`), and if both are the same class, comparing **`System.identityHashCode(a)` vs `System.identityHashCode(b)`**!',
     answerMarkdown: 'It calls **`tieBreakOrder(a, b)`**, which compares class names and then **`System.identityHashCode()`** to establish a deterministic left/right branch order.',
-    codeSnippet: `// OpenJDK HashMap.TreeNode.tieBreakOrder():
-// 1. Compare a.getClass().getName() vs b.getClass().getName()
-// 2. If same class: System.identityHashCode(a) <= System.identityHashCode(b) ? -1 : 1`,
+    codeSnippet: `// OpenJDK HashMap.TreeNode.tieBreakOrder(Object a, Object b):
+// Used ONLY when two keys in a Red-Black Tree have:
+//   (1) the exact same hash, AND
+//   (2) are NOT Comparable (or compareTo() returned 0), AND
+//   (3) are NOT equal according to equals()!
+static int tieBreakOrder(Object a, Object b) {
+    int d;
+    if (a == null || b == null ||
+        (d = a.getClass().getName().compareTo(b.getClass().getName())) == 0) {
+        // Same class -> deterministic tie-break via JVM identity hash code:
+        d = (System.identityHashCode(a) <= System.identityHashCode(b) ? -1 : 1);
+    }
+    return d;
+}`,
     options: [
       { id: 'A', text: 'It throws `ClassCastException` because keys must implement `Comparable`' },
       { id: 'B', text: 'It falls back to `tieBreakOrder()` using class name and `System.identityHashCode()`' },
@@ -376,8 +446,20 @@ record GoodKey(String tenantId, long orderId) {}`,
     mentalModel:
       'When the table is small (like `16` slots), `(n - 1) & hash` inspects **only the lowest 4 bits**! XORing the top 16 bits down (`h ^ (h >>> 16)`) lets **changes in the upper half of `hashCode()` influence bucket placement**, dramatically reducing collisions for patterned keys.',
     answerMarkdown: 'Bit spreading mixes the **upper 16 bits into the lower 16 bits** so keys that differ only in their high bits don’t all collide into the same bucket when `table.length` is small.',
-    codeSnippet: `// Without >>> 16: upper bits are completely thrown away by (15 & h)!
-// With    >>> 16: upper 16 bits XOR into lower 16 bits -> better bucket distribution!`,
+    codeSnippet: `// Example: two keys that differ ONLY in their UPPER 16 bits:
+int keyA = 0x0001_0005; // Lower 4 bits = 0101 (5)
+int keyB = 0x0002_0005; // Lower 4 bits = 0101 (5)
+int mask = 16 - 1;      // 0x0000_000F (ONLY looks at the lowest 4 bits!)
+
+// WITHOUT spreading (key ^ (key >>> 16)):
+System.out.println("No spread A: " + (mask & keyA)); // 5
+System.out.println("No spread B: " + (mask & keyB)); // 5  <-- COLLISION!
+
+// WITH spreading (key ^ (key >>> 16)):
+int spreadA = keyA ^ (keyA >>> 16);
+int spreadB = keyB ^ (keyB >>> 16);
+System.out.println("Spread A:    " + (mask & spreadA)); // 4
+System.out.println("Spread B:    " + (mask & spreadB)); // 7  <-- SPREAD APART!`,
     options: [
       { id: 'A', text: 'To encrypt keys for security against memory dumps' },
       { id: 'B', text: 'To mix upper 16 bits into lower bits and reduce bucket collisions when `table.length` is small' },
@@ -398,8 +480,15 @@ record GoodKey(String tenantId, long orderId) {}`,
       'Under a well-distributed `hashCode()` and default load factor `0.75`, bucket lengths follow a Poisson distribution (`λ ≈ 0.5`). The probability of reaching **8 entries** in one bucket is **`0.00000006`** (less than 1 in 10 million!) — so normal `HashMap`s almost *never* treeify; the Red-Black Tree acts purely as a **worst-case safety net** against poor hashes or HashDoS attacks!',
     answerMarkdown: 'With a good `hashCode()`, reaching 8 collisions in a bucket happens `< 1 in 10⁷` times (Poisson math). Treeification exists primarily as a **worst-case `O(log n)` safety net** against poor hashes or DoS attacks.',
     codeSnippet: `// Poisson probability of bucket length k at load factor 0.75 (from OpenJDK HashMap Javadoc):
-// k = 0: 0.6065  |  k = 1: 0.3033  |  k = 2: 0.0758
-// k = 8: 0.00000006  (< 1 in 10,000,000!)`,
+//   k = 0:  0.60653066   (~60.7% empty)
+//   k = 1:  0.30326533   (~30.3% single node)
+//   k = 2:  0.07581633   (~7.6%)
+//   k = 3:  0.01263606   (~1.3%)
+//   k = 8:  0.00000006   (< 1 in 10,000,000!)
+//
+// Takeaway:
+//   With a good hashCode(), buckets almost NEVER reach 8 entries!
+//   Java 8's Red-Black Tree is a safety net against bad hashCode() or HashDoS attacks.`,
     options: [
       { id: 'A', text: 'Most production `HashMap` buckets treeify as soon as `size > 8`' },
       { id: 'B', text: 'With a good `hashCode()`, buckets rarely reach 8 — the tree is a worst-case `O(log n)` safety net' },
