@@ -1,3 +1,4 @@
+import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
@@ -10,5 +11,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...SOLID_QUESTIONS,
   ...PBV_QUESTIONS,
   ...STRING_QUESTIONS,
+  ...IMMUTABLE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];

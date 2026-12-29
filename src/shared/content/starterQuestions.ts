@@ -8,46 +8,6 @@ const TS = '2026-12-29T05:30:00.000Z';
  */
 export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
   {
-    questionId: 'CJ-FND-005',
-    conceptId: 'core-java.java-fundamentals.immutable-classes',
-    trackId: 'core-java',
-    groupName: 'Java fundamentals',
-    difficulty: 'MEDIUM',
-    questionType: 'OPEN_ENDED',
-    question: 'How do you design a truly immutable class in Java — especially with mutable fields like `List`?',
-    hint: 'Cover `final` class, `private final` fields, AND defensive copies on BOTH input and output.',
-    mentalModel:
-      'Making fields `private final` isn’t enough if a field points to a mutable `List`. I make the class `final`, remove all setters, and defensively copy mutable objects both going **into** the constructor and coming **out** of getters.',
-    answerMarkdown: [
-      '1. Mark the class **`final`** so subclasses can’t override getters to return changing values.',
-      '2. Make all fields **`private final`** with **no setters**.',
-      '3. Copy mutable arguments in the constructor (`List.copyOf(tags)`).',
-      '4. Return unmodifiable/copied values from getters.',
-      '5. **Java 16+ tip:** `record` saves boilerplate, but is only *shallowly* immutable — still call `List.copyOf()` in the compact constructor!',
-    ].join('\n'),
-    codeSnippet: `public final class AuditEvent {
-    private final String actor;
-    private final List<String> tags;
-
-    public AuditEvent(String actor, List<String> tags) {
-        this.actor = Objects.requireNonNull(actor);
-        this.tags = List.copyOf(tags); // Defensive unmodifiable copy
-    }
-    public List<String> getTags() { return tags; }
-}`,
-    codeLang: 'java',
-    followUps: [],
-    rubric: ['final class + private final fields + no setters', 'Defensive copies on both input and output'],
-    options: [],
-    correctAnswers: [],
-    designStages: [],
-    tags: ['Immutability', 'Java17'],
-    sourceBatch: 'CJ-FND-CORE-V2',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
-  {
     questionId: 'CJ-FND-006',
     conceptId: 'core-java.java-fundamentals.equals-and-hashcode',
     trackId: 'core-java',
