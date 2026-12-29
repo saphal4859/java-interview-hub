@@ -66,15 +66,22 @@ export const MONITOR_INTERNALS_QUESTIONS: Question[] = [
       '- **`synchronized` is the syntax** that acquires that lock on entry and unconditionally releases it on exit (normal or exceptional).',
       '- **Key properties:** Mutual exclusion, **reentrant**, **non-fair** (no FIFO guarantee), non-interruptible while waiting, and establishes a JMM **happens-before** edge.',
     ].join('\n'),
-    codeSnippet: `// No separate Lock object needed — EVERY object already owns an intrinsic lock!
+    codeSnippet: `// Every single Java object already owns a built-in intrinsic lock (monitor lock).
+// You do NOT need to create "new ReentrantLock()" — just pass any object to synchronized!
 final Object intrinsicLock = new Object();
+int sharedCounter = 0;
 
-public void criticalWork() {
-    synchronized (intrinsicLock) { // Acquires intrinsic lock
-        // Exclusively owned by Thread.currentThread()
-        System.out.println("Holds lock? " + Thread.holdsLock(intrinsicLock)); // true
-    } // Automatically released on exit OR exception!
-}`,
+void incrementSafely() {
+    synchronized (intrinsicLock) { // 1. Acquires intrinsicLock's monitor (or waits if busy)
+        // Only ONE thread can be inside this block at a time!
+        System.out.println("Current thread holds lock? "
+                + Thread.holdsLock(intrinsicLock)); // prints: true
+        sharedCounter++;
+        // If an exception is thrown here, the JVM STILL releases intrinsicLock!
+    } // 2. Automatically releases intrinsicLock + flushes memory (happens-before)
+}
+
+// Note: outside the synchronized block, Thread.holdsLock(intrinsicLock) is false!`,
     rubric: ['Defines intrinsic lock per object', 'Connects directly to synchronized acquisition/release'],
     tags: ['Intrinsic Lock', 'synchronized', 'Fundamentals'],
   }),
@@ -93,17 +100,23 @@ public void criticalWork() {
       '3. **Entry Set (`_cxq` / `_EntryList`):** Queue of threads in **`BLOCKED`** waiting to acquire the monitor.',
       '4. **Wait Set (`_WaitSet`):** Queue of threads in **`WAITING` / `TIMED_WAITING`** parked via `obj.wait()`.',
     ].join('\n'),
-    codeSnippet: `// Visual architecture of a Java ObjectMonitor:
+    codeSnippet: `// Visual architecture of a Java ObjectMonitor (attached lazily to any object):
 //
-//   ┌───────────────────────────────────────────────┐
-//   │             Java Object Monitor               │
-//   │  _owner: Thread-A   |   _recursions: 2        │
-//   ├────────────────────────┬──────────────────────┤
-//   │  Entry Set (BLOCKED)   │  Wait Set (WAITING)  │
-//   │  - Thread-B            │  - Thread-D          │
-//   │  - Thread-C            │  - Thread-E          │
-//   └────────────────────────┴──────────────────────┘
-//   notify() moves a thread: Wait Set -> Entry Set (NOT straight to _owner!)`,
+//   +-----------------------------------------------+
+//   |              Java Object Monitor              |
+//   |  _owner: Thread-A    |   _recursions: 2       |  <-- Thread-A re-entered TWICE
+//   +------------------------+----------------------+
+//   |  Entry Set (BLOCKED)   |  Wait Set (WAITING)  |
+//   |  - Thread-B            |  - Thread-D          |  <-- D called obj.wait()
+//   |  - Thread-C            |  - Thread-E          |  <-- E called obj.wait()
+//   +------------------------+----------------------+
+//
+// Lifecycle trace:
+//   1. B tries synchronized(obj) while A owns it  --> B parked in Entry Set (BLOCKED)
+//   2. A calls obj.wait()                         --> A saves count=2, drops to 0, moves to Wait Set
+//   3. B enters synchronized(obj)                 --> B becomes _owner (_recursions=1)
+//   4. B calls obj.notify()                       --> Moves D from Wait Set -> Entry Set (NOT _owner!)
+//   5. B exits synchronized(obj)                  --> D competes in Entry Set to re-acquire lock!`,
     rubric: ['Names owner, recursion count, Entry Set, and Wait Set'],
     tags: ['Monitor', 'ObjectMonitor', 'Internals'],
   }),
@@ -124,12 +137,25 @@ public void criticalWork() {
       '1. Decrement recursion count.',
       '2. If count reaches **`0`**: emit **memory barrier** (JMM flush), clear `_owner = null`, and unpark a waiting thread from the Entry Set.',
     ].join('\n'),
-    codeSnippet: `// Reentrant entry/exit counter trace:
-synchronized (lock) {         // monitorenter: owner=T1, count: 0 -> 1 (acquire + Load-Acquire)
-    synchronized (lock) {     // monitorenter: owner==T1, count: 1 -> 2 (fast re-entry!)
-        sharedValue = 42;
-    }                         // monitorexit:  count: 2 -> 1 (still owned!)
-}                             // monitorexit:  count: 1 -> 0 (Store-Release + owner=null + wake Entry Set!)`,
+    codeSnippet: `// Step-by-step bytecode trace of monitorenter / monitorexit:
+final Object lock = new Object();
+int sharedValue = 0;
+
+void updateNested() {
+    synchronized (lock) {         // monitorenter: lock FREE -> owner=T1, count: 0 -> 1
+        // Load-Acquire barrier: T1 sees all writes made by the previous lock owner!
+        sharedValue = 10;
+
+        synchronized (lock) {     // monitorenter: owner == T1 -> reentrant! count: 1 -> 2
+            sharedValue = 42;     // Still owned exclusively by T1 (zero blocking!)
+        }                         // monitorexit:  count: 2 -> 1 (lock STILL held by T1!)
+
+        // Even if RuntimeException happens here, JVM's hidden exception handler
+        // executes monitorexit so lock is ALWAYS released!
+    }                             // monitorexit:  count: 1 -> 0
+                                  // Store-Release barrier: flushes sharedValue=42 to RAM
+                                  // Sets _owner = null & unparks a waiter from Entry Set!
+}`,
     rubric: ['Traces monitorenter (free/reentrant/contended) and monitorexit (count->0, barrier, wake)'],
     tags: ['monitorenter', 'monitorexit', 'Internals'],
   }),
@@ -149,17 +175,24 @@ synchronized (lock) {         // monitorenter: owner=T1, count: 0 -> 1 (acquire 
       '- **Note on Biased Locking:** Enabled in Java 6–14 for single-threaded locks, **deprecated in Java 15** and disabled by default because safepoint revocation overhead hurt modern multi-core workloads.',
       '- **Adaptive Spinning:** Contending threads spin briefly on CPU before parking in the OS kernel (since many locks are held only nanoseconds!).',
     ].join('\n'),
-    codeSnippet: `// HotSpot Mark Word lock-state escalation (modern JDK 17/21):
+    codeSnippet: `// HotSpot 64-bit object header Mark Word lock-state escalation (JDK 17 / 21):
 //
-//   Unlocked (01)
-//       │  Thread A enters (uncontended CAS)
-//       ▼
-//   Lightweight / Thin Lock (00)   [NO OS mutex syscall!]
-//       │  Thread B contends simultaneously!
-//       ▼
-//   Heavyweight ObjectMonitor (10) [OS mutex/futex + Entry Set + Wait Set]
+//   [1] Unlocked (tag bits: 01)
+//       Stores object identity hash code / GC age. No thread owns it.
+//          |
+//          |  Thread A enters synchronized(obj) alone -> fast atomic CAS!
+//          v
+//   [2] Lightweight / Thin Lock (tag bits: 00)
+//       Mark Word points to a lock record on Thread A's JVM stack.
+//       Cost: pure user-space CAS (~nanoseconds), ZERO OS mutex syscall!
+//          |
+//          |  Thread B enters while Thread A still holds it (real contention!)
+//          v
+//   [3] Heavyweight / Inflated Lock (tag bits: 10)
+//       Mark Word points to a C++ ObjectMonitor struct (OS mutex/futex).
+//       Thread B spins briefly (adaptive spinning), then parks in Entry Set (BLOCKED).
 //
-// Lock state escalates cleanly under contention — never loses mutual exclusion!`,
+// (Note: Biased Locking was deprecated in JDK 15 / JEP 374 due to revocation cost.)`,
     rubric: ['Explains Mark Word tag bits, thin CAS lock, and ObjectMonitor inflation'],
     tags: ['Mark Word', 'JVM', 'Lock Escalation'],
   }),
@@ -178,15 +211,23 @@ synchronized (lock) {         // monitorenter: owner=T1, count: 0 -> 1 (acquire 
       '- **Also true for:** `ReentrantLock` (hence the name!).',
     ].join('\n'),
     codeSnippet: `class ReentrantExample {
-    public synchronized void outer() {       // holdCount: 0 -> 1 (owner = current thread)
-        System.out.println("In outer()");
-        inner();                             // Same thread re-enters "this" monitor!
-    }                                        // holdCount: 1 -> 0 (released!)
+    // Both methods lock on the SAME intrinsic monitor: "this".
+    public synchronized void outer() {       // owner=T1, holdCount: 0 -> 1
+        System.out.println("In outer() - holdsLock=" + Thread.holdsLock(this));
+        inner();                             // Same thread T1 calls another synchronized method!
+        System.out.println("Back in outer() - STILL holds lock!");
+    }                                        // holdCount: 1 -> 0 (NOW released for other threads!)
 
-    public synchronized void inner() {       // holdCount: 1 -> 2 (NO deadlock!)
-        System.out.println("In inner()");
-    }                                        // holdCount: 2 -> 1 (still owned!)
-}`,
+    public synchronized void inner() {       // Checks: _owner == T1? YES!
+                                             // holdCount: 1 -> 2 (NO deadlock, NO blocking!)
+        System.out.println("In inner() - re-entered same monitor!");
+    }                                        // holdCount: 2 -> 1 (STILL owned by T1!)
+}
+
+// Output when T1 calls outer():
+//   In outer() - holdsLock=true
+//   In inner() - re-entered same monitor!
+//   Back in outer() - STILL holds lock!`,
     rubric: ['Defines per-thread ownership and recursion counter'],
     tags: ['Reentrancy', 'Monitor', 'Fundamentals'],
   }),
@@ -205,17 +246,22 @@ synchronized (lock) {         // monitorenter: owner=T1, count: 0 -> 1 (acquire 
       '  2. **Recursion:** A `synchronized` recursive method calling itself.',
       '  3. **Modular helpers:** One `synchronized` public method calling another `synchronized` helper on the same object.',
     ].join('\n'),
-    codeSnippet: `// Without reentrancy, THIS everyday OOP pattern would DEADLOCK IMMEDIATELY!
+    codeSnippet: `// REAL-WORLD OOP PATTERN: subclass synchronized method calls super.synchronizedMethod()!
 class Widget {
-    public synchronized void doWork() { System.out.println("Widget working"); }
+    public synchronized void doWork() {
+        // Locks on "this" (the LoggingWidget instance!)
+        System.out.println("Widget working...");
+    }
 }
 
 class LoggingWidget extends Widget {
     @Override
-    public synchronized void doWork() { // Acquires "this" (holdCount: 0 -> 1)
-        System.out.println("Logging...");
-        super.doWork();                 // Re-acquires SAME "this" (holdCount: 1 -> 2) -> NO deadlock!
-    }                                   // holdCount: 2 -> 1 -> 0 (released!)
+    public synchronized void doWork() { // Acquires "this" monitor (holdCount: 0 -> 1)
+        System.out.println("Before work: logging started");
+        super.doWork();                 // Re-acquires the EXACT SAME "this" (holdCount: 1 -> 2)
+                                        // If locks were NOT reentrant -> INSTANT SELF-DEADLOCK!
+        System.out.println("After work: logging finished");
+    }                                   // holdCount: 1 -> 0 (lock released!)
 }`,
     rubric: ['Gives inheritance super.method() and recursion examples'],
     tags: ['Reentrancy', 'OOP', 'Inheritance'],
@@ -234,13 +280,21 @@ class LoggingWidget extends Widget {
       '3. On each corresponding exit, it decrements `_recursions--`.',
       '4. The monitor is released to waiting threads **only when `_recursions == 0`**.',
     ].join('\n'),
-    codeSnippet: `// Recursive factorial with synchronized — acquires "this" N times safely!
+    codeSnippet: `// Recursive method guarded by synchronized — acquires "this" N times safely!
 class SyncFactorial {
     public synchronized long factorial(int n) {
-        if (n <= 1) return 1;
-        return n * factorial(n - 1); // Re-enters "this" N times (holdCount climbs to N, unwinds to 0!)
+        // Call n=4: _owner=T1, count: 0 -> 1
+        // Call n=3: _owner==T1 -> count: 1 -> 2
+        // Call n=2: _owner==T1 -> count: 2 -> 3
+        // Call n=1: _owner==T1 -> count: 3 -> 4 (base case returns 1)
+        if (n <= 1) {
+            return 1;
+        }
+        return n * factorial(n - 1);
+        // Unwinding decrements count: 4 -> 3 -> 2 -> 1 -> 0 (released ONLY at 0!)
     }
-}`,
+}
+// Other threads trying factorial() wait in Entry Set until the ENTIRE recursion finishes.`,
     rubric: ['Explains _owner == currentThread check and hold-count inc/dec'],
     tags: ['Reentrancy', 'Recursion'],
   }),
@@ -260,14 +314,23 @@ class SyncFactorial {
       '| **Can release lock & wait for signal?** | No (not by itself) | **Yes** (`wait()` / `notify()` / `notifyAll()`) |',
       '| **Java equivalent** | `ReentrantLock` *(alone)* | Every Java object (`synchronized` + `wait`/`notify`) or `ReentrantLock` + `Condition` |',
     ].join('\n'),
-    codeSnippet: `// Mutex alone (mutual exclusion only):
-lock.lock();
-try { /* critical section */ } finally { lock.unlock(); }
+    codeSnippet: `// Formula:  Monitor  =  Mutex (mutual exclusion)  +  Condition Waiting (Wait Set)
 
-// Monitor = Mutex + Condition waiting/signaling:
+// 1. MUTEX alone: only answers "who can enter right now?" (1 thread at a time)
+lock.lock();
+try {
+    balance += 100; // Exclusive access only — no built-in "wait until ready" here
+} finally {
+    lock.unlock();
+}
+
+// 2. MONITOR: mutual exclusion PLUS efficient condition sleeping & signaling!
 synchronized (monitor) {
-    while (!ready) monitor.wait(); // Releases mutex & waits in Wait Set!
-    monitor.notifyAll();           // Signals Wait Set!
+    while (!dataReady) {
+        monitor.wait();      // Releases mutex & sleeps in Wait Set (0% CPU!)
+    }
+    consumeData();
+    monitor.notifyAll();     // Moves waiting threads from Wait Set -> Entry Set!
 }`,
     rubric: ['States Monitor = Mutex + Condition Variable (Wait Set)'],
     tags: ['Monitor', 'Mutex', 'Comparison'],
@@ -288,11 +351,20 @@ synchronized (monitor) {
       '  - Holds threads that **voluntarily released** the monitor via `obj.wait()` / `wait(ms)`.',
       '  - Threads leave the Wait Set **only** on `notify()`, `notifyAll()`, timeout expiry, or `interrupt()` — moving into the **Entry Set** to re-acquire the monitor.',
     ].join('\n'),
-    codeSnippet: `// Exact thread movement between the two sets:
-//   Try synchronized(lock) while busy  --> Entry Set  (BLOCKED)
-//   Call lock.wait() while owning lock --> Wait Set   (WAITING)   [lock released!]
-//   Another thread calls lock.notify() --> Wait Set  --> Entry Set (BLOCKED)
-//   Owner exits synchronized(lock)     --> Entry Set --> Owner     (RUNNABLE)`,
+    codeSnippet: `// Exact thread movement between a monitor's two queues:
+//
+//   Step 1: Thread B tries synchronized(lock) while A owns it
+//           --> B enters ENTRY SET  (state: BLOCKED)
+//
+//   Step 2: Owner A sees condition is false and calls lock.wait()
+//           --> A releases lock & enters WAIT SET  (state: WAITING)
+//
+//   Step 3: Thread B acquires lock, updates condition, calls lock.notify()
+//           --> A moves WAIT SET --> ENTRY SET  (state: BLOCKED)
+//           --> IMPORTANT: A does NOT run yet because B STILL owns the lock!
+//
+//   Step 4: Thread B exits synchronized(lock)
+//           --> Lock becomes free; A competes in ENTRY SET --> becomes _owner (RUNNABLE)!`,
     rubric: ['Distinguishes Entry Set (BLOCKED) vs Wait Set (WAITING) and notify transfer'],
     tags: ['Entry Set', 'Wait Set', 'Monitor'],
   }),
@@ -311,15 +383,25 @@ synchronized (monitor) {
       '4. **Re-acquisition:** After `notify()`/`notifyAll()`/timeout/interrupt, enters **Entry Set (`BLOCKED`)** until monitor is re-acquired.',
       '5. **Restores hold count:** Sets recursion count back to saved `N` and returns (or throws `InterruptedException` with cleared flag).',
     ].join('\n'),
-    codeSnippet: `Object lock = new Object();
+    codeSnippet: `final Object lock = new Object();
+boolean ready = false;
 
-synchronized (lock) {       // holdCount = 1
-    synchronized (lock) {   // holdCount = 2
-        // Saves holdCount=2, temporarily drops live count to 0, releases monitor!
-        lock.wait(100);
-        // Monitor re-acquired! holdCount is RESTORED to 2!
-    }                       // holdCount = 1
-}                           // holdCount = 0 (unlocked)`,
+void awaitWithNestedLock() throws InterruptedException {
+    synchronized (lock) {           // holdCount: 0 -> 1
+        synchronized (lock) {       // holdCount: 1 -> 2
+            while (!ready) {
+                // WAIT() MAGIC:
+                //   1. Saves exact holdCount (2)
+                //   2. Drops live holdCount ALL THE WAY to 0 (fully releases lock!)
+                //   3. Parks this thread in Wait Set (WAITING)
+                lock.wait(100);
+                //   4. On notify/timeout: enters Entry Set (BLOCKED), re-acquires lock
+                //   5. Restores exact saved holdCount back to 2 before returning!
+            }
+            System.out.println("Resumed with lock STILL held twice!");
+        }                           // holdCount: 2 -> 1
+    }                               // holdCount: 1 -> 0 (released!)
+}`,
     rubric: ['Explains full release, re-acquisition via BLOCKED, and hold-count save/restore'],
     tags: ['wait()', 'Monitor', 'Reentrancy'],
   }),
@@ -340,10 +422,19 @@ synchronized (lock) {       // holdCount = 1
       '| **CPU cost** | Very low | Higher (kernel transition + wake-up) |',
       '| **Wait/Notify support** | Inflates automatically if `wait()` is called | Full `Entry Set` + `Wait Set` |',
     ].join('\n'),
-    codeSnippet: `// Automatic HotSpot escalation (zero code changes needed!):
-// 1. Thread A enters synchronized(obj) alone        -> Lightweight CAS lock (nanoseconds!)
-// 2. Thread B enters while Thread A still holds it  -> Inflates to Heavyweight ObjectMonitor!
-// 3. Thread A calls obj.wait()                      -> Also inflates to ObjectMonitor!`,
+    codeSnippet: `// Automatic HotSpot lock escalation (zero code changes required from you!):
+final Object shared = new Object();
+
+// Scenario 1: Thread A enters synchronized(shared) alone (uncontended)
+//   -> Mark Word uses LIGHTWEIGHT (THIN) LOCK: fast user-space CAS (~5-15ns).
+//   -> Zero OS kernel syscall, zero context switch!
+
+// Scenario 2: Thread B enters synchronized(shared) while A still holds it
+//   -> Real contention! HotSpot INFLATES shared's Mark Word to a HEAVYWEIGHT
+//      C++ ObjectMonitor backed by OS mutex/futex so B sleeps instead of burning CPU.
+
+// Scenario 3: Thread A calls shared.wait()
+//   -> Also inflates to ObjectMonitor (because Wait Set lives inside ObjectMonitor!).`,
     rubric: ['Distinguishes user-space CAS thin lock vs OS mutex ObjectMonitor'],
     tags: ['Lightweight Lock', 'Heavyweight Lock', 'HotSpot'],
   }),
@@ -363,15 +454,20 @@ synchronized (lock) {       // holdCount = 1
       '  3. **Context-switch overhead:** Parking/unparking threads burns kernel CPU and trashes L1/L2 caches.',
       '  4. **Thread pool exhaustion:** Blocked request threads can saturate Tomcat/Executor pools.',
     ].join('\n'),
-    codeSnippet: `// High contention (BAD): 64 threads serialized behind 1 coarse lock!
-public synchronized Result handleRequest(Req req) {
-    return slowDatabaseOrHttpCall(req); // Holding lock during I/O destroys throughput!
+    codeSnippet: `// WITHOUT proper lock scoping (HIGH CONTENTION - BAD):
+// 64 request threads serialize single-file behind ONE coarse monitor during slow I/O!
+public synchronized Result handleRequestBad(Req req) {
+    Result r = callRemoteDatabase(req);  // 50ms I/O while holding lock -> kills throughput!
+    totalRequests++;                     // Only THIS line actually needed synchronization
+    return r;
 }
 
-// Low contention (GOOD): move I/O out of lock; use ConcurrentHashMap / LongAdder!
+// WITH I/O moved outside + lock-free counter (LOW CONTENTION - GOOD):
+private final LongAdder totalRequestsAdder = new LongAdder();
+
 public Result handleRequestFast(Req req) {
-    Result r = slowDatabaseOrHttpCall(req); // Parallel across ALL 64 threads!
-    metrics.increment();                    // Lock-free LongAdder!
+    Result r = callRemoteDatabase(req);  // All 64 threads run I/O IN PARALLEL!
+    totalRequestsAdder.increment();      // Striped, contention-free counter!
     return r;
 }`,
     rubric: ['Defines contention and explains Amdahl law, latency, context switches, pool exhaustion'],
@@ -389,15 +485,23 @@ public Result handleRequestFast(Req req) {
       '- It **re-acquires (re-enters) the lock immediately** — it does **NOT** block.',
       '- The monitor’s **recursion/hold count** increments from `1 → 2`, then decrements back `2 → 1 → 0` as both methods return.',
     ].join('\n'),
-    codeSnippet: `class Service {
-    public synchronized void step1() { // holdCount: 0 -> 1
-        step2();                       // Same thread, same "this" -> NOT blocked!
-    }                                  // holdCount: 1 -> 0 (released)
+    codeSnippet: `class OrderService {
+    // Both methods lock on the SAME intrinsic monitor: "this".
+    public synchronized void placeOrder() { // 1. Acquires "this" (holdCount: 0 -> 1)
+        System.out.println("Step 1: Order validated");
+        deductInventory();                  // 2. Same thread, same "this" -> NOT blocked!
+        System.out.println("Step 3: Order confirmed");
+    }                                       // 4. holdCount: 1 -> 0 (released!)
 
-    public synchronized void step2() { // holdCount: 1 -> 2
-        System.out.println("Executed step2 safely!");
-    }                                  // holdCount: 2 -> 1
-}`,
+    public synchronized void deductInventory() { // 3. Re-enters "this" (holdCount: 1 -> 2)
+        System.out.println("Step 2: Inventory deducted safely");
+    }                                            //    holdCount: 2 -> 1 (still owned!)
+}
+
+// Output:
+//   Step 1: Order validated
+//   Step 2: Inventory deducted safely
+//   Step 3: Order confirmed`,
     rubric: ['States thread re-enters safely without blocking via hold count'],
     tags: ['Scenario', 'Reentrancy'],
   }),
@@ -414,13 +518,18 @@ public Result handleRequestFast(Req req) {
       '- Only when the **recursion/hold count reaches `0`** is the monitor freed for another thread in the Entry Set.',
       '- *(Special case: `obj.wait()` temporarily drops all `N` holds to `0` while waiting and restores `N` when resuming.)*',
     ].join('\n'),
-    codeSnippet: `synchronized (lock) {         // count = 1
-    synchronized (lock) {     // count = 2
-        synchronized (lock) { // count = 3
-            // ...
-        }                     // count = 2 (other threads STILL BLOCKED!)
-    }                         // count = 1 (other threads STILL BLOCKED!)
-}                             // count = 0 -> NOW another thread can acquire "lock"!`,
+    codeSnippet: `final Object lock = new Object();
+
+// Thread A enters the SAME lock 3 nested times:
+synchronized (lock) {             // holdCount: 0 -> 1 (Thread A owns lock)
+    synchronized (lock) {         // holdCount: 1 -> 2
+        synchronized (lock) {     // holdCount: 2 -> 3
+            System.out.println("Inside level 3 (count=3)");
+        }                         // holdCount: 3 -> 2 (other threads STILL BLOCKED!)
+        System.out.println("Back in level 2 (count=2)");
+    }                             // holdCount: 2 -> 1 (other threads STILL BLOCKED!)
+    System.out.println("Back in level 1 (count=1)");
+}                                 // holdCount: 1 -> 0 -> NOW Thread B can acquire lock!`,
     rubric: ['States N matching releases until count reaches 0', 'Notes wait() exception'],
     tags: ['Scenario', 'Reentrancy'],
   }),
@@ -441,12 +550,23 @@ public Result handleRequestFast(Req req) {
       '4. Thread B exits `synchronized(obj)` → releases monitor.',
       '5. Thread A **re-acquires the monitor** (and wins CPU time) → returns from `wait()` (`RUNNABLE`).',
     ].join('\n'),
-    codeSnippet: `// Timeline:
-// t=1: Thread A calls obj.wait()      -> Wait Set (WAITING), monitor FREE
-// t=2: Thread B enters synchronized   -> B owns monitor
-// t=3: Thread B calls obj.notify()    -> A moves Wait Set -> Entry Set (BLOCKED!)
-// t=4: Thread B exits synchronized    -> monitor FREE
-// t=5: Thread A re-acquires monitor   -> A resumes right after obj.wait()!`,
+    codeSnippet: `// Step-by-step handoff timeline between Thread A and Thread B:
+final Object obj = new Object();
+boolean ready = false;
+
+// t=1: Thread A enters synchronized(obj) and sees ready == false
+//      Thread A calls obj.wait()      -> Releases lock, enters WAIT SET (WAITING)
+//
+// t=2: Thread B enters synchronized(obj) -> B becomes _owner
+//      Thread B sets ready = true
+//
+// t=3: Thread B calls obj.notify()    -> Moves A from WAIT SET -> ENTRY SET (BLOCKED!)
+//                                        A CANNOT run yet — B STILL holds the lock!
+//
+// t=4: Thread B exits synchronized(obj) -> Lock released (_owner = null)
+//
+// t=5: Thread A wins ENTRY SET competition -> Re-acquires lock -> returns from obj.wait()
+//      Thread A re-checks while (!ready) -> false -> proceeds safely!`,
     rubric: ['Traces full 5-step sequence with Entry Set BLOCKED phase'],
     tags: ['Scenario', 'wait()', 'notify()', 'Monitor'],
   }),
@@ -463,10 +583,19 @@ public Result handleRequestFast(Req req) {
       '- They wait efficiently (off CPU) after brief adaptive spinning.',
       '- When the owner exits (`monitorexit`), one contender acquires the monitor — **non-fair** (no FIFO ordering guaranteed!).',
     ].join('\n'),
-    codeSnippet: `// 5 threads call shared.process() simultaneously:
-// - 1 thread  -> owns monitor (RUNNABLE)
-// - 4 threads -> Entry Set    (BLOCKED)
-// When owner finishes, 1 of the 4 (not guaranteed FIFO!) becomes owner.`,
+    codeSnippet: `// Suppose 5 threads call shared.process() at the exact same instant:
+class SharedTask {
+    public synchronized void process() {
+        // Only 1 thread enters here (RUNNABLE)
+        // Other 4 threads wait in Entry Set (Thread.State.BLOCKED, 0% CPU!)
+        System.out.println(Thread.currentThread().getName() + " owns monitor");
+    }
+}
+
+// When the owner exits process():
+//   - JVM wakes 1 contender from the Entry Set.
+//   - synchronized is NON-FAIR: the thread that arrived first is NOT guaranteed
+//     to go next! A newly arriving thread can even barge ahead of older waiters.`,
     rubric: ['Mentions Entry Set, BLOCKED state, and non-fair acquisition'],
     tags: ['Scenario', 'Entry Set', 'BLOCKED'],
   }),
@@ -483,10 +612,18 @@ public Result handleRequestFast(Req req) {
       '- For nested acquisitions, each exited `synchronized` frame decrements `_recursions` until it reaches `0` and clears `_owner`.',
       '- Waiting threads in the Entry Set can then acquire the monitor cleanly.',
     ].join('\n'),
-    codeSnippet: `synchronized (lock) {
-    // Throw unchecked exception:
-    throw new IllegalStateException("Failure!");
-} // Hidden monitorexit runs -> _owner cleared -> next thread in Entry Set acquires lock!`,
+    codeSnippet: `final Object lock = new Object();
+
+void riskyNestedWork() {
+    synchronized (lock) {             // holdCount: 0 -> 1
+        synchronized (lock) {         // holdCount: 1 -> 2
+            throw new IllegalStateException("Boom!"); // Unchecked exception!
+        } // Hidden exception-handler monitorexit runs -> holdCount: 2 -> 1
+    }     // Hidden exception-handler monitorexit runs -> holdCount: 1 -> 0!
+          // _owner cleared to null + JMM flush + wakes next thread in Entry Set!
+}
+
+// Other threads waiting on lock do NOT deadlock — they acquire lock cleanly!`,
     rubric: ['Confirms automatic release via monitorexit exception handler'],
     tags: ['Scenario', 'Exception', 'Monitor'],
   }),
@@ -503,11 +640,20 @@ public Result handleRequestFast(Req req) {
       '- **Release order (LIFO):** `lockB` is released first when the inner block exits; `lockA` is released when the outer block exits.',
       '- **Deadlock warning:** Always acquire multiple distinct locks in a **consistent global order** across all threads.',
     ].join('\n'),
-    codeSnippet: `synchronized (lockA) {          // Holds: [lockA]
-    synchronized (lockB) {      // Holds: [lockA, lockB]
-        // Both Thread.holdsLock(lockA) AND Thread.holdsLock(lockB) are TRUE!
-    }                           // Releases lockB -> Holds: [lockA]
-}                               // Releases lockA -> Holds: []`,
+    codeSnippet: `final Object lockA = new Object();
+final Object lockB = new Object();
+
+void acquireBothSafely() {
+    synchronized (lockA) {          // Holds: [lockA]
+        System.out.println("Holds A? " + Thread.holdsLock(lockA)); // true
+        synchronized (lockB) {      // Holds: [lockA, lockB]  (lockA is NOT released!)
+            System.out.println("Holds A? " + Thread.holdsLock(lockA)
+                    + ", Holds B? " + Thread.holdsLock(lockB));    // true, true
+        }                           // Releases lockB FIRST (LIFO!) -> Holds: [lockA]
+        System.out.println("After inner: Holds A? " + Thread.holdsLock(lockA)
+                + ", Holds B? " + Thread.holdsLock(lockB));        // true, false
+    }                               // Releases lockA LAST  (LIFO!) -> Holds: []
+}`,
     rubric: ['States both locks held simultaneously and LIFO release order'],
     tags: ['Scenario', 'Nested Locks', 'Monitor'],
   }),
@@ -531,10 +677,17 @@ public Result handleRequestFast(Req req) {
       '4. **Read-write separation:** `ReentrantReadWriteLock` or `StampedLock` for read-heavy workloads.',
       '5. **Lock-free:** `Atomic*` or immutable `volatile` snapshot swaps.',
     ].join('\n'),
-    codeSnippet: `# Profile exact monitor contention in production with minimal overhead:
+    codeSnippet: `# Step 1: Capture a 30-second low-overhead JFR lock-contention recording
 jcmd <PID> JFR.start name=locks duration=30s filename=locks.jfr
-# Or quick snapshot of BLOCKED threads:
-jcmd <PID> Thread.print | grep -A 3 "BLOCKED"`,
+# Open locks.jfr in JDK Mission Control -> check "Lock Instances" / "Java Monitor Blocked"
+
+# Step 2: Quick live snapshot of BLOCKED threads right now
+jcmd <PID> Thread.print | grep -A 5 "BLOCKED"
+
+# Look for many threads showing:
+#   java.lang.Thread.State: BLOCKED (on object monitor)
+#     - waiting to lock <0x000000076ab12340> (a com.app.OrderService)
+# Then shrink that synchronized block, move I/O outside, or switch to ConcurrentHashMap!`,
     rubric: ['Names profiling tools (jstack, JFR, async-profiler)', 'Lists 4+ concrete contention-reduction techniques'],
     tags: ['Scenario', 'Lock Contention', 'JFR', 'Performance'],
   }),
@@ -588,8 +741,13 @@ public static void transferSafe(Account from, Account to, int amount) {
       { id: 'D', text: 'Only used for static synchronized methods.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// JEP 374 (Java 15): -XX:+UseBiasedLocking deprecated & disabled by default!
-// Modern HotSpot moves directly: Unlocked -> Lightweight (CAS) -> Heavyweight (ObjectMonitor).`,
+    codeSnippet: `// JEP 374 (Java 15): Biased Locking deprecated & disabled by default!
+// JVM flag -XX:+UseBiasedLocking was removed in newer JDKs.
+//
+// Modern HotSpot lock progression (JDK 17 / 21):
+//   Unlocked (01)
+//     --> Lightweight / Thin Lock (00)   [fast CAS on uncontended locks]
+//     --> Heavyweight ObjectMonitor (10) [OS mutex/futex on real contention]`,
     rubric: ['Knows Biased Locking was deprecated in JDK 15'],
     tags: ['MCQ', 'Biased Locking', 'JVM'],
   }),
@@ -610,12 +768,17 @@ public static void transferSafe(Account from, Account to, int amount) {
       { id: 'D', text: 'Lock Striping' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `// Example: local StringBuffer never escapes this method -> JIT applies LOCK ELISION!
+    codeSnippet: `// LOCK ELISION (via JIT Escape Analysis):
+// Local StringBuffer NEVER escapes join() -> no other thread can EVER see it!
 public String join(String a, String b) {
-    StringBuffer sb = new StringBuffer(); // synchronized methods, local-only!
-    sb.append(a).append(b);               // JIT removes synchronized completely!
+    StringBuffer sb = new StringBuffer(); // synchronized methods!
+    sb.append(a);                         // JIT proves sb is thread-local
+    sb.append(b);                         // -> REMOVES synchronized locks completely!
     return sb.toString();
-}`,
+}
+
+// Contrast with LOCK COARSENING (merges adjacent synchronized blocks into ONE):
+// for (...) { synchronized (lock) { ... } }  -->  synchronized (lock) { for (...) { ... } }`,
     rubric: ['Distinguishes Lock Elision vs Lock Coarsening'],
     tags: ['MCQ', 'JIT', 'Lock Elision'],
   }),
@@ -636,7 +799,19 @@ public String join(String a, String b) {
       { id: 'D', text: 'Drops to 0 and stays at 1 on return.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// holdCount = 3 -> lock.wait() -> live holdCount = 0 while WAITING -> restored to 3 on return!`,
+    codeSnippet: `final Object lock = new Object();
+
+synchronized (lock) {           // holdCount = 1
+    synchronized (lock) {       // holdCount = 2
+        synchronized (lock) {   // holdCount = 3
+            // 1. Saves holdCount = 3 internally
+            // 2. Drops live holdCount ALL THE WAY to 0 (so other threads CAN enter!)
+            // 3. Enters Wait Set (WAITING)
+            lock.wait();
+            // 4. Re-acquires lock & restores holdCount back to 3!
+        }                       // holdCount = 2
+    }                           // holdCount = 1
+}                               // holdCount = 0 (unlocked!)`,
     rubric: ['Knows wait() fully unlocks all recursive holds and restores exact count'],
     tags: ['MCQ', 'wait()', 'Reentrancy', 'Trap'],
   }),
@@ -657,14 +832,23 @@ public String join(String a, String b) {
       { id: 'D', text: 'ReentrantLock is completely lock-free on Virtual Threads.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// In Java 21 Virtual Threads: prefer ReentrantLock around blocking I/O to avoid carrier pinning!
+    codeSnippet: `// AVOID in Java 21 Virtual Threads: blocking I/O inside synchronized pins carrier OS thread!
+synchronized (this) {
+    callBlockingHttpApi(); // Carrier OS thread is BLOCKED (pinned!) until HTTP finishes!
+}
+
+// PREFER in Java 21 Virtual Threads: ReentrantLock lets the virtual thread UNMOUNT cleanly!
 private final ReentrantLock lock = new ReentrantLock();
-lock.lock();
-try {
-    callBlockingHttpApi(); // Virtual thread unmounts cleanly!
-} finally {
-    lock.unlock();
-}`,
+
+void callApiSafely() {
+    lock.lock();
+    try {
+        callBlockingHttpApi(); // Virtual thread unmounts -> carrier runs other virtual threads!
+    } finally {
+        lock.unlock();
+    }
+}
+// (Note: JDK 24 / JEP 491 fixes synchronized pinning on virtual threads!)`,
     rubric: ['Explains Java 21 virtual thread pinning and JDK 24 JEP 491'],
     tags: ['MCQ', 'Virtual Threads', 'synchronized', 'Java 21'],
   }),

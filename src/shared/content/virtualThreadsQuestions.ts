@@ -160,11 +160,11 @@ Thread.ofVirtual().start(() -> {
       '- **Work-stealing** balances ready virtual threads across carrier threads.',
       '- **Cooperative (not preemptive):** Yielding happens automatically at blocking JDK points (I/O, sleep, locks, queues).',
     ].join('\n'),
-    codeSnippet: `// JVM flags to inspect/tune the virtual thread scheduler (Java 21):
-// -Djdk.virtualThreadScheduler.parallelism=8
-// -Djdk.virtualThreadScheduler.maxPoolSize=256
-// -Djdk.virtualThreadScheduler.minRunnable=1
-// -Djdk.tracePinnedThreads=full   (prints stack trace whenever a carrier is pinned!)`,
+    codeSnippet: `// JVM flags to inspect & tune the Java 21 virtual thread scheduler:
+//   -Djdk.virtualThreadScheduler.parallelism=8     // Default: Runtime.availableProcessors()
+//   -Djdk.virtualThreadScheduler.maxPoolSize=256   // Cap for carrier compensation threads
+//   -Djdk.virtualThreadScheduler.minRunnable=1     // Min unblocked carriers
+//   -Djdk.tracePinnedThreads=full                  // Prints stack trace on carrier pinning!`,
     rubric: [
       'Identifies dedicated FIFO ForkJoinPool separate from commonPool()',
       'Mentions availableProcessors() default and work-stealing',
@@ -256,14 +256,18 @@ virt.join();`,
       '- Context switching happens in **user space** (JVM), avoiding costly OS kernel transitions.',
       '- **Important nuance:** Virtual threads increase **concurrency & throughput (req/s)** when waiting on I/O — they do **not** make a single HTTP/DB call faster!',
     ].join('\n'),
-    codeSnippet: `// Fan-out 5,000 independent HTTP calls simultaneously without reactive WebClient code:
+    codeSnippet: `// Fan-out 5,000 independent blocking HTTP calls simultaneously:
+// Each blocking httpClient.get(url) UNMOUNTS its virtual thread onto the heap!
 try (ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor()) {
     List<Future<String>> futures = urls.stream()
-        .map(url -> exec.submit(() -> httpClient.get(url))) // Blocking call unmounts VT!
+        .map(url -> exec.submit(() -> httpClient.get(url)))
         .toList();
-    // All 5,000 requests are in flight concurrently on just ~8 OS carrier threads!
+
+    // All 5,000 requests stay in flight concurrently on just ~8 OS carrier threads!
     List<String> responses = new ArrayList<>();
-    for (Future<String> f : futures) responses.add(f.get());
+    for (Future<String> f : futures) {
+        responses.add(f.get());
+    }
 }`,
     rubric: [
       'Explains unmounting during blocking I/O frees carrier threads',
@@ -285,11 +289,13 @@ try (ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor()) {
       '- **Risk:** Spawning thousands of CPU-heavy virtual threads adds scheduling overhead and can **starve I/O virtual threads** sharing the carrier `ForkJoinPool`!',
       '- **Better choice:** `ThreadPoolExecutor` / `ForkJoinPool` sized to **`N_cpu` (or `N_cpu + 1`)**.',
     ].join('\n'),
-    codeSnippet: `// CPU-bound work (e.g., password hashing, compression): use fixed platform pool!
+    codeSnippet: `// CPU-bound work (password hashing, video encoding, compression):
+// NEVER unmounts -> keep a fixed PLATFORM thread pool sized to CPU cores!
 int cores = Runtime.getRuntime().availableProcessors();
 ExecutorService cpuPool = Executors.newFixedThreadPool(cores);
 
-// I/O-bound work (e.g., REST API, DB queries, file/socket calls): use virtual threads!
+// I/O-bound work (REST APIs, DB queries, file/socket calls):
+// Unmounts cleanly on blocking calls -> use VIRTUAL threads (one per task)!
 ExecutorService ioExecutor = Executors.newVirtualThreadPerTaskExecutor();`,
     rubric: [
       'States virtual threads are NOT ideal for CPU-bound work',
@@ -382,13 +388,15 @@ synchronized (this) {
       '- **Alternatives:** Prefer immutable thread-safe singletons, explicit parameter passing, or **`ScopedValue`** (Java 21 preview / Java 25 final).',
     ].join('\n'),
     codeSnippet: `// WITHOUT fix (anti-pattern on virtual threads!):
-// 100,000 concurrent VTs * 1 MB buffer = 100 GB RAM + ZERO reuse!
-private static final ThreadLocal<byte[]> BUFFER = ThreadLocal.withInitial(() -> new byte[1024 * 1024]);
+// 100,000 concurrent VTs * 1 MB buffer = 100 GB Heap RAM + ZERO reuse!
+private static final ThreadLocal<byte[]> BUFFER =
+    ThreadLocal.withInitial(() -> new byte[1024 * 1024]);
 
-// WITH fix: allocate per-operation or use a shared thread-safe / ScopedValue context
-// Example with ScopedValue (immutable, auto-cleaned when scope exits):
-// static final ScopedValue<String> TRACE_ID = ScopedValue.newInstance();
-// ScopedValue.where(TRACE_ID, "req-123").run(() -> handleRequest());`,
+// WITH fix:
+//   1. Share immutable thread-safe objects (e.g., DateTimeFormatter)
+//   2. Pass context explicitly as method params
+//   3. Use ScopedValue (Java 21 preview / Java 25 final) for immutable request context:
+//        ScopedValue.where(TRACE_ID, "req-123").run(() -> handleRequest());`,
     rubric: [
       'Notes ThreadLocal works functionally on virtual threads',
       'Explains memory explosion and loss of caching/reuse benefit',
@@ -453,9 +461,10 @@ try (ExecutorService exec = Executors.newVirtualThreadPerTaskExecutor()) {
 // application.properties:
 //   spring.threads.virtual.enabled=true
 
-// Programmatic JDK HTTP server / custom executor:
+// Programmatic JDK HTTP server using one virtual thread per request:
 try (ExecutorService vExec = Executors.newVirtualThreadPerTaskExecutor()) {
     server.setExecutor(vExec);
+    // Remember: Tomcat's 200-thread cap is gone -> protect DB with HikariCP + Semaphore!
 }`,
     rubric: [
       'Explains memory & Tomcat thread-cap scalability gain',
@@ -501,11 +510,12 @@ try (ExecutorService vExec = Executors.newVirtualThreadPerTaskExecutor()) {
       '- **What they DO help:** Your JVM no longer wastes OS threads while waiting for the DB to respond.',
       '- **How to actually raise DB throughput:** Indexing, query optimization, HikariCP sizing, read replicas, caching, and batching.',
     ].join('\n'),
-    codeSnippet: `// Virtual threads keep the APP scalable while HikariCP protects the DB:
-// Suppose DB handles 30 concurrent queries optimally:
+    codeSnippet: `// Virtual threads keep the APP cheap while waiting — HikariCP protects the DB!
+// Example: Database handles ~30 concurrent queries optimally:
 //   - HikariCP maximumPoolSize = 30
-//   - 5,000 incoming virtual threads can wait cheaply without crashing JVM RAM
-//   - Note: tune connectionTimeout carefully so overload fails fast (503)!`,
+//   - HikariCP connectionTimeout = 2000ms (fail fast instead of queuing forever!)
+//   - 5,000 incoming virtual threads wait unmounted (~few KB heap each!)
+//   - Real DB throughput gains still require indexing, query tuning & caching!`,
     rubric: [
       'Clearly answers No',
       'Explains DB remains the bottleneck (CPU/locks/connections/disk)',
@@ -557,11 +567,14 @@ try {
       '- **Why:** Pure CPU tasks never block/unmount, and hardware core count is unchanged. Virtual threads only add minor scheduling overhead.',
       '- **Side risk:** Heavy CPU tasks on virtual threads can starve I/O virtual threads sharing the same carrier `ForkJoinPool`.',
     ].join('\n'),
-    codeSnippet: `// Use platform pool for CPU-bound math/crypto/compression:
-ExecutorService cpuPool = Executors.newFixedThreadPool(
-    Runtime.getRuntime().availableProcessors()
-);
-// Reserve Executors.newVirtualThreadPerTaskExecutor() for blocking I/O!`,
+    codeSnippet: `// CPU-bound work (math, crypto, JSON parsing at 100% CPU) NEVER unmounts!
+// Keep a fixed platform pool sized to availableProcessors():
+int cores = Runtime.getRuntime().availableProcessors();
+try (ExecutorService cpuPool = Executors.newFixedThreadPool(cores)) {
+    Future<Long> hash = cpuPool.submit(() -> computeHeavyHash());
+    System.out.println("Result: " + hash.get());
+}
+// Reserve Executors.newVirtualThreadPerTaskExecutor() for blocking I/O workloads!`,
     rubric: [
       'Answers No (same or slightly slower)',
       'Explains no unmounting and fixed hardware core count',
@@ -581,13 +594,13 @@ ExecutorService cpuPool = Executors.newFixedThreadPool(
       '- **Severe GC pressure:** Short-lived virtual threads allocate and discard huge objects on every request (zero caching reuse).',
       '- **How to fix:** Replace with **shared thread-safe singletons** (`DateTimeFormatter`), **explicit parameters**, a **bounded object pool** (if truly expensive), or **`ScopedValue`** (for immutable request-scoped metadata).',
     ].join('\n'),
-    codeSnippet: `// Memory math:
-// Platform pool (200 threads) * 2 MB ThreadLocal  = 400 MB
-// Virtual threads (50,000 req) * 2 MB ThreadLocal = 100 GB -> OOM!
-
-// Safe replacement for request-scoped metadata (traceId, userId):
-// Pass explicitly in method params, OR use ScopedValue (immutable, zero leak)!
-record RequestContext(String traceId, String userId) {}`,
+    codeSnippet: `// Memory math illustrating why heavy ThreadLocals break under virtual threads:
+//   Platform pool (200 threads)   * 2 MB ThreadLocal =   400 MB RAM (reused!)
+//   Virtual threads (50,000 reqs) * 2 MB ThreadLocal = 100,000 MB (100 GB -> OOM!)
+//
+// Safe replacement for immutable request-scoped context (traceId, userId):
+record RequestContext(String traceId, String userId) {}
+// Pass RequestContext explicitly OR use ScopedValue (immutable, auto-cleaned)!`,
     rubric: [
       'Quantifies memory multiplication across thousands of virtual threads',
       'Notes zero reuse benefit and GC pressure',

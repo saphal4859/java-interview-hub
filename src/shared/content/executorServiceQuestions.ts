@@ -70,11 +70,13 @@ export const EXECUTOR_SERVICE_QUESTIONS: Question[] = [
       '  3. **Supports results & exceptions** (`Callable<V>` + `Future<V>`).',
       '  4. **Standardizes lifecycle management** (`shutdown()`, `awaitTermination()`).',
     ].join('\n'),
-    codeSnippet: `// Java 19+: ExecutorService implements AutoCloseable!
+    codeSnippet: `// Java 19+: ExecutorService extends AutoCloseable!
 try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
-    Future<String> result = pool.submit(() -> "Processed on " + Thread.currentThread().getName());
-    System.out.println(result.get());
-} // Automatically calls shutdown() & waits for submitted tasks to finish!`,
+    Future<String> result = pool.submit(() ->
+        "Processed on " + Thread.currentThread().getName()
+    );
+    System.out.println(result.get(2, TimeUnit.SECONDS));
+} // close() AUTOMATICALLY calls shutdown() & awaits completion of submitted tasks!`,
     rubric: ['Explains decoupling task submission from thread lifecycle', 'Notes reuse, bounding, Future, and shutdown'],
     tags: ['Executor Framework', 'Fundamentals'],
   }),
@@ -123,10 +125,16 @@ try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
       '  3. **Peak throughput:** Avoids excessive context switching by sizing pools to CPU cores / I/O wait.',
       '  4. **Stability / Backpressure:** Bounded queues + rejection policies protect the JVM under traffic spikes.',
     ].join('\n'),
-    codeSnippet: `// Core mental model of a Thread Pool:
-//   [Tasks] --> [BlockingQueue] --> [Worker-1]
-//                               --> [Worker-2]  (reused forever!)
-//                               --> [Worker-3]`,
+    codeSnippet: `// Core mental model of a Thread Pool (reusable workers + task queue):
+//
+//   submit(task1..taskN)
+//          |
+//          v
+//   [  BlockingQueue  ]  -->  Worker-1  (reused across thousands of tasks!)
+//                        -->  Worker-2  (no ~1 MB stack allocation per task!)
+//                        -->  Worker-3  (zero OS thread creation latency!)
+//
+// Result: predictable memory, lower latency, and peak CPU throughput!`,
     rubric: ['Cites latency, stack memory, context switching, and stability'],
     tags: ['Thread Pool', 'Performance'],
   }),
@@ -146,12 +154,13 @@ try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
       '5. **`newWorkStealingPool()`** *(Java 8+)*: `ForkJoinPool` with work-stealing queues for CPU-bound parallel tasks.',
       '6. **`newVirtualThreadPerTaskExecutor()`** *(Java 21+)*: Lightweight virtual thread per task — ideal for massive **blocking I/O** concurrency!',
     ].join('\n'),
-    codeSnippet: `ExecutorService fixed      = Executors.newFixedThreadPool(4);
-ExecutorService cached     = Executors.newCachedThreadPool();
-ExecutorService single     = Executors.newSingleThreadExecutor();
-ScheduledExecutorService sched = Executors.newScheduledThreadPool(2);
-ExecutorService stealing   = Executors.newWorkStealingPool();
-ExecutorService virtual    = Executors.newVirtualThreadPerTaskExecutor(); // Java 21+!`,
+    codeSnippet: `// All 6 Executors factory methods (know what each creates under the hood!):
+ExecutorService fixed       = Executors.newFixedThreadPool(4);          // Fixed 4 threads, unbounded queue
+ExecutorService cached      = Executors.newCachedThreadPool();          // 0..MAX threads, SynchronousQueue
+ExecutorService single      = Executors.newSingleThreadExecutor();      // 1 thread, FIFO unbounded queue
+ScheduledExecutorService sc = Executors.newScheduledThreadPool(2);      // Delayed & periodic tasks
+ExecutorService stealing    = Executors.newWorkStealingPool();          // ForkJoinPool (Java 8+)
+ExecutorService virtual     = Executors.newVirtualThreadPerTaskExecutor(); // Virtual threads (Java 21+)!`,
     rubric: ['Lists classic 4 plus WorkStealingPool and Java 21 VirtualThreadPerTaskExecutor'],
     tags: ['Executors', 'Factory Methods'],
   }),
@@ -170,8 +179,17 @@ ExecutorService virtual    = Executors.newVirtualThreadPerTaskExecutor(); // Jav
       '| `newCachedThreadPool()` | `0` / **`Integer.MAX_VALUE`** | `SynchronousQueue` (0 buffer) | `60s` | Thread explosion → **`OOM` (native stacks)** | Short-lived, bursty internal tasks |',
       '| `newSingleThreadExecutor()` | `1` / `1` | **Unbounded** `LinkedBlockingQueue` | Never expires | Queue grows → **`OOM` (heap)** | Strict FIFO ordering (e.g., event writer, log appender) |',
     ].join('\n'),
-    codeSnippet: `// All 3 factory methods create a ThreadPoolExecutor with dangerous unbounded defaults!
-// Production tip: construct new ThreadPoolExecutor(...) directly with a BOUNDED ArrayBlockingQueue!`,
+    codeSnippet: `// DANGER: All 3 Executors factory methods hide unbounded limits!
+//   newFixedThreadPool(n)      -> UNBOUNDED LinkedBlockingQueue (Heap OOM risk!)
+//   newSingleThreadExecutor()  -> UNBOUNDED LinkedBlockingQueue (Heap OOM risk!)
+//   newCachedThreadPool()      -> Integer.MAX_VALUE max threads (Native stack OOM risk!)
+
+// PRODUCTION BEST PRACTICE: construct ThreadPoolExecutor explicitly with BOUNDED queue!
+ExecutorService safePool = new ThreadPoolExecutor(
+    4, 8, 60L, TimeUnit.SECONDS,
+    new ArrayBlockingQueue<>(100),            // Bounded capacity!
+    new ThreadPoolExecutor.CallerRunsPolicy() // Explicit backpressure!
+);`,
     rubric: ['Compares core/max, queue type, keep-alive, and OOM risks'],
     tags: ['Fixed', 'Cached', 'Single', 'Comparison'],
   }),
@@ -191,12 +209,15 @@ ExecutorService virtual    = Executors.newVirtualThreadPerTaskExecutor(); // Jav
       '| **Lifecycle / Shutdown API?** | No | **Yes** |',
       '| **`AutoCloseable` (Java 19+)?** | No | **Yes** |',
     ].join('\n'),
-    codeSnippet: `Executor basic = command -> new Thread(command).start();
-basic.execute(() -> System.out.println("Fire-and-forget!"));
+    codeSnippet: `// 1. Executor: minimal single-method interface (void execute(Runnable))
+Executor basic = command -> new Thread(command).start();
+basic.execute(() -> System.out.println("Fire-and-forget via Executor!"));
 
-ExecutorService service = Executors.newFixedThreadPool(2);
-Future<Integer> ans = service.submit(() -> 42); // Callable + Future + lifecycle!
-service.shutdown();`,
+// 2. ExecutorService: extends Executor with submit(), Future, invokeAll(), shutdown()!
+try (ExecutorService service = Executors.newFixedThreadPool(2)) {
+    Future<Integer> ans = service.submit(() -> 42); // Returns Future<Integer>
+    System.out.println("Answer: " + ans.get());
+} // Auto-shuts down cleanly (Java 19+ AutoCloseable)!`,
     rubric: ['Distinguishes single-method Executor vs full lifecycle ExecutorService'],
     tags: ['Executor', 'ExecutorService', 'Comparison'],
   }),
@@ -247,11 +268,13 @@ pool.shutdown();`,
       '3. **Else (queue full), running threads `< maximumPoolSize`?** → Create a **temporary non-core worker**.',
       '4. **Else (pool & queue both full):** Invoke **`RejectedExecutionHandler`** (default: `AbortPolicy` throws `RejectedExecutionException`).',
     ].join('\n'),
-    codeSnippet: `// Flow summary for ThreadPoolExecutor(core=2, max=4, queue=ArrayBlockingQueue(10)):
-//   Tasks  1-2  -> start Core workers (threads = 2)
-//   Tasks  3-12 -> placed in Queue    (queue size = 10, threads STILL 2!)
-//   Tasks 13-14 -> start Extra workers (threads = 4)
-//   Task  15    -> REJECTED (RejectedExecutionHandler fires!)`,
+    codeSnippet: `// Step-by-step task flow for:
+//   new ThreadPoolExecutor(core=2, max=4, queue=new ArrayBlockingQueue<>(10))
+//
+//   Tasks  1 -  2  -> Spawn CORE workers      (poolSize: 0 -> 2)
+//   Tasks  3 - 12  -> Added to BOUNDED QUEUE  (queue:    0 -> 10, poolSize STILL 2!)
+//   Tasks 13 - 14  -> Queue full! Spawn EXTRA (poolSize: 2 -> 4)
+//   Task  15       -> Pool & queue BOTH full  -> RejectedExecutionHandler fires!`,
     rubric: ['Traces exact core -> queue -> max -> reject sequence'],
     tags: ['ThreadPoolExecutor', 'Internals', 'Task Flow'],
   }),
@@ -268,9 +291,15 @@ pool.shutdown();`,
       '- They wait until one of the `n` active worker threads finishes its current task and pulls the next task.',
       '- **Risk:** Because `newFixedThreadPool()` uses an **unbounded** queue, sustained overload can cause **`OutOfMemoryError`** — use a bounded `ArrayBlockingQueue` in production!',
     ].join('\n'),
-    codeSnippet: `// Fixed pool of 3 threads, 10 tasks submitted:
-// - 3 tasks run immediately on pool-1-thread-1..3
-// - 7 tasks wait in LinkedBlockingQueue until workers become free!`,
+    codeSnippet: `ExecutorService fixed = Executors.newFixedThreadPool(3);
+// Submit 10 tasks:
+//   - Tasks 1..3  run immediately on pool-1-thread-1, pool-1-thread-2, pool-1-thread-3
+//   - Tasks 4..10 wait FIFO inside LinkedBlockingQueue until a worker becomes free!
+for (int i = 1; i <= 10; i++) {
+    int id = i;
+    fixed.submit(() -> System.out.println("Running task " + id + " on " + Thread.currentThread().getName()));
+}
+fixed.shutdown();`,
     rubric: ['Explains FIFO queueing in LinkedBlockingQueue and unbounded OOM risk'],
     tags: ['FixedThreadPool', 'Queue'],
   }),
@@ -320,12 +349,15 @@ public void gracefulShutdown(ExecutorService pool) {
       '- **`isTerminated()`:** `true` **only after** shutdown was initiated **and all tasks have finished**.',
       '- **`awaitTermination(timeout, unit)`:** Blocks until all tasks complete, timeout elapses, or interrupted (returns `true` if terminated).',
     ].join('\n'),
-    codeSnippet: `pool.shutdown();
-System.out.println("isShutdown:   " + pool.isShutdown());   // true immediately!
-System.out.println("isTerminated: " + pool.isTerminated()); // false while tasks finish!
+    codeSnippet: `pool.shutdown(); // Stops accepting NEW tasks; lets running + queued tasks finish!
 
+// Common mix-up: isShutdown() vs isTerminated()!
+System.out.println("isShutdown right after shutdown():   " + pool.isShutdown());   // true immediately!
+System.out.println("isTerminated while tasks run:        " + pool.isTerminated()); // false!
+
+// Block cleanly until ALL tasks complete (or timeout expires):
 boolean done = pool.awaitTermination(10, TimeUnit.SECONDS);
-System.out.println("Terminated cleanly? " + done);          // true once ALL tasks finish!`,
+System.out.println("All tasks finished cleanly?          " + done);                // true!`,
     rubric: ['Distinguishes isShutdown(), isTerminated(), and awaitTermination()'],
     tags: ['ExecutorService', 'Lifecycle'],
   }),
@@ -395,9 +427,15 @@ ExecutorService safePool = new ThreadPoolExecutor(
       '- No tasks are rejected (queue is unbounded), and they run as workers finish earlier tasks.',
     ].join('\n'),
     codeSnippet: `// Fixed pool(5) with 100 tasks submitted:
-//   Active threads : 5   (running tasks 1..5)
-//   Queue size     : 95  (waiting FIFO: tasks 6..100)
-//   Rejected       : 0   (LinkedBlockingQueue is unbounded)`,
+//   Active workers : 5   (running tasks 1..5 immediately)
+//   Queued tasks   : 95  (waiting FIFO in unbounded LinkedBlockingQueue: tasks 6..100)
+//   Rejected tasks : 0   (unbounded queue never triggers rejection — watch Heap RAM!)
+try (ExecutorService pool = Executors.newFixedThreadPool(5)) {
+    for (int i = 1; i <= 100; i++) {
+        int id = i;
+        pool.submit(() -> processTask(id));
+    }
+}`,
     rubric: ['States 5 run immediately and 95 wait FIFO in LinkedBlockingQueue'],
     tags: ['Scenario', 'FixedThreadPool'],
   }),
@@ -496,8 +534,14 @@ public ExecutorService httpWorkerPool() {
       '- *(Contrast: in `ScheduledExecutorService`, an uncaught exception **silently cancels** future repeats of THAT specific periodic task!)*',
     ].join('\n'),
     codeSnippet: `ExecutorService single = Executors.newSingleThreadExecutor();
-single.execute(() -> { throw new RuntimeException("Task 1 failed!"); });
-single.execute(() -> System.out.println("Task 2 STILL runs on a replacement thread!"));
+
+// Task 1 crashes with uncaught exception (execute() hits UncaughtExceptionHandler!)
+single.execute(() -> {
+    throw new RuntimeException("Task 1 failed!");
+});
+
+// Pool AUTOMATICALLY spawns a fresh replacement worker thread — Task 2 STILL runs!
+single.execute(() -> System.out.println("Task 2 ran on: " + Thread.currentThread().getName()));
 single.shutdown();`,
     rubric: ['Answers No and distinguishes execute() replacement thread vs submit() Future capture'],
     tags: ['Scenario', 'SingleThreadExecutor', 'Exception'],
@@ -517,14 +561,16 @@ single.shutdown();`,
       '  2. Add downstream **timeouts / circuit breakers** so slow external calls don’t tie up workers.',
       '  3. *(Java 21+ I/O-bound workloads)* Consider **Virtual Threads** with a `Semaphore` to cap downstream concurrency.',
     ].join('\n'),
-    codeSnippet: `// BEFORE (UNBOUNDED — explodes under slow DB / traffic spike!):
+    codeSnippet: `// BEFORE (UNBOUNDED — SynchronousQueue + Integer.MAX_VALUE threads -> OOM on spike!):
 // ExecutorService pool = Executors.newCachedThreadPool();
 
-// AFTER (BOUNDED — predictable memory & CPU under ANY spike!):
+// AFTER (BOUNDED — predictable CPU & native thread memory under ANY traffic spike!):
 ExecutorService pool = new ThreadPoolExecutor(
-    8, 32, 60L, TimeUnit.SECONDS,
-    new ArrayBlockingQueue<>(200),
-    new ThreadPoolExecutor.CallerRunsPolicy()
+    8,                                        // corePoolSize
+    32,                                       // maximumPoolSize (hard cap!)
+    60L, TimeUnit.SECONDS,                    // idle non-core timeout
+    new ArrayBlockingQueue<>(200),            // bounded buffer
+    new ThreadPoolExecutor.CallerRunsPolicy() // backpressure when saturated!
 );`,
     rubric: ['Identifies SynchronousQueue + Integer.MAX_VALUE maxPoolSize and replaces with bounded pool'],
     tags: ['Scenario', 'CachedThreadPool', 'Thread Explosion'],
@@ -546,12 +592,14 @@ ExecutorService pool = new ThreadPoolExecutor(
       '4. **Offload bursty async work to Kafka/Queues** for durable disk-backed buffering.',
       '5. **Monitor queue depth & active ratio**; tune pool size and add horizontal autoscaling.',
     ].join('\n'),
-    codeSnippet: `// Layered backpressure: bounded queue + CallerRunsPolicy throttles fast producers automatically!
+    codeSnippet: `// Layered backpressure with bounded queue + CallerRunsPolicy:
 ExecutorService pool = new ThreadPoolExecutor(
     8, 16, 60L, TimeUnit.SECONDS,
-    new ArrayBlockingQueue<>(100), // Caps memory usage strictly at 100 queued tasks!
-    new ThreadPoolExecutor.CallerRunsPolicy() // Producer slows down naturally when full!
-);`,
+    new ArrayBlockingQueue<>(100),            // Hard RAM cap: max 100 queued tasks!
+    new ThreadPoolExecutor.CallerRunsPolicy() // When full, PRODUCER runs the task itself
+                                              // -> naturally slows producer down!
+);
+// For public HTTP APIs, swap CallerRunsPolicy -> AbortPolicy & return HTTP 429/503!`,
     rubric: ['Covers bounded queue, CallerRunsPolicy/AbortPolicy, rate limiting, and Kafka/metrics'],
     tags: ['Scenario', 'Backpressure', 'Production'],
   }),
@@ -572,8 +620,15 @@ ExecutorService pool = new ThreadPoolExecutor(
       { id: 'D', text: 'PriorityBlockingQueue' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Inside Executors.newFixedThreadPool(n):
-// return new ThreadPoolExecutor(n, n, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>());`,
+    codeSnippet: `// Exact JDK source inside Executors.newFixedThreadPool(int nThreads):
+//
+//   public static ExecutorService newFixedThreadPool(int nThreads) {
+//       return new ThreadPoolExecutor(
+//           nThreads, nThreads,
+//           0L, TimeUnit.MILLISECONDS,
+//           new LinkedBlockingQueue<Runnable>() // UNBOUNDED (Integer.MAX_VALUE)!
+//       );
+//   }`,
     rubric: ['Knows newFixedThreadPool uses unbounded LinkedBlockingQueue'],
     tags: ['MCQ', 'FixedThreadPool', 'Queue'],
   }),
@@ -594,7 +649,14 @@ ExecutorService pool = new ThreadPoolExecutor(
       { id: 'D', text: 'It shuts down the ExecutorService.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Always call future.get() OR wrap task body in try/catch with logging!`,
+    codeSnippet: `// SILENT FAILURE TRAP with submit():
+Future<?> f = pool.submit(() -> {
+    throw new RuntimeException("Swallowed unless .get() is called!");
+});
+
+// FIX 1: Call f.get() and catch ExecutionException
+// FIX 2: Wrap fire-and-forget task body in try/catch with logging
+// FIX 3: Use pool.execute() with an UncaughtExceptionHandler!`,
     rubric: ['Knows submit() swallows exceptions inside Future'],
     tags: ['MCQ', 'submit()', 'Exception', 'Trap'],
   }),
@@ -615,9 +677,11 @@ ExecutorService pool = new ThreadPoolExecutor(
       { id: 'D', text: 'Cloneable' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+    codeSnippet: `// Java 19+: ExecutorService extends AutoCloseable!
+try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
     pool.submit(() -> System.out.println("Runs safely!"));
-} // close() calls shutdown() and awaits termination!`,
+    pool.submit(() -> System.out.println("Also runs safely!"));
+} // Exiting try block AUTOMATICALLY calls shutdown() and awaits termination!`,
     rubric: ['Knows ExecutorService extends AutoCloseable since Java 19'],
     tags: ['MCQ', 'ExecutorService', 'Java 19'],
   }),
@@ -638,8 +702,14 @@ ExecutorService pool = new ThreadPoolExecutor(
       { id: 'D', text: 'shutdown() throws RejectedExecutionException.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `pool.shutdown(); // Previously queued tasks STILL execute to completion!
-// pool.submit(newTask); // Throws RejectedExecutionException!`,
+    codeSnippet: `ExecutorService pool = Executors.newFixedThreadPool(4);
+for (int i = 1; i <= 20; i++) {
+    int id = i;
+    pool.submit(() -> System.out.println("Task " + id));
+}
+
+pool.shutdown(); // ALL 20 already-submitted tasks (4 running + 16 queued) FINISH cleanly!
+// pool.submit(() -> System.out.println("Task 21")); // Throws RejectedExecutionException!`,
     rubric: ['Knows shutdown() finishes queued tasks'],
     tags: ['MCQ', 'shutdown()', 'ExecutorService'],
   }),

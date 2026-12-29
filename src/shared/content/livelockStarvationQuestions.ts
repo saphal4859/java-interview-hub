@@ -112,15 +112,21 @@ while (true) {
       '  4. **Writer starvation** in unfair `ReentrantReadWriteLock` under continuous overlapping reads.',
       '  5. **Thread-pool starvation** (blocking subtasks starving the shared `ExecutorService` / `ForkJoinPool`).',
     ].join('\n'),
-    codeSnippet: `// Fixes for starvation:
-// 1. Fair lock when starvation is measured:
+    codeSnippet: `// Practical fixes for thread starvation:
+//
+// 1. Fair lock when starvation is measured in production:
 ReentrantLock fairLock = new ReentrantLock(true);
 
-// 2. Shrink critical section (never run slow I/O inside locks!):
-//    doExpensiveIoOutsideLock();
-//    fairLock.lock(); try { quickUpdate(); } finally { fairLock.unlock(); }
+// 2. Shrink critical section (NEVER run slow I/O inside a lock!):
+Result data = fetchSlowRemoteData(); // Runs outside lock -> zero blocking!
+fairLock.lock();
+try {
+    updateInMemoryStateFast(data);   // Nanoseconds!
+} finally {
+    fairLock.unlock();
+}
 
-// 3. Separate pools for blocking I/O vs CPU work (avoid ForkJoinPool.commonPool starvation)!`,
+// 3. Isolate CPU-bound & blocking I/O workloads into separate ExecutorService pools!`,
     rubric: ['Defines starvation and names unfair locks, long holds, priorities, and pool starvation'],
     tags: ['Starvation', 'Fundamentals'],
   }),
@@ -173,10 +179,11 @@ count.incrementAndGet(); // Entire READ -> +1 -> WRITE is one atomic CAS!`,
       '| **Classic cause** | Opposite lock ordering | Symmetric `tryLock()` retry | Unfair locks / skewed priority / greedy holds |',
       '| **Standard fix** | Global lock ordering | **Random jitter backoff** | Fair locks / shorter critical sections |',
     ].join('\n'),
-    codeSnippet: `// Quick diagnostic clue:
-//   App frozen + ~0% CPU  + jstack cycle -> DEADLOCK
-//   App frozen + 100% CPU + tight retry  -> LIVELOCK
-//   App healthy overall, 1 task delayed  -> STARVATION`,
+    codeSnippet: `// Quick production diagnostic triage:
+//
+//   App frozen + ~0% CPU  + jstack cycle        --> DEADLOCK  (fix: lock ordering)
+//   App frozen + 100% CPU + RUNNABLE retry loop --> LIVELOCK  (fix: random jitter)
+//   App mostly healthy, 1 thread/task starved   --> STARVATION (fix: fair lock / shrink hold)`,
     rubric: ['Distinguishes all three by state, CPU usage, progress, and fix'],
     tags: ['Deadlock', 'Livelock', 'Starvation', 'Comparison'],
   }),
@@ -223,16 +230,16 @@ public class InvoiceService {
       '3. **Compound calls on concurrent collections:** `if (!concurrentMap.containsKey(k)) concurrentMap.put(k, v)` is **not** atomic — use **`putIfAbsent` / `computeIfAbsent`**!',
       '4. **External resources:** Two threads writing to the same file or DB row without transactions/locking.',
     ].join('\n'),
-    codeSnippet: `// No "synchronized" keyword anywhere, yet STILL a classic race condition:
+    codeSnippet: `// No "synchronized" keyword anywhere, yet STILL a classic Check-Then-Act race!
 ConcurrentHashMap<String, List<String>> cache = new ConcurrentHashMap<>();
 
-// BROKEN:
-if (!cache.containsKey("k")) {      // Gap here! Thread B inserts "k" right now!
-    cache.put("k", new ArrayList<>());
+// BROKEN (gap between containsKey() and put() allows another thread to overwrite!):
+if (!cache.containsKey("orders")) {
+    cache.put("orders", Collections.synchronizedList(new ArrayList<>()));
 }
 
-// SAFE (single atomic compound operation):
-cache.computeIfAbsent("k", key -> Collections.synchronizedList(new ArrayList<>()));`,
+// FIXED (single atomic compound method!):
+cache.computeIfAbsent("orders", k -> Collections.synchronizedList(new ArrayList<>()));`,
     rubric: ['Explains compound check-then-act on thread-safe classes and volatile++'],
     tags: ['Race Condition', 'ConcurrentHashMap'],
   }),
@@ -252,10 +259,19 @@ cache.computeIfAbsent("k", key -> Collections.synchronizedList(new ArrayList<>()
       '| **Classic example** | Plain `int x` read & written without sync | `containsKey()` + `put()` on `ConcurrentHashMap` |',
       '| **Guarantees absence of the other?** | No | No |',
     ].join('\n'),
-    codeSnippet: `// ZERO data races, STILL a race condition (two separate synchronized calls!):
+    codeSnippet: `// ZERO data races (every Vector method is synchronized!),
+// YET STILL a race condition (gap between two separate calls!):
 Vector<String> v = new Vector<>();
-if (!v.isEmpty()) {     // Synchronized call #1 -> Thread B empties v right here!
-    v.get(0);           // Synchronized call #2 -> ArrayIndexOutOfBoundsException!
+if (!v.isEmpty()) {     // Synchronized call #1 -> returns false!
+    // Thread B calls v.clear() right here in the gap!
+    String first = v.get(0); // Synchronized call #2 -> ArrayIndexOutOfBoundsException!
+}
+
+// FIX: synchronize the ENTIRE check-then-act compound sequence on "v":
+synchronized (v) {
+    if (!v.isEmpty()) {
+        String first = v.get(0);
+    }
 }`,
     rubric: ['Differentiates JMM conflict vs timing/logic bug with concrete Vector/ConcurrentHashMap example'],
     tags: ['Race Condition', 'Data Race', 'Comparison'],
@@ -303,10 +319,12 @@ if (!v.isEmpty()) {     // Synchronized call #1 -> Thread B empties v right here
       '- Under sustained heavy traffic, newcomers can repeatedly win the race, starving older waiters.',
       '- **Fix:** Use **fair `ReentrantLock(true)`** (or shrink the critical section / switch to lock-free structures).',
     ].join('\n'),
-    codeSnippet: `// Unfair lock (default): barging maximizes throughput, can starve waiters
+    codeSnippet: `// Unfair lock (DEFAULT): hot CPU newcomers can barge ahead of parked queued threads
+//   -> high throughput, but possible starvation under extreme contention!
 ReentrantLock unfair = new ReentrantLock(false);
 
-// Fair lock: prevents barging so oldest queued waiter wins next!
+// Fair lock: disables barging so the longest-waiting queued thread wins next!
+//   -> prevents starvation, slightly lower peak throughput.
 ReentrantLock fair   = new ReentrantLock(true);`,
     rubric: ['Explains barging causing prolonged queue starvation'],
     tags: ['Starvation', 'Fairness', 'Unfair Lock'],
@@ -325,11 +343,14 @@ ReentrantLock fair   = new ReentrantLock(true);`,
       '- **Impact:** Breaks latency SLAs and causes unexpected timeouts/starvation on urgent threads.',
       '- **Mitigation:** Avoid relying on `Thread.setPriority()`, shorten critical sections, use separate pools, and rely on OS priority-inheritance mutexes.',
     ].join('\n'),
-    codeSnippet: `// Priority Inversion chain:
-//   Low    (L): holds Lock X
-//   High   (H): BLOCKED waiting for Lock X (held by L)
-//   Medium (M): CPU-bound, preempts L (doesn't even need Lock X!)
-//   Result: L can't finish -> can't unlock X -> H waits indefinitely behind M!`,
+    codeSnippet: `// Priority Inversion (famous Mars Pathfinder 1997 bug!):
+//
+//   Low-priority    (L): acquires Lock X
+//   High-priority   (H): wakes up, needs Lock X -> BLOCKED waiting for L!
+//   Medium-priority (M): CPU-bound (doesn't even need Lock X!) -> preempts L on CPU!
+//
+//   Chain: L cannot run -> cannot release Lock X -> H is stalled behind M!
+//   Fix: avoid relying on Thread.setPriority(), keep critical sections tiny!`,
     rubric: ['Traces exact H/M/L priority inversion chain accurately'],
     tags: ['Priority Inversion', 'Scheduling', 'Starvation'],
   }),
@@ -348,9 +369,13 @@ ReentrantLock fair   = new ReentrantLock(true);`,
       '| **`Atomic*` (CAS)** | Single-variable compound ops (`incrementAndGet`, `compareAndSet`) | Multi-variable mutable invariants, `wait()`/`Condition` |',
       '| **`synchronized` / `Lock`** | Multi-variable invariants, check-then-act, blocking coordination | Deadlocks if lock ordering isn’t maintained |',
     ].join('\n'),
-    codeSnippet: `volatile boolean stop = false;                 // 1. Visibility flag
-AtomicInteger counter = new AtomicInteger(0);  // 2. Atomic single counter
-synchronized (lock) { from -= a; to += a; }    // 3. Atomic multi-variable invariant`,
+    codeSnippet: `// Match the concurrency tool to the exact problem:
+volatile boolean stopRequested = false;            // 1. Visibility flag (single writes)
+AtomicInteger activeCount = new AtomicInteger(0);  // 2. Atomic single-variable counter (CAS)
+synchronized (accountLock) {                       // 3. Multi-variable atomic invariant
+    fromBalance -= amount;
+    toBalance   += amount;
+}`,
     rubric: ['Maps each tool accurately to the race condition class it prevents'],
     tags: ['volatile', 'Atomic', 'Locks', 'Comparison'],
   }),
@@ -367,10 +392,11 @@ synchronized (lock) { from -= a; to += a; }    // 3. Atomic multi-variable invar
       '- **Livelock:** Spot **high CPU with zero throughput**; take 3 thread dumps 5s apart checking for threads perpetually `RUNNABLE` in retry loops; profile with **`async-profiler -e cpu`**.',
       '- **Starvation:** Track per-request/task wait latency histograms; inspect **JFR `Java Monitor Blocked`** events & **`async-profiler -e lock`** flame graphs.',
     ].join('\n'),
-    codeSnippet: `# Quick production triage commands:
-jcmd <PID> Thread.print -l > dump.txt                  # Deadlocks & lock ownership
-jcmd <PID> JFR.start duration=30s filename=app.jfr     # Lock contention & starvation events
-# async-profiler -d 30 -e lock -f lock.html <PID>      # Visual lock flame graph!`,
+    codeSnippet: `# 3 go-to production triage commands for Deadlock / Livelock / Starvation:
+jcmd <PID> Thread.print -l > dump.txt                  # Deadlocks (0% CPU) & lock cycles
+jcmd <PID> JFR.start duration=30s filename=app.jfr     # Starvation & long Monitor Blocked events
+# async-profiler -d 30 -e cpu  -f cpu.html  <PID>      # Livelock (100% CPU tight retry!)
+# async-profiler -d 30 -e lock -f lock.html <PID>      # Lock contention flame graph!`,
     rubric: ['Matches each failure mode to the right diagnostic tool and CPU signature'],
     tags: ['Troubleshooting', 'JFR', 'jstack', 'async-profiler'],
   }),
@@ -389,9 +415,12 @@ jcmd <PID> JFR.start duration=30s filename=app.jfr     # Lock contention & starv
       '  2. Enforce **consistent global lock ordering** (removes retry loops entirely).',
       '  3. Cap retries with a bounded timeout/deadline.',
     ].join('\n'),
-    codeSnippet: `// Break livelock symmetry using randomized exponential backoff:
-int delayMs = Math.min(50, (1 << Math.min(attempt, 5)));
-Thread.sleep(ThreadLocalRandom.current().nextInt(1, delayMs + 1));`,
+    codeSnippet: `// Break livelock symmetry using randomized EXPONENTIAL backoff!
+// Each collision doubles the max backoff window and picks a random sleep inside it:
+int maxDelayMs = Math.min(50, (1 << Math.min(attempt, 5)));
+int sleepMs    = ThreadLocalRandom.current().nextInt(1, maxDelayMs + 1);
+Thread.sleep(sleepMs);
+// Retry after sleepMs — colliding threads now retry at different instants!`,
     rubric: ['Identifies livelock and recommends jitter backoff + lock ordering'],
     tags: ['Scenario', 'Livelock', 'Backoff'],
   }),
@@ -411,9 +440,13 @@ Thread.sleep(ThreadLocalRandom.current().nextInt(1, delayMs + 1));`,
       '  3. Use fair locks (`new ReentrantLock(true)`) if contending on the same lock.',
       '  4. Ensure CPU-heavy tasks don’t spin endlessly without blocking/pausing.',
     ].join('\n'),
-    codeSnippet: `// Workload isolation: separate thread pools prevent starvation!
-ExecutorService urgentPool = Executors.newFixedThreadPool(8);
-ExecutorService batchPool  = Executors.newFixedThreadPool(2); // Always gets its own threads!`,
+    codeSnippet: `// Workload isolation via separate ExecutorService pools prevents starvation!
+// Even if urgentPool hits 100% saturation, batchPool keeps making steady progress:
+try (ExecutorService urgentPool = Executors.newFixedThreadPool(8);
+     ExecutorService batchPool  = Executors.newFixedThreadPool(2)) {
+    urgentPool.submit(() -> handleRealtimeOrder());
+    batchPool.submit(() -> runNightlyReport());
+}`,
     rubric: ['Identifies starvation and proposes priority normalization + pool isolation'],
     tags: ['Scenario', 'Starvation', 'Thread Pools'],
   }),
@@ -430,13 +463,13 @@ ExecutorService batchPool  = Executors.newFixedThreadPool(2); // Always gets its
       '- **Note:** `volatile int` does **not** fix this.',
       '- **Fixes:** **`AtomicInteger.incrementAndGet()`**, **`LongAdder.increment()`** (high contention), or **`synchronized`**.',
     ].join('\n'),
-    codeSnippet: `// BROKEN (even with volatile!):
-int count = 0;
-count++; // Lost updates!
+    codeSnippet: `// BROKEN (even if marked volatile!): count++ is READ -> +1 -> WRITE (3 steps!)
+volatile int unsafeCount = 0;
+// unsafeCount++; // Lost updates across threads!
 
-// FIXED:
+// FIXED (single atomic hardware CAS):
 AtomicInteger safeCount = new AtomicInteger(0);
-safeCount.incrementAndGet(); // Atomic CAS — ZERO lost updates!`,
+int newValue = safeCount.incrementAndGet(); // Guaranteed zero lost updates!`,
     rubric: ['Explains read-modify-write lost update and gives AtomicInteger/LongAdder/synchronized'],
     tags: ['Scenario', 'Race Condition', 'Lost Update'],
   }),
@@ -454,11 +487,12 @@ safeCount.incrementAndGet(); // Atomic CAS — ZERO lost updates!`,
       '  1. Switch to **fair `new ReentrantLock(true)`** (and use `tryLock(0, TimeUnit.SECONDS)` instead of no-arg `tryLock()`).',
       '  2. Reduce critical-section duration / move I/O outside the lock so contention drops.',
     ].join('\n'),
-    codeSnippet: `// Before (allows barging -> long tail waits for unlucky threads):
-private final ReentrantLock lock = new ReentrantLock(false);
+    codeSnippet: `// BEFORE (unfair: hot newcomers barge ahead of parked queued threads):
+private final ReentrantLock unfairLock = new ReentrantLock(false);
 
-// After (FIFO preference -> eliminates barging starvation):
-private final ReentrantLock lock = new ReentrantLock(true);`,
+// AFTER (fair: FIFO queue preference eliminates barging starvation!):
+private final ReentrantLock fairLock   = new ReentrantLock(true);
+// Remember: use fairLock.tryLock(0, TimeUnit.SECONDS) — no-arg tryLock() still barges!`,
     rubric: ['Identifies barging starvation and notes tryLock(0, SECONDS) caveat'],
     tags: ['Scenario', 'Starvation', 'ReentrantLock'],
   }),
@@ -509,8 +543,11 @@ public synchronized boolean withdraw(long amount) {
       '  - Record **JFR `Java Monitor Blocked`** events (shows exact lock holder & wait time).',
       '  - Generate a lock flame graph with **`async-profiler -e lock`**.',
     ].join('\n'),
-    codeSnippet: `# Capture JFR recording to pinpoint exact long-wait monitors & holders:
-jcmd <PID> JFR.start name=starvation duration=60s filename=starvation.jfr`,
+    codeSnippet: `# Capture a 60-second JFR recording to pinpoint long-wait monitors & exact holding threads:
+jcmd <PID> JFR.start name=starvation duration=60s filename=starvation.jfr
+
+# Also take 3 thread dumps 5s apart to see who is stuck vs progressing:
+for i in 1 2 3; do jcmd <PID> Thread.print -l > "dump_$i.txt"; sleep 5; done`,
     rubric: ['Distinguishes starvation/contention from deadlock and names JFR/async-profiler/thread dumps'],
     tags: ['Scenario', 'Starvation', 'Diagnostics'],
   }),
@@ -603,8 +640,15 @@ done.await();`,
       { id: 'D', text: 'ConcurrentHashMap is not thread-safe at all.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// STILL RACES: if (!map.containsKey(k)) map.put(k, v);
-// ATOMIC:      map.computeIfAbsent(k, key -> createValue(key));`,
+    codeSnippet: `ConcurrentHashMap<String, List<String>> map = new ConcurrentHashMap<>();
+
+// STILL RACES even though map is ConcurrentHashMap (two separate calls!):
+if (!map.containsKey("k")) {
+    map.put("k", new ArrayList<>());
+}
+
+// ATOMIC (single compound operation on the key's bucket!):
+map.computeIfAbsent("k", key -> Collections.synchronizedList(new ArrayList<>()));`,
     rubric: ['Knows ConcurrentHashMap alone does not prevent compound race conditions'],
     tags: ['MCQ', 'ConcurrentHashMap', 'Race Condition'],
   }),
@@ -625,9 +669,10 @@ done.await();`,
       { id: 'D', text: 'Thread terminated' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Quick symptom check:
-//   0% CPU   + BLOCKED/WAITING -> Deadlock
-//   100% CPU + RUNNABLE        -> Livelock (or infinite spin loop)`,
+    codeSnippet: `// Quick CPU + Thread.State symptom table:
+//   ~0% CPU  + BLOCKED / WAITING  + wait cycle  --> DEADLOCK
+//   100% CPU + RUNNABLE           + retry loop  --> LIVELOCK (or infinite spin)
+//   Normal CPU overall, 1 victim task delayed   --> STARVATION`,
     rubric: ['Matches 100% CPU + RUNNABLE to livelock'],
     tags: ['MCQ', 'Livelock', 'Diagnostics'],
   }),

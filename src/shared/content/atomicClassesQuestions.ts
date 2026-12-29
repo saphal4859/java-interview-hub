@@ -69,14 +69,15 @@ export const ATOMIC_CLASSES_QUESTIONS: Question[] = [
       '  - High-contention adders: `LongAdder`, `LongAccumulator`.',
       '- **Why needed:** `volatile` gives visibility but *not* compound atomicity (`count++`), while `synchronized` blocks threads and incurs context-switch overhead.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT atomic class (RACE CONDITION):
-int unsafeCount = 0; // or even volatile int!
-// unsafeCount++; // 3 non-atomic steps: READ -> +1 -> WRITE
+    codeSnippet: `// WITHOUT atomic class (RACE CONDITION — even with volatile!):
+int unsafeCount = 0;
+// unsafeCount++; // 3 non-atomic steps: READ -> +1 -> WRITE (loses updates!)
 
-// WITH AtomicInteger (LOCK-FREE & THREAD-SAFE):
+// WITH AtomicInteger (LOCK-FREE & THREAD-SAFE via CPU CAS!):
 AtomicInteger safeCount = new AtomicInteger(0);
-safeCount.incrementAndGet();          // Single atomic operation!
-safeCount.compareAndSet(1, 100);      // Update to 100 ONLY if currently 1!`,
+int afterInc = safeCount.incrementAndGet();     // Single atomic operation -> 1
+boolean swapped = safeCount.compareAndSet(1, 100); // Sets 100 ONLY if currently 1!
+System.out.println("afterInc=" + afterInc + ", swapped=" + swapped + ", val=" + safeCount.get());`,
     rubric: ['Names key classes in java.util.concurrent.atomic', 'Contrasts against volatile and synchronized'],
     tags: ['Atomic', 'Fundamentals'],
   }),
@@ -200,9 +201,12 @@ public void tryRunTask() {
     codeSnippet: `volatile int vCount = 0;
 AtomicInteger aCount = new AtomicInteger(0);
 
-// 10 threads each run this 10,000 times (expected total = 100,000):
-vCount++;               // BROKEN! Result might be ~78,412 (lost updates!)
-aCount.incrementAndGet(); // CORRECT! Result is ALWAYS exactly 100,000!`,
+// Suppose 10 threads each increment 10,000 times (expected total = 100,000):
+vCount++;                 // BROKEN! Final value often ~78,412 (lost updates!)
+aCount.incrementAndGet(); // CORRECT! Final value ALWAYS exactly 100,000!
+
+// volatile = visibility + ordering ONLY (no compound atomicity!)
+// AtomicInteger = visibility + ordering + compound CAS atomicity!`,
     rubric: ['Distinguishes compound atomicity gap of volatile int'],
     tags: ['AtomicInteger', 'volatile', 'Comparison'],
   }),
@@ -260,10 +264,10 @@ class LockFreeWallet {
     ].join('\n'),
     codeSnippet: `AtomicInteger balance = new AtomicInteger(500);
 
-// WARNING: The lambda passed to updateAndGet() may execute MULTIPLE times on CAS retry!
-// Keep it PURE (NO DB writes, NO HTTP calls, NO System.out side effects!):
+// WARNING: The lambda passed to updateAndGet() may execute MULTIPLE times if CAS retries!
+// Keep it PURE & side-effect-free (NO DB writes, NO HTTP calls, NO logging inside!).
 int updated = balance.updateAndGet(current -> Math.max(0, current - 100));
-System.out.println("Updated balance: " + updated); // 400`,
+System.out.println("Updated balance: " + updated); // prints: Updated balance: 400`,
     rubric: ['Walks through read -> compute -> CAS -> retry', 'Warns against side effects in updateAndGet() lambdas'],
     tags: ['CAS', 'updateAndGet()', 'Lock-Free'],
   }),
@@ -351,11 +355,12 @@ System.out.printf("old=%d, new=%d, ok=%s, fail=%s, final=%d%n", oldVal, newVal, 
       '| **Condition waiting (`wait`/`await`)** | **Not supported** | **Supported** |',
       '| **ABA risk** | Yes (need `AtomicStampedReference`) | No |',
     ].join('\n'),
-    codeSnippet: `// Choose the right tool:
-// 1. Single counter (low-mod contention)  -> AtomicLong / AtomicInteger
-// 2. Single counter (HIGH contention!)    -> LongAdder (striped cells, minimal CAS retries!)
-// 3. Multi-field immutable swap           -> AtomicReference<MyImmutableRecord>
-// 4. Multi-step / multi-object / waiting  -> synchronized or ReentrantLock (+ Condition)`,
+    codeSnippet: `// Choosing the right concurrency primitive for your exact workload:
+//
+//   1. Single counter (low-moderate contention) -> AtomicLong / AtomicInteger
+//   2. Single counter (HIGH write contention!)  -> LongAdder (striped @Contended Cells!)
+//   3. Multi-field atomic snapshot swap         -> AtomicReference<MyImmutableRecord>
+//   4. Multi-variable mutable invariant / wait  -> synchronized or ReentrantLock (+ Condition)`,
     rubric: ['Balances lock-free pros against spin storms, ABA, and single-variable scope'],
     tags: ['Atomic', 'synchronized', 'ReentrantLock', 'Trade-offs'],
   }),
@@ -492,15 +497,15 @@ class LockFreeStack<T> {
       '3. **Backoff / Jitter** before retrying custom CAS loops.',
       '4. **Switch to `ReentrantLock` / `synchronized`** if work is large enough that spinning wastes more CPU than parking.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT striping (SLOW under 32 threads): single cache line hammered by CAS retries!
+    codeSnippet: `// WITHOUT striping (SLOW under 32 threads): 1 cache line hammered by CAS retries!
 AtomicLong hotCounter = new AtomicLong();
-hotCounter.incrementAndGet();
+hotCounter.incrementAndGet(); // Constant MESI cache-line invalidation!
 
 // WITH LongAdder (5x-10x FASTER under high contention!):
-// Stripes updates across padded Cell[] slots; sums lazily on .sum()!
+// Stripes updates across padded @Contended Cell[] slots; sums lazily on .sum()!
 LongAdder fastCounter = new LongAdder();
 fastCounter.increment();
-long approxTotal = fastCounter.sum(); // Reads all cells & returns total`,
+long total = fastCounter.sum(); // Reads base + all Cells`,
     rubric: ['Explains cache-line bouncing & spin waste', 'Recommends LongAdder and batching'],
     tags: ['Scenario', 'CAS Contention', 'LongAdder'],
   }),
@@ -552,10 +557,17 @@ System.out.println("Transitioned CREATED -> PAID? " + updated + " | Current: " +
       { id: 'D', text: 'Uses Comparable.compareTo().' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `AtomicReference<String> ref = new AtomicReference<>(new String("OPEN"));
-// Different String object instance with same text -> == is FALSE!
-boolean ok = ref.compareAndSet(new String("OPEN"), "CLOSED");
-System.out.println(ok); // FALSE!`,
+    codeSnippet: `// TRAP: AtomicReference.compareAndSet() compares with == (IDENTITY), NOT .equals()!
+AtomicReference<String> ref = new AtomicReference<>(new String("OPEN"));
+
+// Different String object instance with identical text -> == is FALSE!
+boolean failed = ref.compareAndSet(new String("OPEN"), "CLOSED");
+System.out.println("With new String: " + failed); // prints: false!
+
+// Using the exact reference returned by ref.get() -> == is TRUE!
+String current = ref.get();
+boolean ok = ref.compareAndSet(current, "CLOSED");
+System.out.println("With exact ref:  " + ok);     // prints: true!`,
     rubric: ['Knows AtomicReference uses == rather than .equals()'],
     tags: ['MCQ', 'AtomicReference', 'Trap'],
   }),
@@ -576,11 +588,17 @@ System.out.println(ok); // FALSE!`,
       { id: 'D', text: 'It throws ConcurrentModificationException.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// BROKEN (race condition):
-if (count.get() == 0) { count.set(1); }
+    codeSnippet: `AtomicInteger count = new AtomicInteger(0);
 
-// FIXED (single atomic CAS):
-boolean initialized = count.compareAndSet(0, 1);`,
+// BROKEN (two separate atomic calls -> check-then-act RACE CONDITION!):
+if (count.get() == 0) {
+    // Another thread can slip in right here and also see 0!
+    count.set(1);
+}
+
+// FIXED (single indivisible hardware CAS!):
+boolean initialized = count.compareAndSet(0, 1);
+System.out.println("This thread won init? " + initialized);`,
     rubric: ['Spots compound check-then-act race on AtomicInteger'],
     tags: ['MCQ', 'AtomicInteger', 'Race Condition'],
   }),
@@ -601,8 +619,13 @@ boolean initialized = count.compareAndSet(0, 1);`,
       { id: 'D', text: 'They are aliases for the exact same class.' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `AtomicStampedReference<String> stamped = new AtomicStampedReference<>("A", 1);      // int version
-AtomicMarkableReference<String> marked = new AtomicMarkableReference<>("A", false); // boolean flag`,
+    codeSnippet: `// 1. AtomicStampedReference: pairs reference with an int version stamp (full ABA guard!)
+AtomicStampedReference<String> stamped = new AtomicStampedReference<>("A", 1);
+stamped.compareAndSet("A", "B", 1, 2); // (A, 1) -> (B, 2)
+
+// 2. AtomicMarkableReference: pairs reference with a boolean mark bit (e.g., lazy delete!)
+AtomicMarkableReference<String> marked = new AtomicMarkableReference<>("A", false);
+marked.compareAndSet("A", "A", false, true); // Logically marked deleted!`,
     rubric: ['Differentiates int stamp vs boolean mark'],
     tags: ['MCQ', 'ABA Problem', 'AtomicMarkableReference'],
   }),
@@ -623,9 +646,14 @@ AtomicMarkableReference<String> marked = new AtomicMarkableReference<>("A", fals
       { id: 'D', text: 'AtomicLong' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `LongAdder requestCounter = new LongAdder();
-requestCounter.increment(); // Low contention across 64 cores!
-long total = requestCounter.sum(); // Called once per minute by metrics exporter`,
+    codeSnippet: `// 64 threads incrementing continuously, read once/min -> LongAdder crushes AtomicLong!
+LongAdder requestCounter = new LongAdder();
+
+// Called on hot HTTP request path (distributed across padded Cells):
+requestCounter.increment();
+
+// Called once per minute by Prometheus / Actuator metrics scraper:
+long total = requestCounter.sum();`,
     rubric: ['Identifies LongAdder for high-contention write-heavy counters'],
     tags: ['MCQ', 'LongAdder', 'Performance'],
   }),

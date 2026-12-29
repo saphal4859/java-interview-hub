@@ -71,11 +71,16 @@ export const SYNCHRONIZERS_COMPARISON_QUESTIONS: Question[] = [
       '| **Broken state** | No | **Yes** (`BrokenBarrierException`) | No | Terminates (`isTerminated()`) |',
       '| **Internals** | AQS (shared) | `ReentrantLock` + `Condition` | AQS (shared) | CAS 64-bit `state` + Treiber stack |',
     ].join('\n'),
-    codeSnippet: `// Quick 1-line mental selector:
-// 1. Wait ONCE for 5 services to init       -> new CountDownLatch(5)
-// 2. 4 workers sync at END of EVERY round   -> new CyclicBarrier(4, mergeRunnable)
-// 3. Max 10 concurrent DB/API calls         -> new Semaphore(10, true)
-// 4. Workers join/leave across 3+ phases    -> new Phaser(1)`,
+    codeSnippet: `// Quick 1-line mental selector across all 4 Java synchronizers:
+//
+//   1. Wait ONCE for 5 services to init       -> new CountDownLatch(5)
+//      (one-shot countdown gate; signalers call countDown(), waiter calls await())
+//   2. 4 workers sync at END of EVERY round   -> new CyclicBarrier(4, mergeRunnable)
+//      (reusable fixed-party rendezvous; all peers call await())
+//   3. Max 10 concurrent DB/API calls         -> new Semaphore(10, true)
+//      (reusable permit limiter; acquire() / finally release())
+//   4. Workers join/leave across 3+ phases    -> new Phaser(1)
+//      (dynamic multi-phase barrier; register() / arriveAndDeregister())`,
     rubric: [
       'Accurately differentiates purpose, reusability, dynamic count, action hook, and internals',
     ],
@@ -93,11 +98,14 @@ export const SYNCHRONIZERS_COMPARISON_QUESTIONS: Question[] = [
       '- **Reusability:** `CountDownLatch` is **one-shot** (permanently open at `0`). `CyclicBarrier` **auto-resets** after every round (and supports `reset()`).',
       '- **Failure behavior:** `CyclicBarrier` breaks all peers with `BrokenBarrierException` on timeout/interrupt; `CountDownLatch` does not.',
     ].join('\n'),
-    codeSnippet: `// CountDownLatch: signalers don't wait; waiter waits ONCE
-CountDownLatch initDone = new CountDownLatch(3); // workers: countDown(), main: await()
+    codeSnippet: `// 1. CountDownLatch (ONE-SHOT): signalers call countDown() & DO NOT wait!
+CountDownLatch initDone = new CountDownLatch(3);
+// Workers: initDone.countDown();  (returns immediately!)
+// Main:    initDone.await();      (blocks ONCE until count == 0 forever!)
 
-// CyclicBarrier: ALL 3 peers wait for each other EVERY round
-CyclicBarrier roundGate = new CyclicBarrier(3);  // all 3 workers: await()`,
+// 2. CyclicBarrier (REUSABLE): ALL 3 peer threads wait for EACH OTHER every round!
+CyclicBarrier roundGate = new CyclicBarrier(3, () -> System.out.println("Round complete!"));
+// All 3 workers: roundGate.await(); (auto-resets for the next round!)`,
     rubric: [
       'Contrasts event/signal separation vs peer rendezvous',
       'Contrasts one-shot vs auto-reset reusability',
@@ -116,13 +124,17 @@ CyclicBarrier roundGate = new CyclicBarrier(3);  // all 3 workers: await()`,
       '- **`Semaphore`:** Throttles **concurrent access capacity** using reusable permits (`acquire()` decrements, `release()` increments).',
       '- Also supports **fairness** (`fair = true/false`) and non-blocking **`tryAcquire()`** to shed load (HTTP 429/503).',
     ].join('\n'),
-    codeSnippet: `// Semaphore throttles HOW MANY threads run inside a section concurrently:
-Semaphore rateLimit = new Semaphore(5, true);
-if (!rateLimit.tryAcquire()) return; // Reject excess immediately!
+    codeSnippet: `// Semaphore limits HOW MANY threads execute inside a section simultaneously:
+Semaphore rateLimit = new Semaphore(5, true); // Max 5 concurrent calls, FIFO fair!
+
+if (!rateLimit.tryAcquire()) {
+    System.out.println("Capacity full — shedding load immediately (HTTP 429/503)!");
+    return;
+}
 try {
-    callExternalApi(); // At most 5 threads here at once
+    callExternalApi(); // Strictly <= 5 threads run here at the exact same time!
 } finally {
-    rateLimit.release();
+    rateLimit.release(); // ALWAYS release permit in finally!
 }`,
     rubric: [
       'Distinguishes capacity/throttling (Semaphore) from timing/phase coordination (other 3)',
@@ -143,11 +155,12 @@ try {
       '- **Scalability:** Supports parent/child **tree hierarchies** (and >65,535 parties across tiers).',
       '- **Stick with `CyclicBarrier`** when party count is fixed and you want built-in `BrokenBarrierException` handling.',
     ].join('\n'),
-    codeSnippet: `// Use Phaser when threads dynamically join/leave and terminate after N phases:
+    codeSnippet: `// Use Phaser when threads dynamically join/leave AND you want clean phase termination:
 Phaser phaser = new Phaser(1) {
     @Override
     protected boolean onAdvance(int phase, int parties) {
-        return phase >= 3 || parties == 0; // Terminate cleanly after 4 phases
+        System.out.printf("Phase %d finished with %d active parties%n", phase, parties);
+        return phase >= 3 || parties == 0; // Terminate cleanly after 4 phases (0..3)!
     }
 };`,
     rubric: [
@@ -169,10 +182,11 @@ Phaser phaser = new Phaser(1) {
       '- **`CyclicBarrier`:** **No** — fixed `parties` at construction.',
       '- **`Semaphore`:** Tracks **resource permits**, not registered participant threads (though `release()` can add permits).',
     ].join('\n'),
-    codeSnippet: `Phaser p = new Phaser(1);
-p.register();            // +1 party (now 2)
-p.bulkRegister(3);       // +3 parties (now 5)
-p.arriveAndDeregister(); // -1 party (now 4)`,
+    codeSnippet: `// ONLY Phaser supports dynamic participant registration & deregistration at runtime!
+Phaser p = new Phaser(1);  // Initial: 1 party
+p.register();              // +1 party (now 2)
+p.bulkRegister(3);         // +3 parties (now 5)
+p.arriveAndDeregister();   // -1 party (now 4 — worker exits early without blocking!)`,
     rubric: [
       'Correctly identifies Phaser as the only one supporting dynamic thread registration/deregistration',
     ],
@@ -192,13 +206,13 @@ p.arriveAndDeregister(); // -1 party (now 4)`,
       '  - **`Semaphore`:** Continuously reuses permits via `acquire()` / `release()`.',
       '  - **`Phaser`:** Reusable across multiple phases until terminated.',
     ].join('\n'),
-    codeSnippet: `// One-shot:
-CountDownLatch once = new CountDownLatch(3); // 3 -> 2 -> 1 -> 0 (done forever)
+    codeSnippet: `// ONE-SHOT (cannot reset once count hits 0):
+CountDownLatch once = new CountDownLatch(3); // 3 -> 2 -> 1 -> 0 (permanently open!)
 
-// Reusable:
-CyclicBarrier cycle = new CyclicBarrier(3);  // Auto-resets every 3 arrivals
-Semaphore permits = new Semaphore(3);        // Cycles 3 <-> 0 endlessly
-Phaser phases = new Phaser(3);               // Phase 0 -> 1 -> 2 -> ...`,
+// REUSABLE:
+CyclicBarrier cycle = new CyclicBarrier(3);  // Auto-resets after every 3 arrivals
+Semaphore permits   = new Semaphore(3);      // Cycles 3 <-> 0 endlessly via acquire/release
+Phaser phases       = new Phaser(3);         // Advances phase 0 -> 1 -> 2 -> ... until terminated`,
     rubric: [
       'Classifies CountDownLatch as one-shot and the other 3 as reusable',
     ],
@@ -219,11 +233,11 @@ Phaser phases = new Phaser(3);               // Phase 0 -> 1 -> 2 -> ...`,
       '| **`Phaser.arriveAndAwaitAdvance()`** | Records phase arrival | Phase advances (or terminated) | **All** phase waiters |',
       '| **`Semaphore.acquire()`** | Attempts CAS decrement | `permits >= requested` | **1** waiter per permit |',
     ].join('\n'),
-    codeSnippet: `// All 4 park threads with zero busy-wait (and unmount cleanly on Virtual Threads!):
-// - latch.await()                   -> wakes ALL when count == 0
-// - barrier.await()                 -> wakes ALL when Nth arrives
-// - phaser.arriveAndAwaitAdvance()  -> wakes ALL when phase advances
-// - semaphore.acquire()             -> wakes ONE per release()`,
+    codeSnippet: `// All 4 park threads with ~0% CPU (and unmount cleanly on Java 21 Virtual Threads!):
+//   latch.await()                  -> wakes ALL waiters when count == 0
+//   barrier.await()                -> wakes ALL peers when Nth thread arrives
+//   phaser.arriveAndAwaitAdvance() -> wakes ALL phase waiters when phase advances
+//   semaphore.acquire()            -> wakes ONE waiter per release() permit!`,
     rubric: [
       'States pre-block action, unblock condition, and wake-all vs wake-one for each',
     ],
@@ -244,11 +258,12 @@ Phaser phases = new Phaser(3);               // Phase 0 -> 1 -> 2 -> ...`,
       '  - **Permit inflation bug:** Extra `release()` pushes `Semaphore(1)` to `2+` permits, breaking mutual exclusion.',
       '  - **Condition variables:** `ReentrantLock` provides `newCondition()`; `Semaphore` does not.',
     ].join('\n'),
-    codeSnippet: `// Prefer ReentrantLock for true mutual exclusion:
+    codeSnippet: `// Prefer ReentrantLock over Semaphore(1) for true mutual exclusion:
 ReentrantLock lock = new ReentrantLock();
 lock.lock();
 try {
-    // Reentrant, owner-enforced, cannot silently become "2 locks"!
+    // Reentrant (won't self-deadlock), owner-enforced (throws if wrong thread unlocks),
+    // and cannot silently inflate to "2 locks" from an accidental extra release()!
 } finally {
     lock.unlock();
 }`,
@@ -273,11 +288,12 @@ try {
       '| **`CyclicBarrier`** | `await(t, unit)` | Throws **`TimeoutException`** | **Breaks barrier** (`BrokenBarrierException`) |',
       '| **`Phaser`** | `awaitAdvanceInterruptibly(p, t, unit)` | Throws **`TimeoutException`** | None (unless `forceTermination()`) |',
     ].join('\n'),
-    codeSnippet: `// Notice return-false vs exception semantics:
-boolean ok1 = latch.await(2, TimeUnit.SECONDS);       // false on timeout
-boolean ok2 = semaphore.tryAcquire(2, TimeUnit.SECONDS); // false on timeout
-// barrier.await(2, TimeUnit.SECONDS);                // throws TimeoutException & breaks peers!
-// phaser.awaitAdvanceInterruptibly(p, 2, TimeUnit.SECONDS); // throws TimeoutException, peers unaffected!`,
+    codeSnippet: `// Timeout return value vs exception blast radius:
+boolean latchOk  = latch.await(2, TimeUnit.SECONDS);       // false on timeout (peers unaffected)
+boolean permitOk = semaphore.tryAcquire(2, TimeUnit.SECONDS); // false on timeout (peers unaffected)
+
+// CyclicBarrier: throws TimeoutException AND breaks barrier for ALL peers (BrokenBarrierException)!
+// Phaser:        awaitAdvanceInterruptibly(p, 2, SECONDS) throws TimeoutException; peers unaffected!`,
     rubric: [
       'Contrasts boolean false vs TimeoutException',
       'Highlights CyclicBarrier all-or-nothing broken barrier blast radius',
@@ -296,17 +312,17 @@ boolean ok2 = semaphore.tryAcquire(2, TimeUnit.SECONDS); // false on timeout
       '- **`CyclicBarrier` approach:** Reuse one barrier across phases. **Limitations:** Fixed `parties` (cannot add/remove workers dynamically), no non-blocking `arrive()`, single lock contention at huge scale, one failure breaks the entire round.',
       '- **Best tool for dynamic multi-phase:** **`Phaser`**.',
     ].join('\n'),
-    codeSnippet: `// CountDownLatch multi-phase (clunky: one latch per phase!)
+    codeSnippet: `// 1. CountDownLatch multi-phase (clunky: must allocate a brand-new latch per phase!):
 CountDownLatch[] phaseLatches = {
     new CountDownLatch(4),
     new CountDownLatch(4),
     new CountDownLatch(4)
 };
 
-// CyclicBarrier multi-phase (clean ONLY if worker count is always 4!)
-CyclicBarrier barrier = new CyclicBarrier(4, () -> System.out.println("Phase done"));
+// 2. CyclicBarrier multi-phase (clean ONLY if worker count is permanently fixed at 4!):
+CyclicBarrier barrier = new CyclicBarrier(4, () -> System.out.println("Phase done!"));
 
-// Phaser multi-phase (handles dynamic workers + early exits + custom termination!)`,
+// 3. Phaser multi-phase (BEST for dynamic workers + early exits + custom termination!)`,
     rubric: [
       'Explains array-of-latches limitation for CountDownLatch',
       'Explains fixed-party / no-dynamic-exit limitations for CyclicBarrier',
@@ -388,12 +404,20 @@ CyclicBarrier barrier = new CyclicBarrier(4, () -> System.out.println("Phase don
     @Override
     protected boolean onAdvance(int phase, int parties) {
         System.out.printf("Phase %d done (%d parties)%n", phase, parties);
-        return phase >= 2 || parties == 0;
+        return phase >= 2 || parties == 0; // Terminate cleanly after 3 phases!
     }
 };
-// Add:    if (phaser.register() >= 0) pool.execute(worker);
-// Sync:   phaser.arriveAndAwaitAdvance();
-// Remove: phaser.arriveAndDeregister(); // in finally`,
+
+// Dynamically add a worker (call register() BEFORE launching thread!):
+if (phaser.register() >= 0) {
+    pool.execute(() -> {
+        try {
+            phaser.arriveAndAwaitAdvance(); // Phase sync
+        } finally {
+            phaser.arriveAndDeregister();   // Clean exit so others never hang!
+        }
+    });
+}`,
     rubric: [
       'Chooses Phaser and explains register-before-spawn + arriveAndDeregister() in finally',
       'Uses onAdvance() for termination',

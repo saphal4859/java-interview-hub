@@ -75,19 +75,20 @@ export const SYNCHRONIZED_VS_REENTRANT_LOCK_QUESTIONS: Question[] = [
       '| **Cross-method lock/unlock** | No (lexical block only) | **Yes** |',
       '| **Java 21 Virtual Threads** | Pins carrier thread *(fixed JDK 24)* | **Unmounts cleanly** |',
     ].join('\n'),
-    codeSnippet: `// Same mutual exclusion + reentrancy + happens-before visibility:
+    codeSnippet: `// Both provide IDENTICAL mutual exclusion, reentrancy, and JMM happens-before visibility!
+int counter = 0;
 
-// 1. synchronized (concise, auto-release):
-synchronized (lockObj) {
+// 1. synchronized: concise, JVM auto-releases even on exceptions
+synchronized (monitorLock) {
     counter++;
-}
+} // Automatic release + memory flush!
 
-// 2. ReentrantLock (flexible, manual release in finally):
-reentrantLock.lock();
+// 2. ReentrantLock: explicit control (tryLock, timeout, fairness, Conditions)
+reentrantLock.lock(); // Acquire BEFORE try!
 try {
     counter++;
 } finally {
-    reentrantLock.unlock();
+    reentrantLock.unlock(); // MANDATORY manual release!
 }`,
     rubric: ['Covers release safety, tryLock, interruptibility, fairness, Conditions, and Virtual Threads'],
     tags: ['synchronized', 'ReentrantLock', 'Comparison'],
@@ -109,13 +110,15 @@ try {
       '  - **Must** be released explicitly via `unlock()` inside `finally` (never auto-released!).',
       '  - Bonus: Can be acquired in one method and released in another (**hand-over-hand locking**).',
     ].join('\n'),
-    codeSnippet: `// Explicit acquisition BEFORE try, guaranteed release INSIDE finally:
-lock.lock();
+    codeSnippet: `// Explicit ReentrantLock lifecycle — acquire BEFORE try, release INSIDE finally!
+reentrantLock.lock(); // Outside try: if acquire fails, finally won't run!
 try {
-    processOrder();
+    processOrder();   // Even if this throws RuntimeException...
 } finally {
-    lock.unlock(); // Missing this leaks the lock permanently if processOrder() throws!
-}`,
+    reentrantLock.unlock(); // ...finally GUARANTEES lock release!
+}
+
+// Contrast: forgetting finally leaks the lock PERMANENTLY, freezing every other thread!`,
     rubric: ['Contrasts implicit auto-release vs explicit lock-before-try/unlock-in-finally'],
     tags: ['Lock Acquisition', 'finally', 'synchronized'],
   }),
@@ -136,11 +139,23 @@ try {
       '| **Diagnostics** | `Thread.holdsLock(obj)` | `getHoldCount()`, `getQueueLength()`, `isFair()` |',
       '| **Error-proneness** | Lower (JVM guarantees release) | Higher (must remember `finally { unlock(); }`) |',
     ].join('\n'),
-    codeSnippet: `// Intrinsic lock (every object already has one):
-synchronized (this) { /* ... */ }
+    codeSnippet: `// 1. Intrinsic lock: built into EVERY Java object header (Mark Word)
+//    No extra object allocation needed; managed natively by HotSpot ObjectMonitor.
+synchronized (this) {
+    sharedState++;
+}
 
-// Explicit lock (instantiate & control programmatically):
-private final ReentrantLock lock = new ReentrantLock();`,
+// 2. Explicit lock: standalone Java object (backed by AQS)
+//    More control: tryLock(), timeouts, lockInterruptibly(), fairness, Conditions!
+private final ReentrantLock lock = new ReentrantLock();
+void update() {
+    lock.lock();
+    try {
+        sharedState++;
+    } finally {
+        lock.unlock();
+    }
+}`,
     rubric: ['Distinguishes built-in object monitor vs AQS library object'],
     tags: ['Intrinsic Lock', 'Explicit Lock', 'Comparison'],
   }),
@@ -191,15 +206,24 @@ if (lock.tryLock(500, TimeUnit.MILLISECONDS)) {
       '  - Calling `thread.interrupt()` **immediately aborts the wait** and throws **`InterruptedException`** (flag cleared to `false`).',
       '  - Essential for graceful shutdown and breaking potential deadlocks.',
     ].join('\n'),
-    codeSnippet: `// Non-interruptible (ignores interrupt while waiting):
+    codeSnippet: `// Non-interruptible (keeps waiting even after thread.interrupt()!):
 lock.lock();
-
-// Interruptible (aborts wait immediately on interrupt!):
-lock.lockInterruptibly(); // Acquire BEFORE try!
 try {
     doWork();
 } finally {
     lock.unlock();
+}
+
+// Interruptible (aborts wait IMMEDIATELY and throws InterruptedException!):
+try {
+    lock.lockInterruptibly(); // Acquire BEFORE try!
+    try {
+        doWork();
+    } finally {
+        lock.unlock();
+    }
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt(); // Restore interrupt status!
 }`,
     rubric: ['Contrasts non-interruptible vs interruptible lock waiting and shutdown benefits'],
     tags: ['lockInterruptibly()', 'Interruption', 'Comparison'],
@@ -218,9 +242,14 @@ try {
       '- **No-arg `tryLock()` caveat:** Barges even when `isFair() == true` *(use `tryLock(0, TimeUnit.SECONDS)` to enforce fairness!)*.',
       '- **Does `synchronized` support fairness?** **No** — always unfair.',
     ].join('\n'),
-    codeSnippet: `ReentrantLock unfair = new ReentrantLock(false); // Default: allows barging
-ReentrantLock fair   = new ReentrantLock(true);  // FIFO queued acquisition
-// synchronized -> NO fairness option (always unfair)!`,
+    codeSnippet: `// ReentrantLock lets you choose fairness at construction time:
+ReentrantLock unfair = new ReentrantLock(false); // Default: allows barging (high throughput!)
+ReentrantLock fair   = new ReentrantLock(true);  // FIFO queued order (stops starvation!)
+
+// Caveat: even on fair == true, no-arg fair.tryLock() BARGES!
+// Use fair.tryLock(0, TimeUnit.SECONDS) to respect fairness.
+
+// synchronized: NO fairness option — ALWAYS unfair!`,
     rubric: ['Confirms synchronized is always unfair', 'Contrasts ReentrantLock fair vs unfair + tryLock() caveat'],
     tags: ['Fairness', 'synchronized', 'ReentrantLock'],
   }),
@@ -238,11 +267,14 @@ ReentrantLock fair   = new ReentrantLock(true);  // FIFO queued acquisition
       '- **Java 21 Virtual Threads:** `ReentrantLock` scales far better around **blocking I/O** (avoids carrier pinning; fixed in JDK 24).',
       '- **Biggest win overall:** Reducing critical-section hold time (or switching to `ConcurrentHashMap`, `LongAdder`, or `Atomic*`) beats switching lock types!',
     ].join('\n'),
-    codeSnippet: `// Modern rule of thumb (JDK 17/21+):
-// 1. Default simple lock          -> synchronized (clean, auto-unlock, JIT-optimized!)
-// 2. Need tryLock/timeout/fair/Condition -> ReentrantLock
-// 3. Java 21 Virtual Thread + blocking I/O -> ReentrantLock (no pinning!)
-// 4. High-contention counter/map  -> LongAdder / ConcurrentHashMap (lock-free/striped!)`,
+    codeSnippet: `// Modern JDK (17 / 21+) selection guide (forget outdated Java 5 speed myths!):
+//
+//   1. Simple, short in-memory critical section -> synchronized
+//      (JIT-optimized, concise, zero lock-leak risk!)
+//   2. Need tryLock / timeout / fair / Conditions -> ReentrantLock
+//   3. Java 21 Virtual Threads + blocking I/O     -> ReentrantLock (no carrier pinning!)
+//   4. High-contention counter or key-value map   -> LongAdder / ConcurrentHashMap
+//      (eliminate the coarse lock completely!)`,
     rubric: ['Debunks outdated Java 5 speed myth', 'Notes fair lock convoy and Java 21 virtual-thread pinning'],
     tags: ['Performance', 'synchronized', 'ReentrantLock'],
   }),
@@ -316,12 +348,13 @@ ReentrantLock fair   = new ReentrantLock(true);  // FIFO queued acquisition
       '3. **Choose `ReentrantLock` when:** Need `tryLock()` fallback, bounded timeouts, `lockInterruptibly()`, starvation-preventing fairness, multiple `Condition` queues, or Java 21 virtual-thread I/O.',
       '4. **Measure, don’t guess:** Confirm contention with **JFR (`Monitor Blocked` events)** / `async-profiler` and benchmark with **JMH**.',
     ].join('\n'),
-    codeSnippet: `// Contention triage order:
+    codeSnippet: `// High-contention triage order (don't just swap synchronized <-> ReentrantLock!):
+//
 //   1. Remove shared mutable state (immutability / thread confinement)
 //   2. Use concurrent/lock-free JDK classes (ConcurrentHashMap, LongAdder, Atomic*)
-//   3. Narrow lock scope + split locks
-//   4. Choose synchronized (simplicity) vs ReentrantLock (features/virtual threads)
-//   5. Validate with JFR + JMH!`,
+//   3. Narrow lock scope + split unrelated locks
+//   4. Pick synchronized (simple) vs ReentrantLock (timeout/fair/Condition/virtual threads)
+//   5. Verify with JFR ("Java Monitor Blocked") + JMH benchmarks!`,
     rubric: ['Prioritizes reducing contention / lock-free tools before picking lock type', 'Recommends JFR/JMH measurement'],
     tags: ['Scenario', 'Architecture', 'Contention'],
   }),
@@ -342,9 +375,20 @@ ReentrantLock fair   = new ReentrantLock(true);  // FIFO queued acquisition
       { id: 'D', text: 'Neither — Java forbids cross-method unlocking.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Possible ONLY with ReentrantLock (use carefully!):
-void step1() { lock.lock(); }
-void step2() { try { /* work */ } finally { lock.unlock(); } }`,
+    codeSnippet: `// Possible ONLY with ReentrantLock (impossible with synchronized blocks!):
+private final ReentrantLock lock = new ReentrantLock();
+
+void acquireInStepOne() {
+    lock.lock(); // Lock acquired in method A
+}
+
+void releaseInStepTwo() {
+    try {
+        doWorkUnderLock();
+    } finally {
+        lock.unlock(); // Lock released in method B! (Use carefully to avoid leaks!)
+    }
+}`,
     rubric: ['Knows ReentrantLock allows non-lexical locking'],
     tags: ['MCQ', 'ReentrantLock', 'synchronized'],
   }),
@@ -365,7 +409,15 @@ void step2() { try { /* work */ } finally { lock.unlock(); } }`,
       { id: 'D', text: 'ReentrantLock provides no memory visibility guarantee.' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `// Unlocking ReentrantLock flushes ALL prior writes inside the lock (same as synchronized exit)!`,
+    codeSnippet: `// JMM Happens-Before rule for ReentrantLock (identical to synchronized!):
+//
+// Thread A:                      Thread B:
+//   data = 42;                     lock.lock();
+//   lock.unlock();  --hb-->        // Guaranteed to see data == 42!
+//                                  int x = data;
+//                                  lock.unlock();
+//
+// You do NOT need to mark "data" volatile when every read/write holds the SAME lock!`,
     rubric: ['Confirms identical JMM happens-before semantics'],
     tags: ['MCQ', 'JMM', 'ReentrantLock'],
   }),
@@ -386,9 +438,17 @@ void step2() { try { /* work */ } finally { lock.unlock(); } }`,
       { id: 'D', text: 'synchronized cannot protect shared fields on Virtual Threads.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// JDK 21 virtual-thread-friendly locking around blocking I/O:
+    codeSnippet: `// JDK 21 Virtual Threads:
+//   synchronized + blocking I/O -> PINS carrier OS thread (hurts scalability!)
+//   ReentrantLock + blocking I/O -> UNMOUNTS cleanly (scales to millions!)
 lock.lock();
-try { callExternalService(); } finally { lock.unlock(); }`,
+try {
+    String response = callExternalHttpService(); // Virtual thread unmounts while waiting!
+    process(response);
+} finally {
+    lock.unlock();
+}
+// (Note: JDK 24 / JEP 491 fixes synchronized carrier-thread pinning!)`,
     rubric: ['Explains JDK 21 pinning avoidance with ReentrantLock'],
     tags: ['MCQ', 'Virtual Threads', 'Java 21'],
   }),
@@ -409,8 +469,18 @@ try { callExternalService(); } finally { lock.unlock(); }`,
       { id: 'D', text: 'ReentrantLock releases automatically; synchronized requires a finally block.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// synchronized: JVM emits hidden monitorexit!
-// ReentrantLock: YOU must write finally { lock.unlock(); }!`,
+    codeSnippet: `// 1. synchronized: JVM automatically emits hidden exception-handler monitorexit!
+synchronized (obj) {
+    throw new RuntimeException("Oops!"); // Lock IS released automatically!
+}
+
+// 2. ReentrantLock: NO automatic release — MUST unlock inside finally!
+lock.lock();
+try {
+    throw new RuntimeException("Oops!");
+} finally {
+    lock.unlock(); // Without this, lock stays HELD FOREVER!
+}`,
     rubric: ['Knows auto-release vs manual finally unlock'],
     tags: ['MCQ', 'Exception Safety', 'synchronized'],
   }),

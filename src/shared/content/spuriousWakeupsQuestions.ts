@@ -72,12 +72,15 @@ export const SPURIOUS_WAKEUPS_QUESTIONS: Question[] = [
 // "A thread can wake up without being notified, interrupted, or timing out,
 //  a so-called spurious wakeup. Always wait in a loop!"
 
+final Object lock = new Object();
+boolean conditionIsTrue = false;
+
 synchronized (lock) {
-    // Re-check predicate EVERY time wait() returns — even if nobody notified!
+    // Re-check predicate EVERY time wait() returns — even if nobody called notify()!
     while (!conditionIsTrue) {
-        lock.wait();
+        lock.wait(); // Releases lock & waits in Wait Set
     }
-    doWorkNowThatConditionIsGuaranteedTrue();
+    System.out.println("Condition is genuinely true — safe to proceed!");
 }`,
     rubric: ['Defines spurious wakeup accurately', 'Explains POSIX pthread_cond_wait and performance trade-off'],
     tags: ['Spurious Wakeup', 'Fundamentals', 'POSIX'],
@@ -235,15 +238,19 @@ public boolean awaitReady(long timeoutMillis) throws InterruptedException {
     ].join('\n'),
     codeSnippet: `Object monitor = new Object();
 
-// wait(): Object method -> requires synchronized -> RELEASES monitor -> coordination
+// wait(): Object method -> MUST own monitor -> RELEASES monitor -> coordination
 synchronized (monitor) {
     while (!ready) {
         monitor.wait(); // Releases monitor; wakes on notifyAll()
     }
 }
 
-// sleep(): static Thread method -> works anywhere -> KEEPS locks -> timed pause
-Thread.sleep(1000); // Always pauses current thread; never releases any lock!`,
+// sleep(): static Thread method -> NO monitor needed -> KEEPS all locks -> fixed pause
+try {
+    Thread.sleep(1000); // Pauses current thread ~1s; never releases any lock!
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt(); // Restore cleared flag!
+}`,
     rubric: ['Covers class, lock requirement, lock release, wake-up, and state'],
     tags: ['wait()', 'sleep()', 'Comparison'],
   }),
@@ -326,11 +333,12 @@ public void waitForSignal(Object lock) throws InterruptedException {
     codeSnippet: `long start = System.nanoTime();
 Thread.sleep(100);
 long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-// elapsedMs is typically 100..115ms (or MORE under heavy CPU load / GC pause!)
+System.out.println("Slept ~" + elapsedMs + "ms (typically 100..115ms, or more under load!)");
 
 // For obj.wait(100):
-// - If another thread holds obj for 800ms after wait(100) expires:
-//   elapsedMs will be ~800ms because wait() cannot return until obj's monitor is re-acquired!`,
+//   - Can wake EARLIER on notify(), interrupt(), or spurious wakeup!
+//   - Can wake LATER if another thread holds obj's monitor when 100ms expires
+//     (must re-acquire obj's monitor in BLOCKED before wait(100) can return!).`,
     rubric: ['Distinguishes OS scheduling delay and wait() monitor re-acquisition delay'],
     tags: ['Timing', 'OS Scheduler', 'wait()', 'sleep()'],
   }),
@@ -410,11 +418,11 @@ synchronized (lock) {
     ].join('\n'),
     codeSnippet: `synchronized (buffer) {
     while (buffer.isEmpty()) {
-        // Woken by notifyAll(), but another consumer grabbed the item (or spurious wakeup)!
-        // Loop repeats cleanly and calls buffer.wait() again:
+        // Woken by notifyAll(), but another consumer grabbed the last item
+        // (or a spurious wakeup occurred)! Loop repeats cleanly & waits again:
         buffer.wait();
     }
-    String item = buffer.remove(); // Guaranteed non-empty!
+    String item = buffer.remove(); // Guaranteed non-empty under the lock!
     System.out.println("Safely consumed: " + item);
 }`,
     rubric: ['Explains re-checking buffer.isEmpty() and calling wait() again'],
@@ -435,16 +443,23 @@ synchronized (lock) {
     ].join('\n'),
     codeSnippet: `Object monitor = new Object();
 
-// Thread A:
-synchronized (monitor) {
-    Thread.sleep(5000); // TIMED_WAITING — monitor NOT released!
-}
+// Thread A acquires monitor & calls Thread.sleep(5000):
+Thread a = new Thread(() -> {
+    synchronized (monitor) {
+        try {
+            Thread.sleep(5000); // TIMED_WAITING — monitor is NOT released!
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+});
 
-// Thread B (started 100ms later):
-synchronized (monitor) {
-    // BLOCKED for ~4900ms until Thread A exits synchronized!
-    System.out.println("Thread B finally got the monitor!");
-}`,
+// Thread B starts 100ms later -> BLOCKED for ~4900ms until Thread A exits synchronized!
+Thread b = new Thread(() -> {
+    synchronized (monitor) {
+        System.out.println("Thread B finally acquired monitor after ~5 seconds!");
+    }
+});`,
     rubric: ['States Thread A TIMED_WAITING keeps lock and Thread B is BLOCKED'],
     tags: ['Scenario', 'sleep()', 'BLOCKED'],
   }),
@@ -466,7 +481,7 @@ synchronized (monitor) {
     codeSnippet: `// Timeline:
 // t =    0ms: Thread A calls lock.wait(3000) -> TIMED_WAITING (releases lock)
 // t = 1000ms: Thread B calls lock.notifyAll() inside synchronized(lock)
-//             -> Thread A's 3s timer cancels; moves TIMED_WAITING -> BLOCKED
+//             -> Thread A's 3s timer cancels; moves TIMED_WAITING -> BLOCKED (B holds lock!)
 // t = 1400ms: Thread B exits synchronized(lock) -> releases lock
 //             -> Thread A re-acquires lock -> re-checks while(!condition) -> resumes!`,
     rubric: ['Notes monitor re-acquisition via BLOCKED and while re-check'],
@@ -532,10 +547,20 @@ class ResourceCoordinator {
       { id: 'D', text: 'All three: Object.wait(), Condition.await(), and LockSupport.park()' },
     ],
     correctAnswers: ['D'],
-    codeSnippet: `// ALL THREE require a while (!condition) loop:
-while (!ready) lock.wait();          // Intrinsic monitor
-while (!ready) condition.await();    // ReentrantLock Condition
-while (!ready) LockSupport.park();   // Low-level park/unpark`,
+    codeSnippet: `// ALL THREE waiting primitives can wake spuriously (per JDK Javadoc!):
+// 1. Intrinsic monitor:
+synchronized (lock) {
+    while (!ready) lock.wait();
+}
+// 2. Explicit Condition:
+rLock.lock();
+try {
+    while (!ready) cond.await();
+} finally {
+    rLock.unlock();
+}
+// 3. Low-level LockSupport:
+while (!ready) LockSupport.park();`,
     rubric: ['Knows spurious wakeups apply to wait(), await(), and park()'],
     tags: ['MCQ', 'Spurious Wakeup', 'Trap'],
   }),
@@ -556,9 +581,13 @@ while (!ready) LockSupport.park();   // Low-level park/unpark`,
       { id: 'D', text: 'It releases the monitor and exits the synchronized block permanently.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `synchronized (obj) {
-    obj.wait(0); // Waits FOREVER (same as obj.wait())!
-}`,
+    codeSnippet: `// CLASSIC JAVADOC TRAP:
+synchronized (obj) {
+    // wait(0) does NOT return immediately!
+    // It means WAIT INDEFINITELY until notify(), notifyAll(), or interrupt()!
+    obj.wait(0);
+}
+// (By contrast, Thread.sleep(0) returns right away / yields.)`,
     rubric: ['Knows wait(0) waits indefinitely'],
     tags: ['MCQ', 'wait(0)', 'Trap'],
   }),
@@ -579,8 +608,17 @@ while (!ready) LockSupport.park();   // Low-level park/unpark`,
       { id: 'D', text: 'There is no difference; both clocks are monotonic.' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `// RIGHT (monotonic clock — immune to NTP/system clock jumps):
-long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);`,
+    codeSnippet: `// WRONG: wall-clock time can jump forward/backward on NTP sync!
+// long deadline = System.currentTimeMillis() + 5000;
+
+// RIGHT: monotonic clock NEVER jumps backward — always use nanoTime() for timeouts!
+long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+synchronized (lock) {
+    while (!ready && System.nanoTime() < deadlineNanos) {
+        long remMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
+        lock.wait(remMs);
+    }
+}`,
     rubric: ['Knows System.nanoTime() is monotonic while currentTimeMillis() is wall-clock'],
     tags: ['MCQ', 'nanoTime', 'Timeouts'],
   }),
@@ -603,7 +641,9 @@ long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);`,
     correctAnswers: ['C'],
     codeSnippet: `long t0 = System.nanoTime();
 Thread.sleep(2000);
-// Guaranteed to wait ~2000ms+, then wait for OS scheduler CPU slice!`,
+long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+// Guaranteed to pause ~2000ms+ (unless interrupted), then become RUNNABLE!
+// Actual resume time may be 2001ms..2050ms+ depending on OS scheduler & CPU load!`,
     rubric: ['Distinguishes RUNNABLE transition from exact real-time execution'],
     tags: ['MCQ', 'sleep()', 'Scheduling'],
   }),

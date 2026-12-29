@@ -105,9 +105,25 @@ public void doWork() {
       '| **Cross-method lock/unlock** | No (block-scoped only) | **Yes** (hand-over-hand / lock coupling!) |',
       '| **Virtual Threads (JDK 21)** | Pins carrier thread *(fixed JDK 24)* | **Unmounts cleanly!** |',
     ].join('\n'),
-    codeSnippet: `// Hand-over-hand locking / non-block-scoped locking is possible ONLY with Lock:
-// acquire(A) -> acquire(B) -> unlock(A) -> acquire(C) -> unlock(B) ...
-// synchronized strictly forces LIFO nesting!`,
+    codeSnippet: `// Capability ONLY possible with explicit Lock (impossible with synchronized!):
+// Hand-over-hand locking (lock coupling) across linked list nodes:
+Node curr = head;
+curr.lock.lock(); // Acquire node A
+try {
+    while (curr.next != null) {
+        Node next = curr.next;
+        next.lock.lock();   // Acquire node B while holding A
+        try {
+            curr.lock.unlock(); // Release node A BEFORE releasing B! (NOT LIFO!)
+            curr = next;
+        } catch (RuntimeException e) {
+            next.lock.unlock();
+            throw e;
+        }
+    }
+} finally {
+    curr.lock.unlock();
+}`,
     rubric: ['Covers auto vs manual unlock, tryLock, interruptibility, fairness, and Conditions'],
     tags: ['Lock Interface', 'synchronized', 'Comparison'],
   }),
@@ -128,13 +144,15 @@ public void doWork() {
       '5. **`void unlock()`** — Releases the lock (always call in `finally`).',
       '6. **`Condition newCondition()`** — Creates a new `Condition` object (`await()`, `signal()`, `signalAll()`) bound to this lock.',
     ].join('\n'),
-    codeSnippet: `public interface Lock {
-    void lock();
-    void lockInterruptibly() throws InterruptedException;
-    boolean tryLock();
-    boolean tryLock(long time, TimeUnit unit) throws InterruptedException;
-    void unlock();
-    Condition newCondition();
+    codeSnippet: `// All 6 exact methods declared by java.util.concurrent.locks.Lock:
+public interface Lock {
+    void lock();                                              // Wait indefinitely (non-interruptible)
+    void lockInterruptibly() throws InterruptedException;     // Wait indefinitely (interruptible!)
+    boolean tryLock();                                        // Immediate non-blocking (ignores fairness!)
+    boolean tryLock(long time, TimeUnit unit)
+            throws InterruptedException;                      // Bounded wait (interruptible + fair!)
+    void unlock();                                            // Release lock (ALWAYS call in finally!)
+    Condition newCondition();                                 // Targeted wait/signal queue bound to lock
 }`,
     rubric: ['Names all 6 methods of java.util.concurrent.locks.Lock'],
     tags: ['Lock Interface', 'API'],
@@ -157,11 +175,17 @@ public void doWork() {
     ].join('\n'),
     codeSnippet: `Lock lock = new ReentrantLock();
 
-lock.lock(); // AQS CAS state 0 -> 1 (or parks in WAITING if held by another thread)
+// Inside ReentrantLock.lock() (powered by AQS):
+//   1. Fast path: atomic CAS on AQS state (0 -> 1); sets exclusiveOwnerThread = currentThread
+//   2. Reentrant path: if currentThread already owns lock, increments state++
+//   3. Contended path: enqueues thread in AQS FIFO queue & calls LockSupport.park()
+//      -> Thread enters Thread.State.WAITING (NOT BLOCKED!)
+lock.lock();
 try {
-    // Only 1 thread here at a time; JMM visibility guaranteed!
+    // Only 1 thread here at a time; full JMM happens-before memory visibility!
+    sharedBalance += 50;
 } finally {
-    lock.unlock(); // AQS state 1 -> 0; unparks next waiter in CLH queue
+    lock.unlock(); // AQS state 1 -> 0; unparks next waiting thread in queue!
 }`,
     rubric: ['Explains AQS CAS state + LockSupport.park() WAITING state'],
     tags: ['lock()', 'AQS', 'Internals'],
@@ -182,15 +206,19 @@ try {
       '| **Interrupt flag on exit** | Stays `true` (deferred) | Cleared to `false` when exception thrown |',
       '| **Best use case** | Short, fast critical sections | Cancellable tasks / long waits / deadlock avoidance |',
     ].join('\n'),
-    codeSnippet: `// lockInterruptibly(): lets waiting thread bail out immediately on shutdown/interrupt!
+    codeSnippet: `// lockInterruptibly(): allows a waiting thread to cancel immediately on interrupt/shutdown!
 public void cancellableWork() throws InterruptedException {
-    lock.lockInterruptibly(); // Throws InterruptedException if interrupted while waiting!
+    // Place lockInterruptibly() OUTSIDE try so finally won't run if interrupted while waiting!
+    lock.lockInterruptibly(); // Immediately throws InterruptedException if interrupted!
     try {
         doWork();
     } finally {
-        lock.unlock(); // Runs ONLY if lockInterruptibly() actually succeeded!
+        lock.unlock(); // Runs ONLY because lockInterruptibly() actually succeeded!
     }
-}`,
+}
+
+// Contrast with lock():
+//   - If interrupted while waiting in lock(), it IGNORES the interrupt until it gets the lock!`,
     rubric: ['Contrasts deferred interrupt vs immediate InterruptedException'],
     tags: ['lock()', 'lockInterruptibly()', 'Comparison'],
   }),
@@ -238,14 +266,25 @@ public void cancellableWork() throws InterruptedException {
       '| **Honors fairness?** | **No** (can barge!) | **Yes** (FIFO queue order if fair) |',
       '| **Use case** | Skip/fallback immediately (e.g., cron leader check) | Graceful timeout waiting for busy resource |',
     ].join('\n'),
-    codeSnippet: `// 1. Immediate non-blocking attempt (no waiting):
+    codeSnippet: `// 1. Immediate non-blocking attempt (0ms wait; IGNORES fairness queue!):
 if (lock.tryLock()) {
-    try { /* work */ } finally { lock.unlock(); }
+    try {
+        // Acquired instantly!
+        doCriticalWork();
+    } finally {
+        lock.unlock(); // ALWAYS inside the if(true) branch!
+    }
+} else {
+    System.out.println("Lock busy right now — skipping without blocking!");
 }
 
-// 2. Bounded wait up to 2 seconds (interruptible + respects fairness!):
+// 2. Timed attempt (waits up to 2s; interruptible + RESPECTS fairness queue!):
 if (lock.tryLock(2, TimeUnit.SECONDS)) {
-    try { /* work */ } finally { lock.unlock(); }
+    try {
+        doCriticalWork();
+    } finally {
+        lock.unlock();
+    }
 } else {
     System.out.println("Timed out waiting 2s for lock — returning fallback response!");
 }`,
@@ -265,17 +304,17 @@ if (lock.tryLock(2, TimeUnit.SECONDS)) {
       '- Forgetting `finally { lock.unlock(); }` leaks the lock **permanently**, causing every other waiting thread to hang forever!',
       '- **Golden rule:** Always call `lock.lock()` **immediately before** `try`, and `lock.unlock()` inside **`finally`**.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT finally (BUG — lock LEAKED FOREVER on exception!):
+    codeSnippet: `// WITHOUT finally (BUG — lock is LEAKED FOREVER if doRiskyWork throws!):
 lock.lock();
-doRiskyWork(); // Throws RuntimeException -> unlock() NEVER executes!
-lock.unlock();
+doRiskyWork(); // Throws RuntimeException -> lock.unlock() is SKIPPED!
+lock.unlock(); // Every other thread now hangs FOREVER in WAITING!
 
-// WITH finally (SAFE — lock ALWAYS released!):
-lock.lock();
+// WITH finally (SAFE — lock is ALWAYS released on return, break, or exception!):
+lock.lock(); // Acquire OUTSIDE try!
 try {
     doRiskyWork();
 } finally {
-    lock.unlock(); // Guaranteed execution on return, break, OR exception!
+    lock.unlock(); // Guaranteed to execute even if an Error/RuntimeException is thrown!
 }`,
     rubric: ['Explains manual unlock vs automatic synchronized release', 'Shows lock-before-try / unlock-in-finally'],
     tags: ['unlock()', 'finally', 'Best Practice'],
@@ -357,11 +396,24 @@ try {
       '- **Shared `Lock` (`ReentrantReadWriteLock.readLock()`):** **Yes** — multiple **reader** threads can acquire the read lock simultaneously when no writer holds the write lock.',
     ].join('\n'),
     codeSnippet: `ReadWriteLock rwLock = new ReentrantReadWriteLock();
+Lock readLock  = rwLock.readLock();  // Shared Lock
+Lock writeLock = rwLock.writeLock(); // Exclusive Lock
 
-// Multiple readers CAN acquire rwLock.readLock() simultaneously!
-Lock readLock  = rwLock.readLock();
-// Strictly ONE writer can hold rwLock.writeLock() (excludes readers AND other writers)!
-Lock writeLock = rwLock.writeLock();`,
+// Multiple reader threads CAN hold readLock SIMULTANEOUSLY (parallel reads!):
+readLock.lock();
+try {
+    return cache.get(key);
+} finally {
+    readLock.unlock();
+}
+
+// Strictly ONE writer thread can hold writeLock (blocks all readers AND other writers!):
+writeLock.lock();
+try {
+    cache.put(key, value);
+} finally {
+    writeLock.unlock();
+}`,
     rubric: ['Distinguishes exclusive ReentrantLock/WriteLock vs shared ReadLock'],
     tags: ['Lock Interface', 'ReadWriteLock'],
   }),
@@ -384,9 +436,18 @@ Lock writeLock = rwLock.writeLock();`,
       '  - **Must manually `unlock()` in `finally`** — forgetting leaks the lock forever!',
       '  - Slightly more verbose and requires allocating a lock object.',
     ].join('\n'),
-    codeSnippet: `// Rule of thumb:
-// - Simple, short in-memory guard -> synchronized (concise, impossible to leak!)
-// - Timeout / tryLock / interruptible / fair / multiple Conditions -> ReentrantLock!`,
+    codeSnippet: `// Quick decision guide — synchronized vs ReentrantLock:
+//
+// Use synchronized when:
+//   - Critical section is short, simple, and in-memory
+//   - You want zero risk of forgetting unlock()
+//   - No timeout, tryLock, interruptibility, or fairness needed
+//
+// Use ReentrantLock when:
+//   - You need tryLock() / tryLock(timeout, unit)
+//   - Waiting threads must be cancellable (lockInterruptibly())
+//   - You need fairness (new ReentrantLock(true)) or multiple Conditions
+//   - Java 21 Virtual Threads perform blocking I/O inside the lock!`,
     rubric: ['Balances flexibility features against manual-unlock leak risk'],
     tags: ['Lock Interface', 'Trade-offs'],
   }),
@@ -473,11 +534,14 @@ Lock writeLock = rwLock.writeLock();`,
       '- Place **`lock.lock()` outside `try`** so `unlock()` never runs if acquisition itself fails.',
       '- `finally` executes on normal return, early return, checked exception, and unchecked exception.',
     ].join('\n'),
-    codeSnippet: `lock.lock();
+    codeSnippet: `// ALWAYS put lock.lock() immediately BEFORE the try block!
+lock.lock(); // If an error happens during acquisition, finally will NOT run!
 try {
-    throw new RuntimeException("Unexpected failure!");
+    // Critical section that may throw an exception
+    throw new RuntimeException("Unexpected failure inside critical section!");
 } finally {
-    lock.unlock(); // ALWAYS runs -> lock is released cleanly!
+    // Guaranteed to run on normal exit, early return, OR exception!
+    lock.unlock(); // Lock is cleanly released for waiting threads!
 }`,
     rubric: ['Places lock() before try and unlock() inside finally'],
     tags: ['Scenario', 'unlock()', 'finally'],
@@ -495,11 +559,25 @@ try {
       '- Thread A remains waiting until it acquires the lock (with its interrupt flag remaining `true`).',
       '- **Fix for interruptible waiting:** Use **`lock.lockInterruptibly()`** (throws `InterruptedException` immediately).',
     ].join('\n'),
-    codeSnippet: `// NOT interruptible (keeps waiting even after thread.interrupt()!):
-lock.lock();
+    codeSnippet: `// 1. NON-INTERRUPTIBLE: thread keeps waiting even after thread.interrupt()!
+lock.lock(); // Interrupt flag stays true, but lock() does NOT abort!
+try {
+    doWork();
+} finally {
+    lock.unlock();
+}
 
-// Interruptible (immediately throws InterruptedException on thread.interrupt()!):
-lock.lockInterruptibly();`,
+// 2. INTERRUPTIBLE: thread immediately wakes & throws InterruptedException!
+try {
+    lock.lockInterruptibly(); // Aborts wait immediately when interrupted!
+    try {
+        doWork();
+    } finally {
+        lock.unlock();
+    }
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt(); // Preserve interrupt status!
+}`,
     rubric: ['Answers No and recommends lockInterruptibly()'],
     tags: ['Scenario', 'lock()', 'Interruption'],
   }),
@@ -552,12 +630,24 @@ lock.lockInterruptibly();`,
       '4. **Livelock:** In multi-lock retry loops, threads repeatedly acquire/release in sync without progressing.',
       '**Fixes:** Use `tryLock(timeout, unit)` (parks & honors fairness), add **exponential backoff + random jitter**, or simply use blocking `lock()`.',
     ].join('\n'),
-    codeSnippet: `// BAD: tight tryLock() spin burns 100% CPU and starves threads!
-while (!lock.tryLock()) { /* spinning! */ }
+    codeSnippet: `// BAD: tight tryLock() spin loop burns 100% CPU & thrashes CPU caches!
+while (!lock.tryLock()) {
+    // Busy-waiting! Also ignores fairness -> unlucky threads can starve!
+}
 
-// GOOD: park cleanly with timeout + fairness (or plain lock()):
-if (lock.tryLock(500, TimeUnit.MILLISECONDS)) {
-    try { doWork(); } finally { lock.unlock(); }
+// GOOD: bounded timed wait parks the thread cleanly (0% CPU) & RESPECTS fairness!
+try {
+    if (lock.tryLock(500, TimeUnit.MILLISECONDS)) {
+        try {
+            doWork();
+        } finally {
+            lock.unlock();
+        }
+    } else {
+        System.out.println("Lock busy after 500ms — returning fallback");
+    }
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt();
 }`,
     rubric: ['Identifies CPU spin, cache bouncing, starvation, and livelock'],
     tags: ['Scenario', 'tryLock()', 'Livelock', 'Performance'],
@@ -643,12 +733,20 @@ if (lockA.tryLock()) {
       { id: 'D', text: 'Placement makes no difference.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// RIGHT:
-lock.lockInterruptibly(); // Outside try!
+    codeSnippet: `// WRONG: putting lockInterruptibly() INSIDE try masks InterruptedException!
+try {
+    lock.lockInterruptibly(); // Suppose this throws InterruptedException (lock NOT acquired!)
+    doWork();
+} finally {
+    lock.unlock();            // BUG: throws IllegalMonitorStateException & hides original error!
+}
+
+// RIGHT: acquire IMMEDIATELY BEFORE try!
+lock.lockInterruptibly();     // If interrupted here, finally does NOT run!
 try {
     doWork();
 } finally {
-    lock.unlock();        // Runs ONLY if lock was actually acquired!
+    lock.unlock();            // Runs ONLY when lock was genuinely acquired!
 }`,
     rubric: ['Knows lock acquisition belongs outside try'],
     tags: ['MCQ', 'Lock Interface', 'Trap'],
@@ -671,8 +769,19 @@ try {
     ],
     correctAnswers: ['B'],
     codeSnippet: `ReentrantLock fairLock = new ReentrantLock(true);
-fairLock.tryLock();                    // BARGES! Ignores fairness queue!
-fairLock.tryLock(0, TimeUnit.SECONDS); // RESPECTS fairness queue!`,
+
+// TRAP: no-arg tryLock() IGNORES the fairness flag — can barge ahead of queued threads!
+boolean barged = fairLock.tryLock();
+
+// FIX: pass timeout = 0 to honor the FIFO fairness queue without blocking!
+boolean fairAttempt = fairLock.tryLock(0, TimeUnit.SECONDS);
+if (fairAttempt) {
+    try {
+        doWork();
+    } finally {
+        fairLock.unlock();
+    }
+}`,
     rubric: ['Knows no-arg tryLock() barges even on fair ReentrantLock'],
     tags: ['MCQ', 'tryLock()', 'Fairness', 'Trap'],
   }),
@@ -693,8 +802,15 @@ fairLock.tryLock(0, TimeUnit.SECONDS); // RESPECTS fairness queue!`,
       { id: 'D', text: 'Spurious wakeup' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// Break livelock symmetry with random jitter:
-Thread.sleep(ThreadLocalRandom.current().nextInt(1, 15));`,
+    codeSnippet: `// Without jitter: T1 and T2 repeatedly collide, drop lockA, retry in lockstep -> LIVELOCK!
+// With randomized jitter: symmetry breaks immediately and BOTH threads finish cleanly!
+while (System.nanoTime() < deadline) {
+    if (tryAcquireBoth(lockA, lockB)) {
+        return true; // Progress made!
+    }
+    // Random sleep (1..15ms) ensures T1 and T2 retry at different instants!
+    Thread.sleep(ThreadLocalRandom.current().nextInt(1, 15));
+}`,
     rubric: ['Distinguishes livelock from deadlock'],
     tags: ['MCQ', 'Livelock', 'tryLock()'],
   }),
@@ -715,9 +831,16 @@ Thread.sleep(ThreadLocalRandom.current().nextInt(1, 15));`,
       { id: 'D', text: '0 — Conditions only work with synchronized.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `Lock lock = new ReentrantLock();
-Condition notFull  = lock.newCondition(); // Queue #1 for Producers
-Condition notEmpty = lock.newCondition(); // Queue #2 for Consumers`,
+    codeSnippet: `// A single Lock can create MULTIPLE independent Condition wait queues!
+// (Unlike synchronized, which gives ONLY ONE shared Wait Set per monitor!)
+Lock lock = new ReentrantLock();
+Condition notFull  = lock.newCondition(); // Producers sleep & wake here
+Condition notEmpty = lock.newCondition(); // Consumers sleep & wake here
+
+// Targeted wakeup: producer only wakes a CONSUMER (never another producer!):
+notEmpty.signal();
+// Consumer only wakes a PRODUCER (never another consumer!):
+notFull.signal();`,
     rubric: ['Knows Lock supports multiple Condition queues'],
     tags: ['MCQ', 'Condition', 'Lock Interface'],
   }),

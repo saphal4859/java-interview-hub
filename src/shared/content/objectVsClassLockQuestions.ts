@@ -137,10 +137,19 @@ BankAccount bob   = new BankAccount(); // Object lock #2
     codeSnippet: `class Counter {
     private int count = 0;
 
-    public synchronized void increment() { // Locks on "this"
+    // Non-static synchronized method locks on "this" (the current object instance).
+    public synchronized void increment() {
         count++;
     }
-}`,
+
+    // 100% equivalent written as a synchronized block:
+    public void incrementEquivalent() {
+        synchronized (this) { // Exact same instance monitor lock!
+            count++;
+        }
+    }
+}
+// Two threads calling c1.increment() serialize; c1.increment() and c2.increment() run in parallel!`,
     rubric: ['States "this" monitor lock'],
     tags: ['Object Lock', 'synchronized'],
   }),
@@ -158,12 +167,21 @@ BankAccount bob   = new BankAccount(); // Object lock #2
       '- Shared across all instances of that class *(loaded by the same ClassLoader)*.',
     ].join('\n'),
     codeSnippet: `class SequenceGenerator {
-    private static long next = 1;
+    private static long next = 1; // Shared across ALL instances!
 
-    public static synchronized long nextId() { // Locks on SequenceGenerator.class!
+    // static synchronized has NO "this" -> acquires SequenceGenerator.class monitor!
+    public static synchronized long nextId() {
         return next++;
     }
-}`,
+
+    // 100% equivalent written as a synchronized block:
+    public static long nextIdEquivalent() {
+        synchronized (SequenceGenerator.class) { // Exact same class-level monitor!
+            return next++;
+        }
+    }
+}
+// Serializes across ALL threads and ALL instances (per ClassLoader).`,
     rubric: ['States ClassName.class monitor lock'],
     tags: ['Class Lock', 'static synchronized'],
   }),
@@ -180,12 +198,22 @@ BankAccount bob   = new BankAccount(); // Object lock #2
       '- Thread A and Thread B execute concurrently with **zero blocking**.',
       '- **Warning:** If that method modifies a **`static` field**, locking on `this` is **NOT thread-safe** — use a class-level lock (`private static final Object` or `MyClass.class`).',
     ].join('\n'),
-    codeSnippet: `Worker w1 = new Worker(); // Monitor #1
-Worker w2 = new Worker(); // Monitor #2
+    codeSnippet: `class Worker {
+    private int jobsDone = 0; // Instance state -> protected by "this"
 
-// Runs completely in parallel!
-new Thread(() -> w1.execute()).start();
-new Thread(() -> w2.execute()).start();`,
+    public synchronized void execute() {
+        jobsDone++;
+        System.out.println(Thread.currentThread().getName() + " done=" + jobsDone);
+    }
+}
+
+Worker w1 = new Worker(); // Separate object monitor #1
+Worker w2 = new Worker(); // Separate object monitor #2
+
+// Both threads acquire DIFFERENT locks -> execute 100% IN PARALLEL!
+new Thread(() -> w1.execute(), "T1").start();
+new Thread(() -> w2.execute(), "T2").start();
+// (WARNING: if execute() touched a static field, w1 and w2 would RACE!)`,
     rubric: ['Answers Yes and warns about static field mutation'],
     tags: ['Object Lock', 'Concurrency'],
   }),
@@ -205,16 +233,22 @@ new Thread(() -> w2.execute()).start();`,
       '  - Because those are **two distinct monitor objects**, there is zero mutual exclusion between them!',
     ].join('\n'),
     codeSnippet: `class ConfigManager {
-    public static synchronized void refreshGlobal() { // Lock: ConfigManager.class
-        System.out.println("[T1] Refreshing global config...");
+    // Acquires CLASS monitor: ConfigManager.class
+    public static synchronized void refreshGlobal() {
+        System.out.println("[T1] Refreshing global config (holds ConfigManager.class)");
     }
 
-    public synchronized void updateLocal() {          // Lock: "this" (an instance)
-        System.out.println("[T2] Updating instance config...");
+    // Acquires OBJECT monitor: "this" (an instance of ConfigManager)
+    public synchronized void updateLocal() {
+        System.out.println("[T2] Updating instance config (holds this)");
     }
 }
-// T1 calling ConfigManager.refreshGlobal() and T2 calling cfg.updateLocal()
-// acquire DIFFERENT locks -> BOTH execute at the exact same time!`,
+
+ConfigManager cfg = new ConfigManager();
+// ConfigManager.class != cfg -> TWO completely unrelated monitors!
+new Thread(ConfigManager::refreshGlobal, "T1").start();
+new Thread(cfg::updateLocal, "T2").start();
+// Result: BOTH methods execute at the exact same instant without blocking!`,
     rubric: ['Answers Yes and identifies distinct locks (MyClass.class vs this)'],
     tags: ['Class Lock', 'Object Lock', 'Trap'],
   }),
@@ -231,10 +265,19 @@ new Thread(() -> w2.execute()).start();`,
       '- Thread B blocks in **`BLOCKED`** until Thread A exits the first static synchronized method.',
     ].join('\n'),
     codeSnippet: `class AuditLog {
-    public static synchronized void logLogin()  { /* Locks AuditLog.class */ }
-    public static synchronized void logLogout() { /* ALSO locks AuditLog.class! */ }
+    public static synchronized void logLogin() {
+        // Holds AuditLog.class monitor
+        System.out.println("[T1] Logging login...");
+    }
+
+    public static synchronized void logLogout() {
+        // ALSO needs AuditLog.class monitor (SAME single class lock!)
+        System.out.println("[T2] Logging logout...");
+    }
 }
-// Thread A in AuditLog.logLogin() BLOCKS Thread B calling AuditLog.logLogout()!`,
+
+// T1 enters AuditLog.logLogin() -> acquires AuditLog.class.
+// T2 calls AuditLog.logLogout() -> BLOCKED until T1 exits logLogin()!`,
     rubric: ['Answers No because both share MyClass.class'],
     tags: ['Class Lock', 'static synchronized'],
   }),
@@ -256,11 +299,22 @@ new Thread(() -> w2.execute()).start();`,
       '| **Encapsulation best practice** | Prefer `private final Object lock` | Prefer `private static final Object CLASS_LOCK` |',
     ].join('\n'),
     codeSnippet: `class Cache {
-    private static final Object GLOBAL_LOCK = new Object(); // Safer than Cache.class!
-    private final Object localLock = new Object();          // Safer than "this"!
+    // BEST PRACTICE: use private final lock objects so external code can't accidentally
+    // synchronize on "this" or Cache.class and cause mysterious deadlocks!
+    private static final Object GLOBAL_LOCK = new Object(); // Class-level scope (all instances)
+    private final Object localLock = new Object();          // Object-level scope (1 instance)
 
-    public void putLocal()  { synchronized (localLock)  { /* per instance */ } }
-    public void putGlobal() { synchronized (GLOBAL_LOCK) { /* all instances */ } }
+    public void putLocal() {
+        synchronized (localLock) {   // Like synchronized(this), but encapsulated!
+            // Blocks only threads calling putLocal() on THIS same Cache instance
+        }
+    }
+
+    public void putGlobal() {
+        synchronized (GLOBAL_LOCK) { // Like synchronized(Cache.class), but encapsulated!
+            // Blocks threads across ALL Cache instances
+        }
+    }
 }`,
     rubric: ['Compares instance vs class scope and mentions private final lock best practice'],
     tags: ['synchronized', 'Comparison'],
@@ -278,10 +332,15 @@ new Thread(() -> w2.execute()).start();`,
       '- A thread can hold only the object lock, only the class lock, or **both simultaneously**.',
       '- **Safety rule:** If acquiring both nested, enforce a **global lock ordering** (e.g., always acquire `MyClass.class` *before* `this`) to prevent deadlocks.',
     ].join('\n'),
-    codeSnippet: `// Consistent lock order prevents deadlock when BOTH locks are needed:
-synchronized (Account.class) {    // Lock #1 (Class lock)
-    synchronized (this) {         // Lock #2 (Object lock)
-        // Safe when EVERY thread follows Class -> Object ordering!
+    codeSnippet: `class Account {
+    // Rule: if ANY code needs BOTH the class lock AND an object lock,
+    // EVERY thread must acquire them in the EXACT SAME global order!
+    public void updateWithBothLocks() {
+        synchronized (Account.class) { // Step 1: ALWAYS acquire Class lock first
+            synchronized (this) {      // Step 2: THEN acquire Object lock
+                // Safe! No circular wait possible when every thread uses Class -> Object!
+            }
+        }
     }
 }`,
     rubric: ['Answers Yes and warns about consistent lock ordering for nested locks'],
@@ -300,9 +359,17 @@ synchronized (Account.class) {    // Lock #1 (Class lock)
       '- **Still only `1` class lock** (`MyClass.class`) shared by all `N` instances *(per ClassLoader)*.',
       '- Instance `synchronized` methods scale across instances; `static synchronized` methods serialize **globally** across all instances.',
     ].join('\n'),
-    codeSnippet: `// Suppose 100 Order objects are created:
-// - 100 separate object locks  -> instance synchronized methods run in parallel!
-// -   1 shared class lock      -> static synchronized methods serialize ALL 100 objects!`,
+    codeSnippet: `// Suppose your app creates 100 Order instances:
+Order[] orders = new Order[100];
+for (int i = 0; i < 100; i++) {
+    orders[i] = new Order();
+}
+
+// Object lock count = 100 (1 independent monitor per Order instance)
+//   -> 100 threads calling orders[i].processInstance() run COMPLETELY IN PARALLEL!
+//
+// Class lock count  = 1   (single Order.class monitor shared by ALL 100 objects)
+//   -> 100 threads calling Order.updateGlobalCounter() queue behind 1 single lock!`,
     rubric: ['Distinguishes N object locks vs 1 class lock'],
     tags: ['Object Lock', 'Class Lock', 'Scalability'],
   }),
@@ -319,12 +386,15 @@ synchronized (Account.class) {    // Lock #1 (Class lock)
       '- **Indirectly via an object reference (`obj.field`):** Allowed syntactically, *but* beware: holding the **class lock** does **NOT** acquire `obj`’s **object lock** — acquire `synchronized (obj)` too if instance methods also mutate `obj.field`!',
     ].join('\n'),
     codeSnippet: `class Account {
-    private int balance = 100; // instance variable
+    private int balance = 100; // Instance variable (needs an object reference!)
 
     public static synchronized void inspect(Account acc) {
-        // System.out.println(balance); // COMPILE ERROR: no "this" in static method!
-        synchronized (acc) {            // Also lock acc if instance methods mutate balance!
-            System.out.println(acc.balance);
+        // System.out.println(balance); // COMPILE ERROR: non-static field in static context!
+
+        // Accessing via parameter works syntactically, BUT holding Account.class
+        // does NOT lock "acc"'s instance monitor! Lock acc too for thread safety:
+        synchronized (acc) {
+            System.out.println("Safe balance read: " + acc.balance);
         }
     }
 }`,
@@ -344,13 +414,24 @@ synchronized (Account.class) {    // Lock #1 (Class lock)
       '- **Why:** `obj` and `MyClass.class` are distinct monitors; opposite acquisition order violates Coffman’s no-circular-wait condition.',
       '- **Fix:** Always acquire locks in the **exact same global order** everywhere (e.g., always `MyClass.class` → `obj`), or use **`ReentrantLock.tryLock(timeout)`** to recover cleanly.',
     ].join('\n'),
-    codeSnippet: `// DEADLOCK (opposite lock orders!):
-// Thread 1: synchronized (obj)           { synchronized (MyClass.class) { ... } }
-// Thread 2: synchronized (MyClass.class) { synchronized (obj)           { ... } }
-
-// FIX (consistent lock order: ALWAYS Class lock FIRST, then Object lock!):
-// Thread 1: synchronized (MyClass.class) { synchronized (obj) { ... } }
-// Thread 2: synchronized (MyClass.class) { synchronized (obj) { ... } }`,
+    codeSnippet: `// DEADLOCK (opposite acquisition orders create a circular wait!):
+// Thread 1:
+void methodOne(MyClass obj) {
+    synchronized (obj) {               // Holds object lock
+        synchronized (MyClass.class) { // Waits FOREVER for class lock held by T2!
+            // unreachable
+        }
+    }
+}
+// Thread 2:
+void methodTwo(MyClass obj) {
+    synchronized (MyClass.class) {     // Holds class lock
+        synchronized (obj) {           // Waits FOREVER for object lock held by T1!
+            // unreachable
+        }
+    }
+}
+// FIX: make BOTH methods acquire locks in the SAME order: MyClass.class -> obj!`,
     rubric: ['Identifies AB-BA deadlock and proposes consistent lock ordering'],
     tags: ['Deadlock', 'Object Lock', 'Class Lock'],
   }),
@@ -366,10 +447,18 @@ synchronized (Account.class) {    // Lock #1 (Class lock)
       '- **No.** `obj1` and `obj2` have **separate intrinsic monitor locks**.',
       '- Both threads execute simultaneously with zero blocking.',
     ].join('\n'),
-    codeSnippet: `Service s1 = new Service();
-Service s2 = new Service();
-new Thread(s1::runTask).start(); // Locks s1
-new Thread(s2::runTask).start(); // Locks s2 -> CONCURRENT!`,
+    codeSnippet: `class Service {
+    public synchronized void runTask() {
+        System.out.println(Thread.currentThread().getName() + " locked its own instance");
+    }
+}
+
+Service s1 = new Service(); // Instance lock #1
+Service s2 = new Service(); // Instance lock #2
+
+// T1 acquires s1's monitor; T2 acquires s2's monitor -> ZERO blocking!
+new Thread(s1::runTask, "T1").start();
+new Thread(s2::runTask, "T2").start();`,
     rubric: ['Answers No with separate monitors'],
     tags: ['Scenario', 'Object Lock'],
   }),
@@ -386,10 +475,17 @@ new Thread(s2::runTask).start(); // Locks s2 -> CONCURRENT!`,
       '- Thread B remains **`BLOCKED`** until Thread A completes and releases `MyClass.class`.',
     ].join('\n'),
     codeSnippet: `class GlobalRegistry {
-    public static synchronized void register()   { /* locks GlobalRegistry.class */ }
-    public static synchronized void unregister() { /* locks GlobalRegistry.class */ }
+    public static synchronized void register(String name) {
+        System.out.println("[T1] Registering " + name + " (holds GlobalRegistry.class)");
+    }
+
+    public static synchronized void unregister(String name) {
+        System.out.println("[T2] Unregistering " + name + " (waits for GlobalRegistry.class)");
+    }
 }
-// Thread A in register() BLOCKS Thread B in unregister()!`,
+
+// Even though these are TWO different methods, BOTH require GlobalRegistry.class!
+// T1 in register() BLOCKS T2 calling unregister() until T1 exits.`,
     rubric: ['Answers No because both share Class monitor'],
     tags: ['Scenario', 'Class Lock'],
   }),
@@ -405,9 +501,22 @@ new Thread(s2::runTask).start(); // Locks s2 -> CONCURRENT!`,
       '- **No.** Neither thread blocks the other.',
       '- Thread A locks **`MyClass.class`**; Thread B locks **`this`**. Different monitors → **concurrent execution**.',
     ].join('\n'),
-    codeSnippet: `// T1: MyService.staticWork(); // Acquires MyService.class
-// T2: service.instanceWork(); // Acquires "service" instance
-// -> BOTH run simultaneously!`,
+    codeSnippet: `class MyService {
+    public static synchronized void staticWork() {
+        // Acquires CLASS monitor: MyService.class
+        System.out.println("[T1] staticWork running");
+    }
+
+    public synchronized void instanceWork() {
+        // Acquires OBJECT monitor: "this" (service instance)
+        System.out.println("[T2] instanceWork running");
+    }
+}
+
+MyService service = new MyService();
+new Thread(MyService::staticWork, "T1").start();  // Lock: MyService.class
+new Thread(service::instanceWork, "T2").start();  // Lock: service (different object!)
+// Result: Neither blocks the other — BOTH execute concurrently!`,
     rubric: ['Answers No and distinguishes MyClass.class vs this'],
     tags: ['Scenario', 'Class Lock', 'Object Lock'],
   }),
@@ -456,9 +565,22 @@ new Thread(s2::runTask).start(); // Locks s2 -> CONCURRENT!`,
       '- **Yes.** `this` and `MyClass.class` are **distinct objects** with separate intrinsic monitors.',
       '- Both synchronized blocks execute concurrently without blocking each other.',
     ].join('\n'),
-    codeSnippet: `// Block A: synchronized (this)          { /* instance monitor */ }
-// Block B: synchronized (MyClass.class) { /* class monitor    */ }
-// -> Runs concurrently!`,
+    codeSnippet: `class DualLockDemo {
+    public void runBlockA() {
+        synchronized (this) {
+            // Acquires OBJECT monitor on "this" instance
+            System.out.println("[T1] Inside synchronized(this)");
+        }
+    }
+
+    public void runBlockB() {
+        synchronized (DualLockDemo.class) {
+            // Acquires CLASS monitor on DualLockDemo.class
+            System.out.println("[T2] Inside synchronized(DualLockDemo.class)");
+        }
+    }
+}
+// "this" and DualLockDemo.class are distinct objects -> BOTH blocks run simultaneously!`,
     rubric: ['Answers Yes with distinct monitors explanation'],
     tags: ['Scenario', 'synchronized'],
   }),
@@ -476,9 +598,19 @@ new Thread(s2::runTask).start(); // Locks s2 -> CONCURRENT!`,
       '3. **One thread wins** and executes the static method (holding its `obj` + `MyClass.class`); the **other enters `BLOCKED`** until `MyClass.class` is released.',
       '4. **No deadlock** unless the winning thread also tries to acquire the other thread’s `obj` lock!',
     ].join('\n'),
-    codeSnippet: `// T1: synchronized (obj1) { MyClass.staticWork(); } // Holds obj1, contends on MyClass.class
-// T2: synchronized (obj2) { MyClass.staticWork(); } // Holds obj2, contends on MyClass.class
-// -> One runs staticWork() first; the other waits in BLOCKED for MyClass.class!`,
+    codeSnippet: `// Step-by-step execution trace for obj1 and obj2:
+//
+// t=1: Thread A locks obj1 (instance lock #1)  }  BOTH execute in PARALLEL
+//      Thread B locks obj2 (instance lock #2)  }  (different monitors!)
+//
+// t=2: Thread A calls MyClass.staticWork()     -> Needs MyClass.class
+//      Thread B calls MyClass.staticWork()     -> Needs MyClass.class
+//
+// t=3: Winner (say A) acquires MyClass.class (now holds: [obj1, MyClass.class])
+//      Loser  (say B) parks in BLOCKED       (still holds: [obj2] while waiting!)
+//
+// t=4: A finishes & releases MyClass.class -> B wakes, acquires MyClass.class, runs!
+//      (No deadlock unless A also tries to lock obj2!)`,
     rubric: ['Traces parallel instance locks followed by serialized Class lock contention'],
     tags: ['Scenario', 'Class Lock', 'Object Lock'],
   }),
@@ -495,11 +627,19 @@ new Thread(s2::runTask).start(); // Locks s2 -> CONCURRENT!`,
       '- **How to detect:** `jstack <pid>` / `jcmd <pid> Thread.print` or `ThreadMXBean.findDeadlockedThreads()`.',
       '- **Fix:** Enforce a **strict global lock order** everywhere (e.g., always acquire `MyClass.class` **before** `obj`).',
     ].join('\n'),
-    codeSnippet: `// Consistent lock order eliminates circular wait:
-// Always acquire Class lock BEFORE Object lock!
+    codeSnippet: `// DEADLOCK-FREE DESIGN: enforce one global lock order EVERYWHERE in the codebase!
+// Rule: ALWAYS acquire Class lock (Account.class) BEFORE Object lock (acc).
 public static void transferSafe(Account acc) {
-    synchronized (Account.class) {
-        synchronized (acc) {
+    synchronized (Account.class) { // Lock #1 (Class lock)
+        synchronized (acc) {       // Lock #2 (Object lock)
+            // No thread ever acquires acc -> Account.class, so circular wait is impossible!
+        }
+    }
+}
+
+public void instanceUpdateSafe() {
+    synchronized (Account.class) { // Same order: Class lock FIRST!
+        synchronized (this) {      // Same order: Object lock SECOND!
             // Deadlock-free!
         }
     }
@@ -566,12 +706,25 @@ public static void transferSafe(Account acc) {
       { id: 'D', text: 'It causes a ClassCastException at runtime.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// BAD: polymorphic lock breaks static-field mutual exclusion!
-synchronized (getClass()) { sharedStaticCount++; }
+    codeSnippet: `class BaseCounter {
+    protected static int sharedCount = 0; // ONE static field shared by Base + Sub!
+    private static final Object STATIC_LOCK = new Object();
 
-// GOOD: fixed private static final lock object!
-private static final Object STATIC_LOCK = new Object();
-synchronized (STATIC_LOCK) { sharedStaticCount++; }`,
+    // BAD: getClass() is polymorphic!
+    // BaseCounter locks BaseCounter.class; SubCounter locks SubCounter.class -> RACE!
+    public void incrementBad() {
+        synchronized (getClass()) {
+            sharedCount++;
+        }
+    }
+
+    // GOOD: fixed private static final lock object (same monitor for Base AND all subclasses!)
+    public void incrementGood() {
+        synchronized (STATIC_LOCK) {
+            sharedCount++;
+        }
+    }
+}`,
     rubric: ['Spots polymorphic getClass() returning subclass monitor'],
     tags: ['MCQ', 'Class Lock', 'Inheritance', 'Trap'],
   }),
@@ -592,8 +745,14 @@ synchronized (STATIC_LOCK) { sharedStaticCount++; }`,
       { id: 'D', text: 'It throws LinkageError immediately.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Class identity in JVM = (binary name, defining ClassLoader)
-// Different ClassLoaders -> different Class<?> objects -> different class locks!`,
+    codeSnippet: `// In the JVM, a loaded class's true identity is:
+//   (Fully-Qualified Class Name, Defining ClassLoader)
+//
+// Suppose URLClassLoader-A and URLClassLoader-B both load "com.app.Counter":
+//   - Counter (loaded by A) -> Class object #1 -> static fields #1 -> class lock #1
+//   - Counter (loaded by B) -> Class object #2 -> static fields #2 -> class lock #2
+//
+// static synchronized methods in A and B acquire DIFFERENT class locks (no blocking)!`,
     rubric: ['Knows class identity includes defining ClassLoader'],
     tags: ['MCQ', 'Class Lock', 'ClassLoader', 'Trap'],
   }),
@@ -614,11 +773,18 @@ synchronized (STATIC_LOCK) { sharedStaticCount++; }`,
       { id: 'D', text: 'Deadlocks immediately with itself.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `public synchronized void m1() {    // Acquires "this"
-    m2();                          // Also acquires MyClass.class -> holds BOTH!
-}
-public static synchronized void m2() {
-    // Thread.holdsLock(MyClass.class) == true AND Thread.holdsLock(obj) == true!
+    codeSnippet: `class Demo {
+    public synchronized void m1() {
+        // Thread A acquires OBJECT lock: "this"
+        m2(); // Calling static synchronized m2() does NOT release "this"!
+    }         // Releases "this" AFTER m2() returns
+
+    public static synchronized void m2() {
+        // Thread A acquires CLASS lock: Demo.class
+        // Inside m2(), Thread A holds BOTH monitors simultaneously:
+        //   Thread.holdsLock(Demo.class) == true
+        //   Thread.holdsLock(instance)   == true
+    } // Releases Demo.class FIRST (LIFO order!)
 }`,
     rubric: ['Knows nested synchronized calls accumulate both locks'],
     tags: ['MCQ', 'Nested Locks', 'synchronized'],
@@ -640,13 +806,24 @@ public static synchronized void m2() {
       { id: 'D', text: 'Compile-time error.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// BROKEN: instance lock does NOT protect static field!
-private static int total = 0;
-public synchronized void addBad() { total++; }
+    codeSnippet: `// BROKEN: instance lock ("this") does NOT protect a static field!
+class BrokenCounter {
+    private static int total = 0; // Shared by ALL instances!
 
-// FIXED: use static AtomicInteger OR class-level lock!
-private static final AtomicInteger safeTotal = new AtomicInteger(0);
-public void addGood() { safeTotal.incrementAndGet(); }`,
+    public synchronized void addBad() {
+        total++; // T1 locks obj1, T2 locks obj2 -> BOTH mutate static total -> LOST UPDATES!
+    }
+}
+
+// FIXED Option 1: use static AtomicInteger (lock-free & fastest for counters!)
+// FIXED Option 2: use static synchronized / private static final Object LOCK
+class FixedCounter {
+    private static final AtomicInteger safeTotal = new AtomicInteger(0);
+
+    public void addGood() {
+        safeTotal.incrementAndGet(); // Atomic across ALL instances & ALL threads!
+    }
+}`,
     rubric: ['Spots instance lock failing to protect static field'],
     tags: ['MCQ', 'Object Lock', 'Static Field', 'Trap'],
   }),

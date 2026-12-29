@@ -101,14 +101,19 @@ export const FUTURE_LIMITATIONS_QUESTIONS: Question[] = [
       '6. **`State state()`** — Returns `RUNNING`, `SUCCESS`, `FAILED`, or `CANCELLED`.',
       '7. **`V resultNow()` / `Throwable exceptionNow()`** — Non-blocking access once already finished.',
     ].join('\n'),
-    codeSnippet: `Future<Integer> f = pool.submit(() -> 42);
-Integer val = f.get(1, TimeUnit.SECONDS); // 42
-boolean done = f.isDone();                // true
-boolean cancelled = f.isCancelled();      // false
+    codeSnippet: `Future<Integer> f = pool.submit(() -> {
+    Thread.sleep(100);
+    return 42;
+});
 
-// Java 19+ non-blocking state inspection:
+// Classic Java 5+ inspection & blocking retrieval:
+boolean done      = f.isDone();                 // non-blocking check
+boolean cancelled = f.isCancelled();            // non-blocking check
+Integer val       = f.get(1, TimeUnit.SECONDS); // blocks up to 1s -> returns 42
+
+// Modern Java 19+ non-blocking state inspection (never blocks!):
 if (f.state() == Future.State.SUCCESS) {
-    System.out.println("Result now: " + f.resultNow()); // 42 (never blocks!)
+    System.out.println("Result now: " + f.resultNow()); // 42, zero checked exceptions!
 }`,
     rubric: ['Lists all 5 classic methods and notes Java 19+ state/resultNow/exceptionNow'],
     tags: ['Future', 'API', 'Java 19'],
@@ -132,8 +137,12 @@ if (f.state() == Future.State.SUCCESS) {
     return "DONE";
 });
 
-String result = f.get(); // Calling thread parks in WAITING for ~500ms, then resumes with "DONE"!
-String again  = f.get(); // Task already finished -> returns "DONE" IMMEDIATELY (cached)!`,
+// Call 1 (task still running): parks caller in WAITING (LockSupport.park(), ~0% CPU!)
+// As soon as worker finishes, FutureTask stores "DONE" & unparks caller (happens-before!)
+String result = f.get(); // waits ~500ms -> returns "DONE"
+
+// Call 2 (task already finished): returns cached result IMMEDIATELY with zero blocking!
+String again  = f.get(); // instant -> returns "DONE"`,
     rubric: ['Confirms get() blocks via LockSupport.park() and returns cached result if already done'],
     tags: ['Future.get()', 'Blocking', 'Internals'],
   }),
@@ -154,10 +163,14 @@ String again  = f.get(); // Task already finished -> returns "DONE" IMMEDIATELY 
       '| **Production recommendation** | Avoid on external/I/O calls | **Always use timeouts!** |',
     ].join('\n'),
     codeSnippet: `Future<String> f = pool.submit(() -> callSlowExternalService());
+
 try {
-    String data = f.get(2, TimeUnit.SECONDS); // Bounded wait!
+    // Bounded wait: throws TimeoutException if still running after 2 seconds!
+    String data = f.get(2, TimeUnit.SECONDS);
+    System.out.println("Success: " + data);
 } catch (TimeoutException e) {
-    f.cancel(true); // IMPORTANT: TimeoutException does NOT stop the task automatically!
+    // CRITICAL TRAP: TimeoutException does NOT cancel the background task automatically!
+    f.cancel(true); // Send interrupt so worker doesn't stay stuck hogging the pool!
     System.out.println("Timed out after 2s — cancelled task & returning fallback.");
 }`,
     rubric: ['Contrasts unbounded vs timed wait and reminds to call cancel(true) on TimeoutException'],
@@ -183,8 +196,13 @@ try {
     Thread.sleep(1000);
     return 99;
 });
-// Called at t=0ms (before completion!) -> blocks caller until t=1000ms:
-int value = slow.get(); // 99`,
+
+// Called at t=0ms (before completion):
+//   - Does NOT throw an error
+//   - Does NOT busy-spin CPU
+//   - Caller parks in WAITING until t=1000ms!
+int value = slow.get(); // Wakes at t=1000ms -> returns 99
+System.out.println("Got value: " + value);`,
     rubric: ['Covers blocking behavior and all 4 possible outcomes'],
     tags: ['Future.get()', 'Blocking'],
   }),
@@ -204,10 +222,16 @@ int value = slow.get(); // 99`,
       '| Failed with exception | **`true`** | `false` |',
       '| Cancelled before normal finish | **`true`** | **`true`** |',
     ].join('\n'),
-    codeSnippet: `Future<String> f = pool.submit(() -> { Thread.sleep(2000); return "ok"; });
-f.cancel(true);
-System.out.println("isCancelled: " + f.isCancelled()); // true
-System.out.println("isDone:      " + f.isDone());      // ALSO true!`,
+    codeSnippet: `Future<String> f = pool.submit(() -> {
+    Thread.sleep(2000);
+    return "ok";
+});
+
+boolean stopped = f.cancel(true); // Cancels before normal completion!
+System.out.println("cancelled?   " + stopped);          // true
+System.out.println("isCancelled: " + f.isCancelled());  // true
+System.out.println("isDone:      " + f.isDone());       // ALSO true! (isCancelled => isDone)
+// Note: if the task had failed with an exception, isDone==true AND isCancelled==false!`,
     rubric: ['Includes all 4 states and notes isCancelled implies isDone'],
     tags: ['isDone()', 'isCancelled()', 'Comparison'],
   }),
@@ -229,11 +253,17 @@ System.out.println("isDone:      " + f.isDone());      // ALSO true!`,
     ].join('\n'),
     codeSnippet: `Future<Void> f = pool.submit(() -> {
     while (!Thread.currentThread().isInterrupted()) {
-        // Cooperative loop exits cleanly when cancel(true) sends interrupt()!
+        // Cooperative loop checks interrupt flag between work units!
+        doSmallChunk();
     }
+    System.out.println("Worker saw interrupt — exiting cleanly!");
     return null;
 });
-boolean cancelled = f.cancel(true); // Sends interrupt() to worker thread!`,
+
+// cancel(true) sends worker.interrupt() to an already-running task!
+// cancel(false) ONLY prevents starting if still queued (lets a running task finish!).
+boolean cancelled = f.cancel(true);
+System.out.println("Cancel requested: " + cancelled);`,
     rubric: ['Compares queued, running, and completed cases for cancel(true) vs cancel(false)'],
     tags: ['cancel()', 'Future', 'Interruption'],
   }),
@@ -281,11 +311,16 @@ boolean cancelled = f.cancel(true); // Sends interrupt() to worker thread!`,
       '5. **No manual completion:** Cannot externally call `complete(value)` (hurts testing & event bridging).',
       '6. **No completion-order polling** on a `List<Future>` without wrapping in `ExecutorCompletionService`.',
     ].join('\n'),
-    codeSnippet: `// Everything Future CANNOT do cleanly — CompletableFuture does in 4 fluent lines!
-CompletableFuture.supplyAsync(() -> fetchUser(id))
-    .thenCompose(user -> fetchOrdersAsync(user.id())) // Non-blocking chaining!
-    .exceptionally(ex -> List.of())                   // Inline fallback recovery!
-    .thenAccept(orders -> sendResponse(orders));      // Non-blocking callback!`,
+    codeSnippet: `// Plain Future CANNOT do callbacks, chaining, combining, or inline fallback!
+// CompletableFuture solves ALL of those in one fluent non-blocking pipeline:
+CompletableFuture.supplyAsync(() -> fetchUser(userId), pool)
+    .thenCompose(user -> fetchOrdersAsync(user.id())) // Non-blocking async chaining!
+    .thenApply(orders -> orders.size())               // Transform result!
+    .exceptionally(ex -> {                            // Inline fallback recovery!
+        System.err.println("Error: " + ex.getMessage());
+        return 0;
+    })
+    .thenAccept(count -> System.out.println("Order count: " + count));`,
     rubric: ['Lists blocking get, no callbacks, no chaining, no combining, no error recovery, no manual complete'],
     tags: ['Future', 'Limitations', 'CompletableFuture'],
   }),
@@ -306,13 +341,14 @@ CompletableFuture.supplyAsync(() -> fetchUser(id))
       '| **Manual completion** | No | `complete(val)`, `completeExceptionally(ex)` |',
       '| **Non-blocking timeout (Java 9+)** | No | `.orTimeout()`, `.completeOnTimeout()` |',
     ].join('\n'),
-    codeSnippet: `// Combining 2 async calls with ZERO blocking:
-CompletableFuture<String> user   = CompletableFuture.supplyAsync(() -> "Alice");
-CompletableFuture<Integer> score = CompletableFuture.supplyAsync(() -> 98);
+    codeSnippet: `// Combining 2 independent async calls + built-in timeout with ZERO blocking:
+CompletableFuture<String> userF  = CompletableFuture.supplyAsync(() -> "Alice", pool);
+CompletableFuture<Integer> scoreF = CompletableFuture.supplyAsync(() -> 98, pool);
 
-user.thenCombine(score, (u, s) -> u + ": " + s)
-    .completeOnTimeout("default", 2, TimeUnit.SECONDS) // Java 9+ built-in timeout!
-    .thenAccept(System.out::println); // "Alice: 98"`,
+userF.thenCombine(scoreF, (u, s) -> u + ": " + s)
+     .completeOnTimeout("default", 2, TimeUnit.SECONDS) // Java 9+ non-blocking timeout!
+     .exceptionally(ex -> "fallback")                   // Inline error recovery!
+     .thenAccept(System.out::println);                  // Prints: Alice: 98`,
     rubric: ['Contrasts pull/blocking Future vs push/composable CompletionStage'],
     tags: ['Future', 'CompletableFuture', 'Comparison'],
   }),
@@ -330,11 +366,12 @@ user.thenCombine(score, (u, s) -> u + ": " + s)
     ].join('\n'),
     codeSnippet: `Future<Integer> f = pool.submit(() -> expensiveCalc());
 
-// Reading multiple times: SAFE (task runs ONCE, result cached!):
-Integer r1 = f.get(); // waits once, computes
-Integer r2 = f.get(); // returns cached value instantly!
+// Reading the SAME Future multiple times: SAFE & idempotent!
+// The task runs ONCE; subsequent get() calls return the cached result immediately!
+Integer r1 = f.get(); // Waits once while task runs
+Integer r2 = f.get(); // Instant cached value (no re-execution!)
 
-// Running again: submit again to obtain a NEW Future!
+// To run the computation a SECOND time, submit a brand-new task for a NEW Future:
 Future<Integer> f2 = pool.submit(() -> expensiveCalc());`,
     rubric: ['Distinguishes one-shot execution vs idempotent repeated get() reads'],
     tags: ['Future', 'Reuse'],
@@ -354,14 +391,17 @@ Future<Integer> f2 = pool.submit(() -> expensiveCalc());`,
       '  1. **`ExecutorCompletionService<T>`** — `completionService.take().get()` returns results **as soon as each finishes**!',
       '  2. **`CompletableFuture.thenAccept()`** — reacts immediately on completion with zero blocking.',
     ].join('\n'),
-    codeSnippet: `// WITH ExecutorCompletionService (ZERO head-of-line blocking!):
+    codeSnippet: `// WITHOUT ExecutorCompletionService (Head-of-Line Blocking!):
+//   for (Future<String> f : futures) process(f.get()); // Waits 5s for Slow-1 before seeing Fast-3!
+
+// WITH ExecutorCompletionService (yields results STRICTLY in completion order!):
 CompletionService<String> cs = new ExecutorCompletionService<>(pool);
 cs.submit(() -> { Thread.sleep(5000); return "Slow-1"; });
 cs.submit(() -> { Thread.sleep(100);  return "Fast-2"; });
 cs.submit(() -> { Thread.sleep(50);   return "Fast-3"; });
 
 for (int i = 0; i < 3; i++) {
-    // Returns Fast-3 FIRST (50ms), then Fast-2 (100ms), then Slow-1 (5000ms)!
+    // Output order: Fast-3 (50ms), then Fast-2 (100ms), then Slow-1 (5000ms)!
     System.out.println("Completed: " + cs.take().get());
 }`,
     rubric: ['Names Head-of-Line blocking and shows ExecutorCompletionService fix'],
@@ -382,13 +422,16 @@ for (int i = 0; i < 3; i++) {
     ].join('\n'),
     codeSnippet: `Future<String> f = pool.submit(() -> fetchReport());
 try {
+    // Always pass a bounded timeout instead of bare f.get()!
     return f.get(3, TimeUnit.SECONDS);
 } catch (TimeoutException e) {
-    f.cancel(true); // Always cancel on timeout!
+    f.cancel(true); // Cancel hung task so it doesn't leak a pool thread!
     return "CACHED_FALLBACK";
 } catch (InterruptedException e) {
-    Thread.currentThread().interrupt();
-    throw new IllegalStateException("Interrupted", e);
+    Thread.currentThread().interrupt(); // Restore cleared interrupt flag!
+    throw new IllegalStateException("Caller interrupted while waiting", e);
+} catch (ExecutionException e) {
+    throw new RuntimeException("Task failed: " + e.getCause().getMessage(), e.getCause());
 }`,
     rubric: ['Uses timed get(), calls cancel(true), and mentions underlying I/O timeout'],
     tags: ['Scenario', 'Future.get()', 'Timeouts'],
@@ -467,12 +510,18 @@ for (int i = 0; i < total; i++) {
       '  1. Call **`future.get()`** and catch **`ExecutionException`** → log `e.getCause()`.',
       '  2. For fire-and-forget work: wrap task body in `try/catch`, use **`execute()`**, or override **`ThreadPoolExecutor.afterExecute()`**.',
     ].join('\n'),
-    codeSnippet: `Future<?> f = pool.submit(() -> { throw new RuntimeException("Silent bug!"); });
+    codeSnippet: `Future<?> f = pool.submit(() -> {
+    throw new RuntimeException("Silent bug unless .get() is called!");
+});
+
 try {
-    f.get();
+    f.get(); // Surfaces the swallowed exception wrapped in ExecutionException!
 } catch (ExecutionException e) {
     System.err.println("Caught hidden failure: " + e.getCause().getMessage());
-}`,
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt();
+}
+// Bonus: for fire-and-forget tasks, override ThreadPoolExecutor.afterExecute() to log!`,
     rubric: ['Explains silent Future capture and shows ExecutionException.getCause() + afterExecute()'],
     tags: ['Scenario', 'Exception Handling', 'Future'],
   }),
@@ -514,14 +563,15 @@ String banner = userF.thenCombine(pointsF, (name, pts) -> name + " (" + pts + " 
       '- **Can plain `Future` do this?** **No** — no callback, listener, or chaining API exists on `Future`.',
       '- **What to use instead:** **`CompletableFuture<T>`** with `thenApplyAsync()`, `thenComposeAsync()`, or `thenAcceptAsync()`.',
     ].join('\n'),
-    codeSnippet: `// Non-blocking async pipeline using CompletableFuture (no thread wasted blocking on get()!):
+    codeSnippet: `// Plain Future has NO callback API — use CompletableFuture for non-blocking chaining!
 CompletableFuture.supplyAsync(() -> fetchOrder(101), pool)
-    .thenComposeAsync(order -> chargePaymentAsync(order), pool)
-    .thenAcceptAsync(receipt -> sendEmail(receipt), pool)
+    .thenComposeAsync(order -> chargePaymentAsync(order), pool) // Triggers async Step 2!
+    .thenAcceptAsync(receipt -> sendEmail(receipt), pool)       // Triggers async Step 3!
     .exceptionally(ex -> {
         System.err.println("Pipeline failed: " + ex.getMessage());
         return null;
-    });`,
+    });
+// Zero threads wasted blocking on future.get()!`,
     rubric: ['Answers No and demonstrates CompletableFuture chaining methods'],
     tags: ['Scenario', 'CompletableFuture', 'Callbacks'],
   }),
@@ -542,8 +592,18 @@ CompletableFuture.supplyAsync(() -> fetchOrder(101), pool)
       { id: 'D', text: 'TimeoutException' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `future.cancel(true);
-future.get(); // Throws java.util.concurrent.CancellationException!`,
+    codeSnippet: `Future<String> future = pool.submit(() -> {
+    Thread.sleep(5000);
+    return "OK";
+});
+
+future.cancel(true); // Cancels before completion!
+
+try {
+    future.get(); // Throws UNCHECKED CancellationException (NOT ExecutionException!)
+} catch (CancellationException e) {
+    System.out.println("Caught: " + e.getClass().getSimpleName());
+}`,
     rubric: ['Knows cancelled Future.get() throws CancellationException'],
     tags: ['MCQ', 'Future', 'CancellationException'],
   }),
@@ -564,8 +624,14 @@ future.get(); // Throws java.util.concurrent.CancellationException!`,
       { id: 'D', text: 'It is put back at the front of the queue.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `catch (TimeoutException e) {
-    future.cancel(true); // MUST call explicitly to request cancellation!
+    codeSnippet: `Future<String> future = pool.submit(() -> slowCall());
+try {
+    String data = future.get(2, TimeUnit.SECONDS);
+} catch (TimeoutException e) {
+    // get(timeout) does NOT stop the running task automatically!
+    // MUST call cancel(true) explicitly so the worker doesn't keep running!
+    future.cancel(true);
+    System.out.println("Timed out & explicitly requested cancellation.");
 }`,
     rubric: ['Knows TimeoutException does not auto-cancel the running task'],
     tags: ['MCQ', 'Future.get()', 'TimeoutException', 'Trap'],
@@ -588,7 +654,12 @@ future.get(); // Throws java.util.concurrent.CancellationException!`,
     ],
     correctAnswers: ['A'],
     codeSnippet: `CompletionService<String> cs = new ExecutorCompletionService<>(pool);
-Future<String> fastest = cs.take(); // Returns whichever task finished FIRST!`,
+cs.submit(() -> fetchFromMirror("Mirror-A", 800));
+cs.submit(() -> fetchFromMirror("Mirror-B", 120));
+
+// take() pops whichever Future finished FIRST (ignores submission order!):
+Future<String> fastest = cs.take();
+System.out.println("Winner: " + fastest.get()); // Mirror-B!`,
     rubric: ['Identifies ExecutorCompletionService for completion-order retrieval'],
     tags: ['MCQ', 'CompletionService', 'Future'],
   }),
@@ -609,8 +680,14 @@ Future<String> fastest = cs.take(); // Returns whichever task finished FIRST!`,
       { id: 'D', text: 'Resets the Future so it can run again.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `if (future.state() == Future.State.SUCCESS) {
-    String value = future.resultNow(); // Non-blocking, no checked exceptions!
+    codeSnippet: `Future<String> future = pool.submit(() -> "Ready!");
+// Wait for completion, then inspect Java 19+ Future.State without blocking:
+if (future.state() == Future.State.SUCCESS) {
+    String value = future.resultNow(); // Instant, NO checked exceptions!
+    System.out.println("Got: " + value);
+} else if (future.state() == Future.State.FAILED) {
+    Throwable err = future.exceptionNow(); // Instant access to failure cause!
+    System.err.println("Failed: " + err.getMessage());
 }`,
     rubric: ['Knows Java 19 resultNow() non-blocking semantics'],
     tags: ['MCQ', 'Future', 'Java 19'],

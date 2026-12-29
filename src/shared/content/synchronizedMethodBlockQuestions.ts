@@ -72,9 +72,13 @@ export const SYNCHRONIZED_METHOD_BLOCK_QUESTIONS: Question[] = [
     codeSnippet: `class SafeCounter {
     private int count = 0;
 
-    // WITHOUT synchronized: 2 threads doing 10,000 increments lose updates (~14,000)!
-    // WITH synchronized: mutual exclusion + visibility -> ALWAYS 20,000!
-    public synchronized void increment() {
+    // WITHOUT synchronized: 2 threads x 10,000 increments lose updates (~13,000 - 17,000)!
+    public void incrementUnsafe() {
+        count++; // Actually 3 steps: read count -> add 1 -> write count (interleaves!)
+    }
+
+    // WITH synchronized: mutual exclusion + JMM visibility -> ALWAYS exactly 20,000!
+    public synchronized void incrementSafe() {
         count++;
     }
 
@@ -397,11 +401,20 @@ public void saveUserGood(User u) {
       '3. When the first thread returns (or throws), it **releases `this`** and flushes its memory writes.',
       '4. The second thread acquires `this`, **sees all updated state** (JMM Monitor Lock Rule), and executes.',
     ].join('\n'),
-    codeSnippet: `Counter shared = new Counter();
-// t1 and t2 call shared.increment() simultaneously:
-// - t1 acquires monitor on "shared" -> executes increment()
-// - t2 enters BLOCKED waiting for "shared"
-// - t1 releases monitor -> t2 acquires monitor & sees t1's updated count!`,
+    codeSnippet: `class Counter {
+    private int count = 0;
+
+    public synchronized void increment() {
+        count++;
+    }
+}
+
+Counter shared = new Counter();
+// Timeline when t1 and t2 call shared.increment() at the exact same instant:
+//   t=1: t1 acquires monitor on "shared" -> runs count++ (0 -> 1)
+//   t=2: t2 tries shared.increment()     -> enters BLOCKED in Entry Set
+//   t=3: t1 exits increment()            -> releases monitor + flushes count=1 to RAM
+//   t=4: t2 acquires monitor on "shared" -> sees count=1 (happens-before!) -> 1 -> 2`,
     rubric: ['Explains mutual exclusion, BLOCKED state, and happens-before visibility'],
     tags: ['Scenario', 'synchronized', 'Mutual Exclusion'],
   }),
@@ -419,12 +432,21 @@ public void saveUserGood(User u) {
       '- **Result:** Thread B stays **`BLOCKED`** until Thread A exits `method1()` and releases `this`.',
     ].join('\n'),
     codeSnippet: `class Wallet {
-    public synchronized void credit(int amt) { /* locks "this" */ }
-    public synchronized void debit(int amt)  { /* ALSO locks "this" */ }
+    private int balance = 100;
+
+    // BOTH methods acquire the EXACT SAME intrinsic monitor lock: "this"!
+    public synchronized void credit(int amt) {
+        balance += amt;
+    }
+
+    public synchronized void debit(int amt) {
+        balance -= amt;
+    }
 }
 
 Wallet w = new Wallet();
-// Thread A in w.credit() blocks Thread B from entering w.debit()!`,
+// Locks are per OBJECT ("this"), NOT per method!
+// Thread A inside w.credit() BLOCKS Thread B calling w.debit() until A finishes!`,
     rubric: ['Answers No and clarifies locks are per object, not per method'],
     tags: ['Scenario', 'synchronized', 'Object Lock'],
   }),
@@ -510,11 +532,18 @@ Wallet w = new Wallet();
       '- **Why:** During compilation, `javac` adds an implicit exception handler calling **`monitorexit`** whenever an exception exits the `synchronized` block (and the JVM does the same automatically for `ACC_SYNCHRONIZED` methods).',
       '- **Caveat:** Although the **lock** cannot leak, any **partial state mutations** performed before the exception are **not** rolled back automatically.',
     ].join('\n'),
-    codeSnippet: `synchronized (lock) {
-    // Even if NullPointerException or RuntimeException throws right here,
-    // the JVM executes the hidden exception-table "monitorexit" and releases "lock"!
-    throw new RuntimeException("Boom inside synchronized block!");
-} // Other waiting threads can immediately acquire "lock"!`,
+    codeSnippet: `final Object lock = new Object();
+
+void riskyOperation() {
+    synchronized (lock) {
+        System.out.println("Lock acquired!");
+        // Even if NullPointerException or RuntimeException throws right here,
+        // javac emitted a hidden exception-table "monitorexit" instruction!
+        throw new RuntimeException("Boom inside synchronized block!");
+    } // Lock is AUTOMATICALLY released before exception propagates!
+}
+
+// Other threads waiting in the Entry Set can immediately acquire "lock" — zero leak!`,
     rubric: ['Explains hidden exception-table monitorexit bytecode'],
     tags: ['Scenario', 'synchronized', 'Exception'],
   }),
@@ -535,12 +564,17 @@ Wallet w = new Wallet();
       { id: 'D', text: 'String locks cannot be released on exceptions.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// NEVER lock on String literals, Integer cache, or "this" publicly:
-// synchronized ("LOCK") { ... }  // BAD: interned in String Pool!
+    codeSnippet: `// NEVER lock on String literals — they are interned in the String Constant Pool!
+// Two completely unrelated classes using "LOCK" silently share the SAME monitor -> DEADLOCK!
+// synchronized ("LOCK") { ... }   // DANGEROUS BUG!
 
-// ALWAYS lock on a private final Object:
+// ALWAYS lock on a dedicated private final Object:
 private final Object lock = new Object();
-synchronized (lock) { /* Safe & completely encapsulated! */ }`,
+void safeWork() {
+    synchronized (lock) {
+        // Completely encapsulated — no other class or library can ever lock on this object!
+    }
+}`,
     rubric: ['Explains String Pool interning causing unintended shared locks'],
     tags: ['MCQ', 'synchronized', 'String Pool', 'Trap'],
   }),
@@ -561,17 +595,25 @@ synchronized (lock) { /* Safe & completely encapsulated! */ }`,
       { id: 'D', text: 'It deadlocks immediately on the first increment.' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `// BROKEN: lock reference changes on every count++!
-private Integer count = 0;
-public void incBad() {
-    synchronized (count) { count++; } // count becomes a NEW Integer object!
+    codeSnippet: `// BROKEN: Integer is immutable — count++ creates a BRAND-NEW object!
+class BrokenBoxedCounter {
+    private Integer count = 0;
+
+    public void incBad() {
+        synchronized (count) { // T1 locks Integer(0), T2 locks Integer(1) -> DIFFERENT LOCKS!
+            count++;           // Reassigns reference: count = Integer.valueOf(count + 1)!
+        }
+    }
 }
 
 // FIXED: lock on a final Object (or use AtomicInteger)!
-private final Object lock = new Object();
-private int fixedCount = 0;
-public void incGood() {
-    synchronized (lock) { fixedCount++; }
+class FixedCounter {
+    private final Object lock = new Object();
+    private int count = 0;
+
+    public void incGood() {
+        synchronized (lock) { count++; }
+    }
 }`,
     rubric: ['Spots mutable/boxed Integer lock reassignment breaking mutual exclusion'],
     tags: ['MCQ', 'synchronized', 'Autoboxing', 'Trap'],
@@ -594,9 +636,14 @@ public void incGood() {
     ],
     correctAnswers: ['C'],
     codeSnippet: `class User {
-    // public synchronized User() {} // COMPILE ERROR!
-    public User() {
-        // synchronized (this) { ... } IS syntactically legal inside constructor, though rarely needed.
+    private final String name;
+
+    // public synchronized User(String name) {} // COMPILE ERROR: modifier synchronized not allowed!
+
+    public User(String name) {
+        this.name = name;
+        // Note: synchronized (this) { ... } IS syntactically allowed inside a constructor,
+        // though almost never needed because "this" should not escape during construction!
     }
 }`,
     rubric: ['Knows synchronized is illegal on constructors'],
@@ -619,10 +666,17 @@ public void incGood() {
       { id: 'D', text: 'Both use the volatile opcode prefix.' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `// Inspect any class yourself:
-// javap -c -v MyClass.class
-// -> Block:  monitorenter / monitorexit
-// -> Method: flags: ACC_SYNCHRONIZED`,
+    codeSnippet: `# Inspect any compiled class with javap to see the exact bytecode difference!
+javap -c -v MyClass.class
+
+# 1. synchronized block emits explicit instructions:
+#      monitorenter
+#      ... body ...
+#      monitorexit          (normal exit)
+#      monitorexit          (hidden exception-table exit)
+#
+# 2. synchronized method emits NO monitorenter/exit — only a method metadata flag:
+#      flags: (0x0021) ACC_PUBLIC, ACC_SYNCHRONIZED`,
     rubric: ['Distinguishes monitorenter/monitorexit vs ACC_SYNCHRONIZED'],
     tags: ['MCQ', 'Bytecode', 'synchronized'],
   }),

@@ -251,12 +251,13 @@ public synchronized T safeTake() throws InterruptedException {
     ].join('\n'),
     codeSnippet: `public synchronized void put(T item) throws InterruptedException {
     while (queue.size() == capacity) {
-        System.out.println("[" + Thread.currentThread().getName() + "] Buffer FULL (" + capacity + ") — waiting...");
-        wait(); // Releases lock so consumers can drain buffer!
+        // Buffer FULL -> release monitor lock & wait peacefully for a consumer to drain!
+        wait();
     }
     queue.add(item);
-    System.out.println("[" + Thread.currentThread().getName() + "] Added: " + item + " (size=" + queue.size() + ")");
-    notifyAll();
+    System.out.println("[" + Thread.currentThread().getName()
+            + "] Added: " + item + " (size=" + queue.size() + ")");
+    notifyAll(); // Wake waiting consumers (and any other waiters)
 }`,
     rubric: ['Explains releasing monitor lock and entering WAITING', 'Connects to backpressure / OOM prevention'],
     tags: ['Bounded Buffer', 'Backpressure'],
@@ -277,11 +278,12 @@ public synchronized T safeTake() throws InterruptedException {
     ].join('\n'),
     codeSnippet: `public synchronized T take() throws InterruptedException {
     while (queue.isEmpty()) {
-        System.out.println("[" + Thread.currentThread().getName() + "] Buffer EMPTY — waiting...");
-        wait(); // Releases lock so producers can add items!
+        // Buffer EMPTY -> release monitor lock & wait peacefully for a producer to add!
+        wait();
     }
     T item = queue.remove();
-    System.out.println("[" + Thread.currentThread().getName() + "] Took: " + item + " (size=" + queue.size() + ")");
+    System.out.println("[" + Thread.currentThread().getName()
+            + "] Took: " + item + " (size=" + queue.size() + ")");
     notifyAll(); // Wake producers if buffer was previously full
     return item;
 }`,
@@ -605,9 +607,13 @@ if (item == null) {
       { id: 'D', text: 'notify() clears the buffer before waking any thread.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Capacity = 1, 2P + 2C:
-// P1 fills slot -> calls notify() -> wakes P2 (instead of C1/C2)!
-// P2 sees full -> wait() -> DEADLOCK!`,
+    codeSnippet: `// Trace of why notify() DEADLOCKS with Capacity = 1, 2 Producers (P1, P2), 2 Consumers (C1, C2):
+//   1. P1 fills buffer (size = 1). P2 calls put() -> WAITING. C1 & C2 waiting earlier -> WAITING.
+//   2. P1 calls notify() -> JVM arbitrarily picks P2 (WRONG role!).
+//   3. P2 wakes, sees size == 1 (FULL) -> calls wait() -> WAITING!
+//   4. Now ALL threads are asleep -> PERMANENT DEADLOCK!
+//
+// FIX: notifyAll() wakes Consumers too (or use ReentrantLock with 2 Conditions: notFull, notEmpty)!`,
     rubric: ['Explains same-role wake-up deadlock'],
     tags: ['MCQ', 'notify()', 'Deadlock', 'Trap'],
   }),
@@ -628,9 +634,13 @@ if (item == null) {
       { id: 'D', text: 'It eliminates the need for while loops around await().' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `// Inside ArrayBlockingQueue:
-// enqueue(): notEmpty.signal(); // Wakes ONLY a Consumer!
-// dequeue(): notFull.signal();  // Wakes ONLY a Producer!`,
+    codeSnippet: `// Inside ArrayBlockingQueue (ReentrantLock + 2 separate Condition queues):
+//   final Condition notEmpty = lock.newCondition(); // Consumers wait here
+//   final Condition notFull  = lock.newCondition(); // Producers wait here
+//
+//   enqueue(x): adds item, calls notEmpty.signal()  -> wakes ONLY a Consumer!
+//   dequeue():  removes item, calls notFull.signal() -> wakes ONLY a Producer!
+// Zero wasted wakeups, zero thundering herd, zero cross-role deadlock!`,
     rubric: ['Identifies targeted signaling via separate Condition queues'],
     tags: ['MCQ', 'Condition', 'ArrayBlockingQueue'],
   }),
@@ -652,10 +662,16 @@ if (item == null) {
     ],
     correctAnswers: ['C'],
     codeSnippet: `static final Task POISON_PILL = new Task("SHUTDOWN");
-// After producer finishes all real tasks:
+int consumerCount = 3;
+
+// After ALL producers finish adding real tasks, enqueue 1 Poison Pill PER consumer:
 for (int i = 0; i < consumerCount; i++) {
-    queue.put(POISON_PILL); // 1 pill per consumer!
-}`,
+    queue.put(POISON_PILL); // FIFO: every real task is consumed BEFORE the pills!
+}
+
+// Inside each consumer loop:
+//   Task t = queue.take();
+//   if (t == POISON_PILL) break; // Exit cleanly!`,
     rubric: ['Knows 1 poison pill per consumer enables clean FIFO drain'],
     tags: ['MCQ', 'Poison Pill', 'Shutdown'],
   }),

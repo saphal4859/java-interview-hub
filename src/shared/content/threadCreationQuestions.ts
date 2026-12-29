@@ -71,12 +71,12 @@ export const THREAD_CREATION_QUESTIONS: Question[] = [
       '- **Trade-offs:** Synchronization complexity, race conditions, deadlocks, context-switch overhead.',
     ].join('\n'),
     codeSnippet: `// Every Java program starts with at least one non-daemon thread named "main":
-public class MainThreadDemo {
-    public static void main(String[] args) {
-        Thread current = Thread.currentThread();
-        System.out.println("Thread: " + current.getName() + " | ID: " + current.threadId());
-    }
-}`,
+Thread current = Thread.currentThread();
+System.out.println("Thread name : " + current.getName());     // main
+System.out.println("Thread ID   : " + current.threadId());    // 1 (Java 19+)
+System.out.println("Is daemon?  : " + current.isDaemon());    // false
+System.out.println("Priority    : " + current.getPriority()); // 5 (NORM_PRIORITY)
+System.out.println("State       : " + current.getState());    // RUNNABLE`,
     rubric: ['Distinguishes process vs lightweight thread', 'Covers shared Heap vs private Stack + I/O & multi-core benefits'],
     tags: ['Threads', 'Fundamentals'],
   }),
@@ -134,14 +134,20 @@ Thread.ofVirtual().name("vt-demo").start(() -> System.out.println("Virtual threa
       '| **`ExecutorService` friendly?** | Poor (thread pools ignore `Thread` subclassing) | **Designed for it!** |',
       '| **Memory overhead** | Heavier (inherits all `Thread` fields) | Lightweight (task data only) |',
     ].join('\n'),
-    codeSnippet: `// WITHOUT Runnable: burns inheritance slot & couples task to Thread!
+    codeSnippet: `// WITHOUT Runnable (BAD): burns your ONLY "extends" slot & couples task to Thread!
 class BadTask extends Thread {
-    @Override public void run() { System.out.println("Coupled"); }
+    @Override
+    public void run() {
+        System.out.println("Tightly coupled — cannot extend another class!");
+    }
 }
 
-// WITH Runnable: extends BaseService AND cleanly submits to threads / ExecutorService!
+// WITH Runnable (GOOD): extends BaseService AND cleanly submits to Thread OR ExecutorService!
 class GoodTask extends BaseService implements Runnable {
-    @Override public void run() { executeBusinessLogic(); }
+    @Override
+    public void run() {
+        executeBusinessLogic(); // Reusable across threads & thread pools!
+    }
 }`,
     rubric: ['Contrasts inheritance, coupling, lambda, sharing, and ExecutorService fit'],
     tags: ['Threads', 'Runnable', 'Comparison'],
@@ -161,11 +167,16 @@ class GoodTask extends BaseService implements Runnable {
       '4. **Lambda-ready** — `@FunctionalInterface` removes boilerplate.',
       '5. **Lower overhead & easy reuse** — 1 task instance can run on multiple threads.',
     ].join('\n'),
-    codeSnippet: `Runnable task = () -> System.out.println("Running on " + Thread.currentThread().getName());
+    codeSnippet: `// Define the task ONCE using a Runnable lambda — decouples WHAT from HOW!
+Runnable task = () ->
+    System.out.println("Running on: " + Thread.currentThread().getName());
 
-// Same Runnable plugs seamlessly into plain Thread, ThreadPool, OR Virtual Thread!
+// Exact same task runs on a plain Thread, a fixed pool, OR a Java 21 Virtual Thread!
 new Thread(task, "manual-thread").start();
-Executors.newVirtualThreadPerTaskExecutor().submit(task);`,
+try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+    pool.submit(task);
+}
+Thread.ofVirtual().name("vt-worker").start(task);`,
     rubric: ['Gives composition/inheritance, separation of task vs runner, lambda, and ExecutorService reasons'],
     tags: ['Threads', 'Runnable', 'BestPractices'],
   }),
@@ -212,7 +223,10 @@ new Thread(new MyWorker(), "worker-1").start();`,
       '2. **`thread.start()`:** Calls native **`start0()`** → allocates OS thread + private JVM Stack → schedules execution.',
       '3. **Inside new thread:** JVM calls `Thread.run()` → delegates directly to **`target.run()`**!',
     ].join('\n'),
-    codeSnippet: `// Classic OpenJDK Thread.run() delegation logic:
+    codeSnippet: `// Inside OpenJDK's Thread class (simplified):
+//   1. new Thread(runnable) saves runnable in "this.target" (state stays NEW; NO OS thread yet!)
+//   2. thread.start() invokes native start0() -> allocates OS thread + private JVM Stack
+//   3. New OS thread invokes Thread.run() -> delegates to your target.run()!
 @Override
 public void run() {
     if (target != null) {
@@ -237,15 +251,16 @@ public void run() {
       '- **Best practice:** Make `Runnable` tasks **stateless** (or use immutable / thread-safe fields like `AtomicInteger`).',
     ].join('\n'),
     codeSnippet: `Runnable sharedTask = () -> {
-    int localCounter = 0; // Private per thread (STACK) — always starts at 0!
-    localCounter++;
+    int localCounter = 0; // Private per thread (lives on each thread's own STACK!)
+    localCounter++;       // Always becomes 1 for every thread — completely thread-safe!
     System.out.println(Thread.currentThread().getName() + " -> local=" + localCounter);
 };
 
-// All 3 threads share the SAME Runnable instance, each with its own Stack!
+// All 3 threads share the SAME Runnable instance on Heap, each with its own Stack!
 new Thread(sharedTask, "T1").start();
 new Thread(sharedTask, "T2").start();
-new Thread(sharedTask, "T3").start();`,
+new Thread(sharedTask, "T3").start();
+// Output (order varies): T1 -> local=1, T2 -> local=1, T3 -> local=1`,
     rubric: ['Answers Yes', 'Clearly separates private Stack locals vs shared Heap instance fields'],
     tags: ['Threads', 'Runnable', 'Concurrency'],
   }),
@@ -262,13 +277,15 @@ new Thread(sharedTask, "T3").start();`,
       '- **When safe:** Stateless tasks, read-only immutable state, or synchronized/atomic shared state.',
       '- **Contrast:** A single `Thread` instance can **only be started once** (calling `start()` twice throws **`IllegalThreadStateException`**!) — whereas a `Runnable` can be run by unlimited threads!',
     ].join('\n'),
-    codeSnippet: `// Contrast:
-// Thread t = new Thread(task);
-// t.start(); t.start(); // Throws IllegalThreadStateException! (Thread is single-use)
+    codeSnippet: `// Contrast: Thread is SINGLE-USE, while Runnable is infinitely REUSABLE!
+Thread singleUse = new Thread(() -> System.out.println("Once"));
+singleUse.start();
+// singleUse.start(); // Throws IllegalThreadStateException!
 
-// Runnable can be launched by ANY number of threads simultaneously:
+// A single stateless Runnable can be executed simultaneously by N threads:
+Runnable reusable = () -> System.out.println("Running on " + Thread.currentThread().getName());
 for (int i = 1; i <= 5; i++) {
-    new Thread(task, "Worker-" + i).start(); // Runs concurrently across all 5 threads!
+    new Thread(reusable, "Worker-" + i).start(); // All 5 run concurrently!
 }`,
     rubric: ['Confirms simultaneous execution', 'Contrasts single-use Thread vs reusable Runnable'],
     tags: ['Threads', 'Runnable', 'Concurrency'],
@@ -318,11 +335,14 @@ String json = ft.get(); // Blocks until done and returns result!`,
       '- **Production habit:** Always set descriptive thread names for logs & `jstack` thread dumps!',
       '- **Java 21+ Virtual Thread:** `Thread.ofVirtual().name("vt-req").start(() -> handle());`',
     ].join('\n'),
-    codeSnippet: `// Concise lambda + descriptive name (shows up clearly in logs & jstack!):
+    codeSnippet: `// Concise Java 8 lambda + descriptive thread name (huge help in logs & jstack!):
 Thread worker = new Thread(() -> {
-    System.out.println("Running on: " + Thread.currentThread().getName());
-}, "invoice-generator");
-worker.start();`,
+    System.out.println("Generating invoices on: " + Thread.currentThread().getName());
+}, "invoice-generator"); // Always name your threads!
+
+worker.start();
+worker.join();
+// Output: Generating invoices on: invoice-generator`,
     rubric: ['Shows lambda Runnable + start() + recommends naming threads'],
     tags: ['Threads', 'Lambda', 'Java8'],
   }),
@@ -339,11 +359,14 @@ worker.start();`,
       '- **Choice:** **`Runnable`** (stateless/thread-safe) + **`ExecutorService`** in real apps.',
       '- **Why:** Separates the reusable task from worker threads, saves memory, and scales cleanly with thread pools.',
     ].join('\n'),
-    codeSnippet: `Runnable emailTask = () -> sendPendingEmails(); // Defined ONCE, stateless!
+    codeSnippet: `// Define the stateless task ONCE and reuse it across 4 pooled threads:
+Runnable emailTask = () -> {
+    System.out.println("Sending pending emails on: " + Thread.currentThread().getName());
+};
 
 try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
     for (int i = 0; i < 4; i++) {
-        pool.submit(emailTask); // Reused cleanly across 4 pooled threads!
+        pool.submit(emailTask); // Same Runnable instance executed safely by all 4 workers!
     }
 }`,
     rubric: ['Chooses Runnable + mentions stateless/thread-safe + ExecutorService bonus'],
@@ -421,11 +444,14 @@ class SafeTask implements Runnable {
       '- **Bonus trap:** Calling **`start()` twice** on the same `Thread` throws **`IllegalThreadStateException`**, whereas calling `run()` twice executes twice sequentially with no error!',
     ].join('\n'),
     codeSnippet: `Thread t = new Thread(() ->
-    System.out.println("Running in: " + Thread.currentThread().getName())
+    System.out.println("Running inside thread: " + Thread.currentThread().getName())
 );
 
-t.run();   // Prints: "Running in: main"      (NO new thread — synchronous!)
-t.start(); // Prints: "Running in: Thread-0"  (NEW thread — concurrent!)`,
+// WRONG: calling run() directly does NOT start a new thread!
+t.run();   // Output: "Running inside thread: main"      (synchronous!)
+
+// RIGHT: calling start() spawns a real OS thread & calls run() asynchronously!
+t.start(); // Output: "Running inside thread: Thread-0"  (concurrent!)`,
     rubric: ['Answers No (runs on caller thread)', 'Explains start() vs run() + double start() exception'],
     tags: ['Threads', 'Trap', 'Scenario'],
   }),
@@ -465,9 +491,14 @@ CompletableFuture<String> greeting = CompletableFuture
     mentalModel:
       'Once `t.start()` runs, the thread leaves the `NEW` state permanently. Calling **`t.start()` a second time** — even *after* the thread has already finished (`TERMINATED`)! — immediately throws **`IllegalThreadStateException`**!',
     answerMarkdown: 'Throws **`IllegalThreadStateException`** — a `Thread` object can be started **only once** (create a new `Thread` or use an `ExecutorService` to rerun a `Runnable`).',
-    codeSnippet: `Thread t = new Thread(() -> System.out.println("work"));
-t.start();
-t.start(); // Throws IllegalThreadStateException!`,
+    codeSnippet: `Thread t = new Thread(() -> System.out.println("Working..."));
+t.start(); // Moves NEW -> RUNNABLE (threadStatus != 0 forever!)
+
+try {
+    t.start(); // Calling start() a 2nd time ALWAYS throws IllegalThreadStateException!
+} catch (IllegalThreadStateException e) {
+    System.out.println("Caught: " + e.getClass().getSimpleName());
+}`,
     options: [
       { id: 'A', text: 'Runs the task a second time on a new thread' },
       { id: 'B', text: 'Silently ignores the second call' },
@@ -487,9 +518,17 @@ t.start(); // Throws IllegalThreadStateException!`,
     mentalModel:
       'The uncaught exception unwinds **only the worker thread’s Stack** — terminating that worker thread (printing via its `UncaughtExceptionHandler`). The **`main` thread keeps running completely unaffected!** *(To catch exceptions from a worker, set `t.setUncaughtExceptionHandler(...)` or use `Callable` + `Future.get()`, which rethrows inside **`ExecutionException`**!)*',
     answerMarkdown: '**Only the worker thread terminates**; the `main` thread continues unaffected (use `UncaughtExceptionHandler` or `Callable` + `Future.get()` to observe failures).',
-    codeSnippet: `Thread worker = new Thread(() -> { throw new RuntimeException("boom"); });
-worker.setUncaughtExceptionHandler((t, ex) -> System.err.println(t.getName() + " failed: " + ex));
-worker.start(); // 'main' thread keeps running normally!`,
+    codeSnippet: `Thread worker = new Thread(() -> {
+    throw new RuntimeException("Boom inside worker!"); // Unwinds ONLY worker's stack!
+}, "risky-worker");
+
+worker.setUncaughtExceptionHandler((t, ex) ->
+    System.err.println("Caught from " + t.getName() + ": " + ex.getMessage())
+);
+
+worker.start();
+worker.join();
+System.out.println("main thread is STILL alive & running normally!");`,
     options: [
       { id: 'A', text: 'The exception is automatically rethrown on the `main` thread' },
       { id: 'B', text: 'Only the worker thread terminates; `main` continues unaffected' },
@@ -509,9 +548,12 @@ worker.start(); // 'main' thread keeps running normally!`,
     mentalModel:
       '`Thread` only accepts **`Runnable`**, whose `run()` returns **`void`**. Returning **`42`** makes the lambda match **`Callable<Integer>`**, NOT `Runnable` — so it **fails to compile!**',
     answerMarkdown: '**Compile error** — `Thread` constructor accepts `Runnable` (`() -> void`), not `Callable<Integer>` (`() -> 42`).',
-    codeSnippet: `// new Thread(() -> 42).start(); // COMPILE ERROR: incompatible return type!
+    codeSnippet: `// new Thread(() -> 42).start(); // COMPILE ERROR: Thread expects Runnable (void), NOT Callable!
+
+// Wrap returning lambda in FutureTask (implements BOTH Runnable AND Future<Integer>!):
 FutureTask<Integer> ft = new FutureTask<>(() -> 42);
-new Thread(ft).start();         // Compiles & returns 42 via ft.get()!`,
+new Thread(ft, "calc").start();
+System.out.println("Result: " + ft.get()); // prints: Result: 42`,
     options: [
       { id: 'A', text: 'Compiles and silently discards `42`' },
       { id: 'B', text: 'Compile error — `Thread` expects `Runnable` (`void`), not `Callable` (`42`)' },
@@ -531,7 +573,13 @@ new Thread(ft).start();         // Compiles & returns 42 via ft.get()!`,
     mentalModel:
       'Java 21 (JEP 444) introduced **`Thread.ofVirtual().start(runnable)`** (and `Thread.startVirtualThread(runnable)` / `Executors.newVirtualThreadPerTaskExecutor()`!). Virtual threads are **always daemon threads**, cost only a few KB on the Heap (growing dynamically instead of reserving 1 MB off-heap!), and unmount from carrier threads whenever blocking on I/O!',
     answerMarkdown: '**`Thread.ofVirtual().start(task)`** (or `Thread.startVirtualThread(task)`). Virtual threads are always **daemon** and ideal for high-concurrency blocking I/O.',
-    codeSnippet: `Thread vt = Thread.ofVirtual().name("http-worker").start(() -> handleRequest());`,
+    codeSnippet: `// Java 21 (JEP 444): ultra-lightweight Virtual Thread (always daemon=true!)
+Thread vt = Thread.ofVirtual()
+    .name("http-worker")
+    .start(() -> System.out.println("Virtual thread: " + Thread.currentThread()));
+
+vt.join();
+// Or even simpler one-liner: Thread.startVirtualThread(() -> handleRequest());`,
     options: [
       { id: 'A', text: '`new Thread(task).setVirtual(true).start()`' },
       { id: 'B', text: '`Thread.ofVirtual().start(task)`' },

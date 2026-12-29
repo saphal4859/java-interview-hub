@@ -68,23 +68,20 @@ export const THREAD_WAIT_NOTIFY_QUESTIONS: Question[] = [
       '- **No lock release:** Does **not** release any monitor lock (`synchronized` or `ReentrantLock`).',
       '- **Guarantee:** **None** — the scheduler may completely ignore it.',
     ].join('\n'),
-    codeSnippet: `public class YieldDemo {
-    public static void main(String[] args) {
-        Runnable politeTask = () -> {
-            for (int i = 1; i <= 4; i++) {
-                System.out.println(Thread.currentThread().getName() + " step " + i);
-                if (i == 2) {
-                    // Best-effort hint: "scheduler may switch to another RUNNABLE thread now"
-                    Thread.yield();
-                }
-            }
-        };
-
-        new Thread(politeTask, "Worker-A").start();
-        new Thread(politeTask, "Worker-B").start();
-        // NOTE: Output order varies across runs and OSes because yield() is only a hint!
+    codeSnippet: `// yield() is a best-effort static hint to the OS scheduler (may be ignored completely!):
+Runnable politeTask = () -> {
+    for (int i = 1; i <= 4; i++) {
+        System.out.println(Thread.currentThread().getName() + " step " + i);
+        if (i == 2) {
+            // Hints: "scheduler may let another equal/higher-priority RUNNABLE thread run"
+            Thread.yield(); // Stays RUNNABLE, releases NO locks, throws NO exception!
+        }
     }
-}`,
+};
+
+new Thread(politeTask, "Worker-A").start();
+new Thread(politeTask, "Worker-B").start();
+// Output order varies across runs & OSes — NEVER depend on yield() for correctness!`,
     rubric: ['Identifies static scheduling hint', 'Notes thread stays RUNNABLE and releases no locks'],
     tags: ['yield()', 'Scheduling'],
   }),
@@ -108,13 +105,14 @@ export const THREAD_WAIT_NOTIFY_QUESTIONS: Question[] = [
     codeSnippet: `// yield(): NO try/catch needed, stays RUNNABLE, scheduler may ignore it completely!
 Thread.yield();
 
-// sleep(ms): MUST handle InterruptedException, moves to TIMED_WAITING for >= 500ms!
+// sleep(ms): MUST handle InterruptedException, enters TIMED_WAITING for >= 500ms!
 try {
     Thread.sleep(500);
 } catch (InterruptedException e) {
-    Thread.currentThread().interrupt(); // Always restore flag!
+    Thread.currentThread().interrupt(); // Always restore cleared interrupt flag!
 }
-// Common similarity: NEITHER method releases synchronized locks!`,
+
+// Shared trait: NEITHER yield() NOR sleep() releases any monitor lock!`,
     rubric: ['Contrasts hint vs enforced pause and states', 'Notes neither releases monitor locks'],
     tags: ['yield()', 'sleep()', 'Comparison'],
   }),
@@ -302,12 +300,12 @@ synchronized (lock) {           // holdCount = 1
     ].join('\n'),
     codeSnippet: `Object monitor = new Object();
 
-// wait(): MUST own monitor, RELEASES monitor while waiting!
+// wait(): MUST own monitor lock, RELEASES monitor while parked in WAITING / TIMED_WAITING!
 synchronized (monitor) {
     monitor.wait(1000);    // Other threads CAN enter synchronized(monitor) right now!
 }
 
-// sleep(): works anywhere, KEEPS every monitor lock it holds!
+// sleep(): works anywhere (no monitor needed), KEEPS EVERY monitor lock it holds!
 synchronized (monitor) {
     Thread.sleep(1000);    // Other threads are BLOCKED for the FULL 1000ms!
 }`,
@@ -330,12 +328,17 @@ synchronized (monitor) {
       '| **Performance** | Slightly lower context-switch overhead | Small *thundering herd* cost (all re-acquire lock serially) |',
       '| **When safe to use** | Strictly **1 single wait condition** AND all waiting threads are identical | **Default best practice** in almost all cases |',
     ].join('\n'),
-    codeSnippet: `// Scenario: Bounded buffer with Producers & Consumers sharing ONE lock!
-// WITHOUT notifyAll() (RISK): notify() might wake a Producer when buffer is FULL -> DEADLOCK!
+    codeSnippet: `// Bounded buffer where Producers AND Consumers share ONE lock:
 synchronized (buffer) {
     buffer.add(item);
-    // buffer.notify();    // RISKY if another Producer is waiting on "notFull"!
-    buffer.notifyAll();    // SAFE: wakes Consumers too; Producers simply re-check while() & wait again!
+
+    // WITHOUT notifyAll() (RISK!):
+    //   notify() could wake ANOTHER Producer on a FULL buffer -> both sleep -> DEADLOCK!
+    // buffer.notify();
+
+    // WITH notifyAll() (SAFE!):
+    //   Wakes Consumers too; Producers simply re-check while(full) & go back to wait()!
+    buffer.notifyAll();
 }`,
     rubric: ['Distinguishes waking one arbitrary vs all waiters', 'Explains why notifyAll() prevents deadlocks with multiple conditions'],
     tags: ['notify()', 'notifyAll()', 'Comparison'],
@@ -357,12 +360,12 @@ synchronized (buffer) {
 
 synchronized (lock) {
     dataReady = true;
-    lock.notifyAll(); // Moves waiter to Entry Set (BLOCKED) — lock NOT released yet!
+    lock.notifyAll(); // Moves waiter to Entry Set (BLOCKED) — lock is NOT released yet!
 
     // Waiter CANNOT resume during this sleep because THIS thread still owns "lock"!
     Thread.sleep(2000);
-    System.out.println("[Notifier] About to exit synchronized -> NOW lock is released!");
-} // <--- ONLY HERE does the waiter acquire lock and return from wait()!`,
+    System.out.println("[Notifier] Exiting synchronized NOW — lock will be released!");
+} // <--- ONLY HERE can the waiter acquire "lock" and return from wait()!`,
     rubric: ['Clearly states notify() does NOT release monitor immediately', 'Explains waiter stays BLOCKED until synchronized exit'],
     tags: ['notify()', 'Monitor Lock', 'Trap'],
   }),
@@ -472,16 +475,14 @@ synchronized (lockA) {
       '- **Chosen thread:** Moves from Wait Set → Entry Set (`BLOCKED` until C exits `synchronized`), then re-acquires the monitor and resumes.',
       '- **Other thread:** Remains in **`WAITING`** inside the wait set until another `notify()`, `notifyAll()`, timeout, or interrupt occurs.',
     ].join('\n'),
-    codeSnippet: `Object lock = new Object();
-
-// Both Thread A and Thread B call lock.wait() inside synchronized(lock):
-// Wait Set = { Thread A, Thread B }
+    codeSnippet: `// Both Thread A and Thread B call lock.wait() inside synchronized(lock):
+//   Wait Set = { Thread A, Thread B }
 
 synchronized (lock) {
-    lock.notify(); // Picks ONE arbitrarily (say, Thread B) — NOT guaranteed FIFO!
-    // Wait Set = { Thread A }  (Thread A stays WAITING indefinitely!)
-    // Entry Set = { Thread B } (Thread B waits for C to exit synchronized!)
-} // Thread B re-acquires lock and resumes; Thread A is STILL asleep!`,
+    lock.notify(); // JVM picks ONE arbitrarily (say Thread B) — NOT guaranteed FIFO!
+    // Wait Set  = { Thread A }  (Thread A stays WAITING indefinitely!)
+    // Entry Set = { Thread B }  (Thread B waits in BLOCKED until C exits synchronized!)
+} // Thread B re-acquires lock and resumes; Thread A is STILL asleep in Wait Set!`,
     rubric: ['States selection is arbitrary (non-FIFO)', 'Notes other thread stays in WAITING'],
     tags: ['Scenario', 'notify()', 'Wait Set'],
   }),
@@ -502,11 +503,15 @@ synchronized (lock) {
 
 Thread notifier = new Thread(() -> {
     synchronized (lock) {
-        lock.notify(); // Waiter moved to Entry Set (BLOCKED)
+        lock.notify(); // Waiter moved Wait Set -> Entry Set (BLOCKED!)
         System.out.println("[Notifier] Still running inside synchronized (lock STILL held!)");
-        try { Thread.sleep(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        try {
+            Thread.sleep(1000); // Waiter CANNOT resume yet!
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         System.out.println("[Notifier] Exiting synchronized NOW!");
-    } // <-- Lock released HERE! Only now can Waiter execute!
+    } // <-- Lock released HERE! Only NOW can Waiter acquire lock and resume!
 });`,
     rubric: ['Answers No with lock ownership reason', 'Identifies notified thread stays BLOCKED until exit'],
     tags: ['Scenario', 'notify()', 'BLOCKED'],
@@ -592,9 +597,9 @@ synchronized (lockA) {
     codeSnippet: `// Timeline:
 // t =    0ms: Thread A calls lock.wait(5000) -> TIMED_WAITING (releases lock)
 // t =  500ms: Thread B calls lock.notify() inside synchronized(lock)
-//             -> Timer cancelled! Thread A moves TIMED_WAITING -> BLOCKED (B still holds lock!)
+//             -> Timer cancelled! Thread A moves TIMED_WAITING -> BLOCKED (B holds lock!)
 // t = 1200ms: Thread B exits synchronized(lock)
-//             -> Thread A re-acquires lock -> returns from wait(5000) at ~1200ms (NOT 500ms, NOT 5000ms!)`,
+//             -> Thread A re-acquires lock -> returns from wait(5000) at ~1200ms!`,
     rubric: ['Notes timer cancels immediately', 'Explains monitor re-acquisition via BLOCKED before resuming'],
     tags: ['Scenario', 'wait(timeout)', 'Monitor Lock'],
   }),
@@ -684,15 +689,20 @@ synchronized (lock) {
       { id: 'D', text: 'while releases the monitor faster than if.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// WRONG (vulnerable to spurious wakeups & stolen condition!):
+    codeSnippet: `// WITHOUT while (BUG — vulnerable to spurious wakeups & stolen items!):
 synchronized (queue) {
-    if (queue.isEmpty()) queue.wait();
-    queue.remove(); // NoSuchElementException!
+    if (queue.isEmpty()) {
+        queue.wait();
+    }
+    queue.remove(); // Throws NoSuchElementException if queue is STILL empty!
 }
-// RIGHT:
+
+// WITH while (SAFE — re-checks predicate every time the lock is re-acquired!):
 synchronized (queue) {
-    while (queue.isEmpty()) queue.wait();
-    queue.remove(); // Guaranteed safe!
+    while (queue.isEmpty()) {
+        queue.wait();
+    }
+    queue.remove(); // Guaranteed non-empty!
 }`,
     rubric: ['Identifies spurious wakeups and stolen condition'],
     tags: ['MCQ', 'wait()', 'Spurious Wakeup'],
@@ -714,9 +724,13 @@ synchronized (queue) {
       { id: 'D', text: 'Thread C automatically wakes up after 1 second.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Classic Missed Signal bug:
-// P runs: synchronized(lock) { lock.notifyAll(); }  // Nobody waiting -> signal vanished!
-// C runs: synchronized(lock) { lock.wait(); }       // No state flag -> WAITS FOREVER!`,
+    codeSnippet: `// Classic MISSED SIGNAL bug (signals are NOT buffered!):
+// 1. Producer runs FIRST:
+//      synchronized (lock) { lock.notifyAll(); }  // Nobody waiting -> signal LOST!
+// 2. Consumer runs LATER (with NO boolean state flag):
+//      synchronized (lock) { lock.wait(); }       // HANGS FOREVER in WAITING!
+
+// FIX: always guard wait() with a shared state flag (while (!ready) lock.wait();)!`,
     rubric: ['Understands missed signal when no state flag is checked'],
     tags: ['MCQ', 'Missed Signal', 'Trap'],
   }),
@@ -738,7 +752,14 @@ synchronized (queue) {
     ],
     correctAnswers: ['A'],
     codeSnippet: `Object obj = new Object();
-obj.notify(); // Throws java.lang.IllegalMonitorStateException!`,
+
+// WRONG: calling notify() without owning obj's monitor!
+// obj.notify(); // Throws unchecked java.lang.IllegalMonitorStateException!
+
+// RIGHT: acquire obj's intrinsic monitor first:
+synchronized (obj) {
+    obj.notifyAll(); // OK!
+}`,
     rubric: ['Identifies IllegalMonitorStateException'],
     tags: ['MCQ', 'IllegalMonitorStateException'],
   }),
@@ -759,9 +780,14 @@ obj.notify(); // Throws java.lang.IllegalMonitorStateException!`,
       { id: 'D', text: 'Neither lock is released until notify() is called.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `synchronized (lockA) {
+    codeSnippet: `Object lockA = new Object();
+Object lockB = new Object();
+
+synchronized (lockA) {
     synchronized (lockB) {
-        lockB.wait(); // Releases lockB ONLY! lockA stays HELD!
+        // Releases ONLY lockB!
+        // lockA STAYS HELD -> Nested-Monitor Lockout if notifier needs lockA first!
+        lockB.wait();
     }
 }`,
     rubric: ['Knows wait() releases only the receiver object monitor'],

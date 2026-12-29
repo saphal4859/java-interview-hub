@@ -95,14 +95,16 @@ ReadWriteLock rw = new ReentrantReadWriteLock();
       '- **Per-thread read count:** Tracked via a `ThreadLocal` `HoldCounter` (plus cached last reader for zero-overhead lookups).',
       '- **Supports:** Reentrancy (both read & write), optional fairness, interruptibility, timed `tryLock()`, and **lock downgrading** (write → read), but **NOT upgrading** (read → write).',
     ].join('\n'),
-    codeSnippet: `// Exact 32-bit AQS state layout in ReentrantReadWriteLock:
+    codeSnippet: `// Exact 32-bit AQS "state" bit-packing inside ReentrantReadWriteLock:
 //
-//   |<--- Upper 16 bits (READ count) --->|<--- Lower 16 bits (WRITE count) --->|
-//   |      0000 0000 0000 0011 (3)       |        0000 0000 0000 0000 (0)      |
+//   |<--- Upper 16 bits (SHARED READ) --->|<--- Lower 16 bits (EXCLUSIVE WRITE) --->|
+//   |      0000 0000 0000 0011  (3)       |        0000 0000 0000 0000  (0)         |
 //
-//   sharedCount    = state >>> 16;          // 3 active read holds
-//   exclusiveCount = state & ((1<<16) - 1); // 0 write holds
-//   Max simultaneous read OR write holds = 65,535!`,
+//   sharedCount    = state >>> 16;          // 3 active read holds (max 65,535!)
+//   exclusiveCount = state & 0xFFFF;        // 0 active write holds (max 65,535!)
+//
+// Each individual reader thread's own reentrant hold count is tracked in a
+// ThreadLocal<HoldCounter> (with a fast-path cache for the most recent reader)!`,
     rubric: ['Explains 16-bit read / 16-bit write AQS state split and HoldCounter'],
     tags: ['ReentrantReadWriteLock', 'AQS', 'Internals'],
   }),
@@ -123,11 +125,17 @@ ReadWriteLock rw = new ReentrantReadWriteLock();
       '| **Reentrant?** | **Yes** | **Yes** |',
       '| **`newCondition()` supported?** | **No** (`UnsupportedOperationException`) | **Yes** |',
     ].join('\n'),
-    codeSnippet: `// Compatibility matrix:
-//   Reader + Reader  -> CONCURRENT (allowed!)
-//   Reader + Writer  -> WAITING (blocked)
-//   Writer + Reader  -> WAITING (blocked)
-//   Writer + Writer  -> WAITING (blocked)`,
+    codeSnippet: `// ReadWriteLock 4-cell compatibility matrix:
+//
+//   Active Holder  |  New Request  |  Result
+//   ---------------+---------------+----------------------------
+//   Reader         |  Reader       |  ALLOWED (run in parallel!)
+//   Reader         |  Writer       |  WAITING (blocks until 0 readers)
+//   Writer         |  Reader       |  WAITING (blocks until write unlocks)
+//   Writer         |  Writer       |  WAITING (strictly 1 writer at a time)
+//
+// API gotcha: readLock().newCondition() throws UnsupportedOperationException!
+//             Only writeLock().newCondition() is supported.`,
     rubric: ['Covers compatibility matrix and readLock.newCondition() restriction'],
     tags: ['ReadLock', 'WriteLock', 'Comparison'],
   }),
@@ -143,13 +151,18 @@ ReadWriteLock rw = new ReentrantReadWriteLock();
       '- **Yes** — multiple threads can hold `readLock()` simultaneously when no writer holds `writeLock()`.',
       '- **Nuance:** In **fair mode**, new readers wait behind an already-queued writer (prevents writer starvation). In **unfair mode**, a new reader also defers if the *head* of the queue is waiting for a write lock.',
     ].join('\n'),
-    codeSnippet: `// 10 reader threads execute concurrently under readLock():
-public String get(String key) {
-    rwLock.readLock().lock();
-    try {
-        return cache.get(key); // All 10 readers run IN PARALLEL!
-    } finally {
-        rwLock.readLock().unlock();
+    codeSnippet: `class ProductCatalog {
+    private final ReadWriteLock rwLock = new ReentrantReadWriteLock();
+    private final Map<String, Double> prices = new HashMap<>();
+
+    // 100 reader threads can execute getPrice() AT THE EXACT SAME TIME!
+    public Double getPrice(String sku) {
+        rwLock.readLock().lock();
+        try {
+            return prices.get(sku); // Zero blocking among concurrent readers!
+        } finally {
+            rwLock.readLock().unlock();
+        }
     }
 }`,
     rubric: ['Answers Yes and notes fair-mode queued-writer nuance'],
@@ -168,9 +181,14 @@ public String get(String key) {
       '- Once acquired, the write lock excludes all readers and other writers until unlocked.',
       '- **Self-deadlock trap:** If the *same* thread holds a `readLock()` and tries to acquire `writeLock()`, it **deadlocks permanently** (read → write upgrade is NOT supported!).',
     ].join('\n'),
-    codeSnippet: `// Readers R1 and R2 hold readLock() -> Writer W1 blocks in WAITING!
-// R1 unlocks readLock() -> count = 1 -> W1 STILL waiting!
-// R2 unlocks readLock() -> count = 0 -> W1 acquires writeLock() and writes exclusively!`,
+    codeSnippet: `// Timeline showing writer waiting for ALL active readers to finish:
+//
+// t=0: Reader R1 acquires readLock()   -> readCount = 1
+// t=1: Reader R2 acquires readLock()   -> readCount = 2 (runs in parallel with R1!)
+// t=2: Writer W1 calls writeLock().lock() -> BLOCKS in WAITING (readCount != 0)
+// t=3: Reader R1 calls readLock().unlock() -> readCount = 1 (W1 STILL waiting!)
+// t=4: Reader R2 calls readLock().unlock() -> readCount = 0 -> W1 wakes & acquires writeLock()!
+//      (Now ALL new readers wait until W1 calls writeLock().unlock()!)`,
     rubric: ['Answers No, notes waiting until read count == 0, and flags upgrade deadlock'],
     tags: ['WriteLock', 'Mutual Exclusion'],
   }),
@@ -191,10 +209,15 @@ public String get(String key) {
       '| **Lock downgrading** | N/A | **Supported** (write → read) |',
       '| **Best workload** | Balanced / write-heavy / very short ops | **Read-heavy (90%+ reads), moderate hold time** |',
     ].join('\n'),
-    codeSnippet: `// Rule of thumb:
-// - Balanced or write-heavy?      -> ReentrantLock (or ConcurrentHashMap / synchronized)
-// - 90%+ reads, write rarely?     -> ReentrantReadWriteLock
-// - 99%+ reads, tiny flat data?   -> StampedLock (optimistic reads!)`,
+    codeSnippet: `// Choosing the right lock by read/write workload profile:
+//
+//   Workload                         |  Best Choice
+//   ---------------------------------+-------------------------------------------
+//   Balanced / write-heavy / tiny op |  synchronized or ReentrantLock (lowest overhead)
+//   Key-value concurrent map         |  ConcurrentHashMap (striped / lock-free reads!)
+//   90%+ reads, moderate read work   |  ReentrantReadWriteLock (parallel readers!)
+//   99%+ reads, tiny flat fields     |  StampedLock (optimistic reads — zero CAS!)
+//   Rarely-mutated immutable config  |  volatile AppConfig record swap (lock-free!)`,
     rubric: ['Compares concurrency model, overhead, downgrading, and ideal workload'],
     tags: ['ReentrantReadWriteLock', 'ReentrantLock', 'Comparison'],
   }),
@@ -304,8 +327,16 @@ if (needsUpdate()) {
       '- **Fair (`true`):** Longest-waiting reader group or writer goes next (prevents writer starvation; lower peak throughput).',
       '- **Unfair (`false`, default):** Higher throughput via barging, while still deferring new readers when a **writer is already at the head of the queue**.',
     ].join('\n'),
-    codeSnippet: `ReentrantReadWriteLock unfair = new ReentrantReadWriteLock();      // default: false
-ReentrantReadWriteLock fair   = new ReentrantReadWriteLock(true);  // prevents writer starvation`,
+    codeSnippet: `// Default constructor: UNFAIR (false) -> higher peak read throughput via barging
+// (Note: still defers new readers if a writer is already waiting at the head of queue!)
+ReentrantReadWriteLock unfair = new ReentrantReadWriteLock();      // fair = false
+ReentrantReadWriteLock fair   = new ReentrantReadWriteLock(true);  // fair = true
+
+// Use fair = true ONLY when metrics prove continuous readers are starving writers!
+// Check live state with helper methods:
+//   rw.isFair()            -> true / false
+//   rw.getReadLockCount()  -> active reader holds
+//   rw.getQueueLength()    -> waiting threads (readers + writers)`,
     rubric: ['Explains fair vs unfair and writer-at-head heuristic'],
     tags: ['Fairness', 'ReentrantReadWriteLock'],
   }),
@@ -327,8 +358,16 @@ ReentrantReadWriteLock fair   = new ReentrantReadWriteLock(true);  // prevents w
       '  - Rarely modified config snapshot → **`volatile` immutable `record`**. ',
       '  - Balanced reads/writes or tiny ops → `synchronized` or `ReentrantLock`.',
     ].join('\n'),
-    codeSnippet: `// Good fit: in-memory routing table / complex multi-map cache (95% reads, 5% batch reloads)
-// Bad fit:  simple counter or tiny 50/50 read-write HashMap (use LongAdder / ConcurrentHashMap!)`,
+    codeSnippet: `// Quick lock-selection guide:
+//
+// GOOD fit for ReentrantReadWriteLock:
+//   - In-memory routing table / complex multi-field index (95% reads, 5% batch updates)
+//   - Read operations take long enough to benefit from running in parallel
+//
+// BETTER alternatives exist for:
+//   - Simple counters        -> LongAdder or AtomicLong (lock-free!)
+//   - Key-value cache        -> ConcurrentHashMap (no global write lock!)
+//   - Immutable config swap  -> volatile Config record (zero locks at all!)`,
     rubric: ['Identifies read-heavy threshold + hold-time nuance + simpler alternatives'],
     tags: ['Design', 'ReentrantReadWriteLock', 'Trade-offs'],
   }),
@@ -384,9 +423,14 @@ ReentrantReadWriteLock fair   = new ReentrantReadWriteLock(true);  // prevents w
       '- **What happens:** Thread B blocks in **`WAITING`** inside the AQS queue.',
       '- **When Thread B proceeds:** Only after **ALL active read locks** (including Thread A’s) are released and the shared read count hits **`0`**.',
     ].join('\n'),
-    codeSnippet: `// t=0: Thread A acquires readLock()  (readCount = 1)
-// t=1: Thread B calls writeLock().lock() -> parks in WAITING!
-// t=2: Thread A calls readLock().unlock() (readCount = 0) -> Thread B wakes & acquires writeLock()!`,
+    codeSnippet: `// Sequence when Reader A holds readLock() and Writer B calls writeLock().lock():
+//
+// t=0: Thread A calls rw.readLock().lock()   -> succeeds (readCount = 1)
+// t=1: Thread B calls rw.writeLock().lock()  -> CANNOT acquire while readCount > 0
+//                                            -> B parks in AQS queue (Thread.State.WAITING)
+// t=2: Thread A calls rw.readLock().unlock() -> readCount drops 1 -> 0
+//                                            -> AQS unparks Thread B!
+// t=3: Thread B acquires writeLock()         -> exclusive access; writes safely!`,
     rubric: ['States Thread B waits in WAITING until read count reaches 0'],
     tags: ['Scenario', 'WriteLock', 'ReadLock'],
   }),
@@ -403,14 +447,25 @@ ReentrantReadWriteLock fair   = new ReentrantReadWriteLock(true);  // prevents w
       '- **Why:** `ReentrantReadWriteLock` does **not** support upgrading a read lock to a write lock; `writeLock()` waits for the thread’s own `readLock()` to be released.',
       '- **Fix:** Release `readLock()` **first**, then acquire `writeLock()` and re-check the condition.',
     ].join('\n'),
-    codeSnippet: `// SELF-DEADLOCK:
+    codeSnippet: `// DEADLOCK (DO NOT DO THIS): upgrading readLock -> writeLock on the SAME thread!
 rw.readLock().lock();
-rw.writeLock().lock(); // HANGS FOREVER!
+rw.writeLock().lock(); // HANGS FOREVER waiting for its OWN readLock to unlock!
 
-// FIX:
-rw.readLock().unlock();
-rw.writeLock().lock();
-try { /* re-check condition & write */ } finally { rw.writeLock().unlock(); }`,
+// SAFE ALTERNATIVE: release readLock FIRST, acquire writeLock, THEN re-check condition!
+rw.readLock().lock();
+if (needsRefresh()) {
+    rw.readLock().unlock();     // 1. Release readLock BEFORE requesting writeLock!
+    rw.writeLock().lock();      // 2. Acquire exclusive writeLock
+    try {
+        if (needsRefresh()) {   // 3. Re-check! Another writer may have refreshed in the gap!
+            performRefresh();
+        }
+    } finally {
+        rw.writeLock().unlock();
+    }
+} else {
+    rw.readLock().unlock();
+}`,
     rubric: ['Identifies permanent self-deadlock and shows release-before-write fix'],
     tags: ['Scenario', 'Lock Upgrading', 'Deadlock'],
   }),
@@ -427,8 +482,15 @@ try { /* re-check condition & write */ } finally { rw.writeLock().unlock(); }`,
       '- **Why:** Prevents reading inconsistent, partially written state; guarantees Thread B sees Thread A’s completed writes (happens-before).',
       '- **Exception:** Only **Thread A itself** can acquire `readLock()` while holding `writeLock()` (**lock downgrading**).',
     ].join('\n'),
-    codeSnippet: `// Thread A holds writeLock() -> Thread B calling readLock().lock() WAITS!
-// Thread A calls writeLock().unlock() -> Thread B immediately wakes & sees fresh data!`,
+    codeSnippet: `// Thread A holds writeLock() -> Thread B calling readLock().lock() parks in WAITING!
+//
+// t=0: Thread A writes newData under writeLock() (exclusive)
+// t=1: Thread B calls readLock().lock() -> WAITING (cannot see half-written newData!)
+// t=2: Thread A calls writeLock().unlock() -> JMM Store-Release barrier flushes writes!
+// t=3: Thread B wakes, acquires readLock()  -> Load-Acquire guarantees B sees fresh newData!
+//
+// Exception: ONLY Thread A itself may acquire readLock() while holding writeLock()
+//            (that is called LOCK DOWNGRADING).`,
     rubric: ['Answers No with consistency/happens-before reason', 'Mentions Thread A downgrade exception'],
     tags: ['Scenario', 'WriteLock', 'ReadLock'],
   }),
@@ -445,11 +507,22 @@ try { /* re-check condition & write */ } finally { rw.writeLock().unlock(); }`,
       '- **Use fair (`true`)** when **writer starvation** is observed (constant read stream keeps delaying writes / causing stale reads).',
       '- **Measure first:** Track write-lock wait times (P95/P99) with metrics/JFR before trading throughput for fairness.',
     ].join('\n'),
-    codeSnippet: `// Step 1: Start unfair for max read throughput
+    codeSnippet: `// Step 1: Default to UNFAIR (false) for maximum read throughput
 ReadWriteLock rw = new ReentrantReadWriteLock(false);
 
-// Step 2: If write-lock wait P99 spikes due to constant overlapping reads -> switch to fair:
-// ReadWriteLock rw = new ReentrantReadWriteLock(true);`,
+// Step 2: Monitor write-lock wait latency (P95 / P99) in production!
+long startNanos = System.nanoTime();
+rw.writeLock().lock();
+long waitMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+try {
+    if (waitMs > 100) {
+        System.out.println("Writer waited " + waitMs + "ms — consider fair=true!");
+    }
+    reloadData();
+} finally {
+    rw.writeLock().unlock();
+}
+// Step 3: If continuous overlapping reads starve writers -> new ReentrantReadWriteLock(true);`,
     rubric: ['Balances read throughput vs writer starvation with measurement-first mindset'],
     tags: ['Scenario', 'Fairness', 'ReadWriteLock'],
   }),
@@ -470,8 +543,13 @@ ReadWriteLock rw = new ReentrantReadWriteLock(false);
       { id: 'D', text: 'Stores both counts in a ConcurrentHashMap.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// state >>> 16  -> shared read count  (max 65,535)
-// state & 0xFFFF -> exclusive write count (max 65,535)`,
+    codeSnippet: `// Inside ReentrantReadWriteLock.Sync (extends AbstractQueuedSynchronizer):
+static final int SHARED_SHIFT   = 16;
+static final int MAX_COUNT      = (1 << 16) - 1;       // 65,535 max holds each!
+static final int EXCLUSIVE_MASK = (1 << 16) - 1;       // 0x0000FFFF
+
+static int sharedCount(int state)    { return state >>> SHARED_SHIFT; }   // Upper 16 bits
+static int exclusiveCount(int state) { return state & EXCLUSIVE_MASK; }   // Lower 16 bits`,
     rubric: ['Knows exact 16-bit upper-read / lower-write split'],
     tags: ['MCQ', 'AQS', 'ReentrantReadWriteLock'],
   }),
@@ -493,8 +571,18 @@ ReadWriteLock rw = new ReentrantReadWriteLock(false);
     ],
     correctAnswers: ['C'],
     codeSnippet: `ReentrantReadWriteLock rw = new ReentrantReadWriteLock();
-// rw.readLock().newCondition();  // Throws UnsupportedOperationException!
-Condition cond = rw.writeLock().newCondition(); // OK!`,
+
+// rw.readLock().newCondition();
+//   -> Throws java.lang.UnsupportedOperationException! (shared locks can't own Conditions)
+
+// Only the exclusive writeLock supports Condition objects:
+Condition dataUpdated = rw.writeLock().newCondition();
+rw.writeLock().lock();
+try {
+    dataUpdated.signalAll(); // Valid!
+} finally {
+    rw.writeLock().unlock();
+}`,
     rubric: ['Knows readLock does not support newCondition()'],
     tags: ['MCQ', 'ReadWriteLock', 'Condition', 'Trap'],
   }),
@@ -515,12 +603,18 @@ Condition cond = rw.writeLock().newCondition(); // OK!`,
       { id: 'D', text: 'Lock downgrading is forbidden in ReentrantReadWriteLock.' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `rw.writeLock().lock();
+    codeSnippet: `// CORRECT atomic lock downgrading (Write -> Read):
+rw.writeLock().lock();
 try {
     updateData();
-    rw.readLock().lock();    // 1. Acquire readLock FIRST!
+    rw.readLock().lock();     // 1. Acquire readLock WHILE STILL holding writeLock!
 } finally {
-    rw.writeLock().unlock(); // 2. THEN release writeLock!
+    rw.writeLock().unlock();  // 2. THEN release writeLock (no other writer can sneak in!)
+}
+try {
+    return readUpdatedData(); // Safely read with other readers joining in parallel!
+} finally {
+    rw.readLock().unlock();   // 3. Finally release readLock!
 }`,
     rubric: ['Selects exact atomic downgrade sequence'],
     tags: ['MCQ', 'Lock Downgrading', 'ReentrantReadWriteLock'],
@@ -542,8 +636,15 @@ try {
       { id: 'D', text: 'To reduce memory used by HoldCounter.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Unfair ReentrantReadWriteLock heuristic:
-// If head-of-queue is an exclusive writer, new readers queue behind it (reduces writer starvation)!`,
+    codeSnippet: `// Inside unfair ReentrantReadWriteLock (NonfairSync):
+//
+//   final boolean readerShouldBlock() {
+//       return apparentlyFirstQueuedIsExclusive();
+//   }
+//
+// If a WRITER is already waiting at the very head of the AQS queue,
+// newly arriving non-reentrant readers queue behind it instead of barging forever!
+// Result: high read throughput + strong protection against infinite writer starvation.`,
     rubric: ['Understands apparentlyFirstQueuedIsExclusive() anti-starvation heuristic'],
     tags: ['MCQ', 'ReentrantReadWriteLock', 'Starvation'],
   }),

@@ -101,17 +101,21 @@ try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
       '2. **No checked exceptions:** `run()` cannot declare `throws Exception`, forcing ugly `try/catch` wrapping for `IOException`/`SQLException`.',
       '- `Callable<V>` + `Future<V>` solved both cleanly while keeping type safety!',
     ].join('\n'),
-    codeSnippet: `// WITHOUT Callable (awkward shared mutable state + manual catch):
+    codeSnippet: `// WITHOUT Callable (awkward shared mutable array + manual try/catch wrapping!):
 final String[] holder = new String[1];
 Thread t = new Thread(() -> {
-    try { holder[0] = fetchFromApi(); }
-    catch (IOException e) { throw new UncheckedIOException(e); }
+    try {
+        holder[0] = fetchFromApi();
+    } catch (IOException e) {
+        throw new UncheckedIOException(e); // Runnable CANNOT throw checked IOException!
+    }
 });
-t.start(); t.join();
+t.start();
+t.join();
 
 // WITH Callable + Future (clean, typed, propagates IOException in ExecutionException!):
 Future<String> res = pool.submit(() -> fetchFromApi());
-String data = res.get();`,
+String data = res.get(); // Exact String type, zero shared mutable holder!`,
     rubric: ['Identifies return value and checked exception limitations of Runnable'],
     tags: ['Callable', 'Java 5', 'Design'],
   }),
@@ -162,8 +166,17 @@ try {
       '| **Checked exceptions** | Not allowed | Allowed (`throws Exception`) |',
       '| **Exception on `submit()`** | Captured in `Future<?>` | Captured in `Future<V>` |',
     ].join('\n'),
-    codeSnippet: `@FunctionalInterface public interface Runnable { void run(); }
-@FunctionalInterface public interface Callable<V> { V call() throws Exception; }`,
+    codeSnippet: `// Exact JDK functional interface declarations side-by-side:
+
+@FunctionalInterface
+public interface Runnable {
+    void run();                  // No return value, NO checked exceptions allowed!
+}
+
+@FunctionalInterface
+public interface Callable<V> {
+    V call() throws Exception;   // Returns typed V, CAN throw checked exceptions!
+}`,
     rubric: ['States exact signatures of both run() and call()'],
     tags: ['Runnable', 'Callable', 'API'],
   }),
@@ -209,10 +222,17 @@ Callable<String> c = () -> Files.readString(Path.of("data.txt"));`,
       '| **Return type** | `void` | **`Future<T>`** (or `Future<?>`) |',
       '| **Uncaught exception** | Hits `UncaughtExceptionHandler` immediately | **Captured in `Future`** (surfaces only on `.get()`) |',
     ].join('\n'),
-    codeSnippet: `pool.execute(() -> System.out.println("void fire-and-forget"));
-Future<?> f1       = pool.submit(() -> System.out.println("Runnable -> Future<?>"));
-Future<String> f2  = pool.submit(() -> System.out.println("Runnable with default"), "DONE");
-Future<Integer> f3 = pool.submit(() -> 42); // Callable -> Future<Integer>`,
+    codeSnippet: `// 1. execute(Runnable): fire-and-forget (returns void, uncaught error hits handler!)
+pool.execute(() -> System.out.println("Runnable via execute()"));
+
+// 2. submit(Runnable): returns Future<?> (f1.get() returns null)
+Future<?> f1 = pool.submit(() -> System.out.println("Runnable via submit()"));
+
+// 3. submit(Runnable, T result): returns Future<T> (f2.get() returns "DONE")
+Future<String> f2 = pool.submit(() -> System.out.println("With preset result"), "DONE");
+
+// 4. submit(Callable<T>): returns Future<T> (f3.get() returns 42)
+Future<Integer> f3 = pool.submit(() -> 42);`,
     rubric: ['Names all 3 submit() overloads and contrasts exception behavior'],
     tags: ['execute()', 'submit()', 'Comparison'],
   }),
@@ -229,11 +249,15 @@ Future<Integer> f3 = pool.submit(() -> 42); // Callable -> Future<Integer>`,
       '- **`submit(Runnable task, T result)`:** Returns **`Future<T>`** — `get()` returns the provided **`result`** on normal completion!',
       '- Both still let you call `isDone()`, `isCancelled()`, and `cancel(true)`.',
     ].join('\n'),
-    codeSnippet: `Future<?> f1 = pool.submit(() -> System.out.println("Saving..."));
-System.out.println(f1.get()); // null (indicates task completed cleanly!)
+    codeSnippet: `// Overload 1: submit(Runnable) -> Future<?>, get() returns null on completion
+Future<?> f1 = pool.submit(() -> System.out.println("Saving audit log..."));
+System.out.println("f1 result: " + f1.get()); // prints: null
 
-Future<String> f2 = pool.submit(() -> System.out.println("Exporting..."), "EXPORT_OK");
-System.out.println(f2.get()); // "EXPORT_OK"`,
+// Overload 2: submit(Runnable, T preset) -> Future<T>, get() returns preset value!
+Future<String> f2 = pool.submit(() -> System.out.println("Exporting CSV..."), "EXPORT_OK");
+System.out.println("f2 result: " + f2.get()); // prints: EXPORT_OK
+
+// Both still support isDone(), isCancelled(), cancel(true), and ExecutionException!`,
     rubric: ['Distinguishes Future<?> returning null vs submit(Runnable, T result)'],
     tags: ['submit()', 'Runnable', 'Future'],
   }),
@@ -254,7 +278,7 @@ System.out.println(f2.get()); // "EXPORT_OK"`,
       '  - **Worker thread stays alive** and processes the next task.',
       '  - Exception is **silently ignored unless `future.get()` is called** (which throws `ExecutionException`).',
     ].join('\n'),
-    codeSnippet: `// Custom ThreadFactory to catch execute() exceptions in logs cleanly:
+    codeSnippet: `// Custom ThreadFactory logs uncaught exceptions from execute() immediately!
 ThreadFactory factory = r -> {
     Thread t = new Thread(r, "worker");
     t.setUncaughtExceptionHandler((thr, ex) ->
@@ -263,7 +287,14 @@ ThreadFactory factory = r -> {
     return t;
 };
 
-// Always call future.get() (or wrap in try/catch inside task) when using submit()!`,
+// With execute(): uncaught error hits handler immediately & pool spawns replacement thread.
+// With submit():  error is SWALLOWED inside FutureTask until future.get() is called!
+Future<?> f = pool.submit(() -> { throw new RuntimeException("Silent if .get() skipped!"); });
+try {
+    f.get(); // Throws ExecutionException wrapping RuntimeException!
+} catch (ExecutionException e) {
+    System.err.println("Caught from submit: " + e.getCause().getMessage());
+}`,
     rubric: ['Explains UncaughtExceptionHandler vs FutureTask swallowing exception'],
     tags: ['execute()', 'submit()', 'Exception Handling', 'Trap'],
   }),
@@ -281,9 +312,14 @@ ThreadFactory factory = r -> {
       '  - `submit(Runnable)` / `submit(Runnable, T)` / `submit(Callable<T>)`',
       '  - `invokeAll(Collection<Callable<T>>)` / `invokeAny(Collection<Callable<T>>)`',
     ].join('\n'),
-    codeSnippet: `pool.execute(() -> System.out.println("Runnable via execute"));
-pool.submit(() -> System.out.println("Runnable via submit"));
-Future<Integer> res = pool.submit(() -> 100); // Callable via submit`,
+    codeSnippet: `try (ExecutorService pool = Executors.newFixedThreadPool(3)) {
+    // Same ExecutorService seamlessly accepts BOTH Runnable and Callable tasks:
+    pool.execute(() -> System.out.println("1. Runnable via execute()"));
+    Future<?> f1      = pool.submit(() -> System.out.println("2. Runnable via submit()"));
+    Future<Integer> f2 = pool.submit(() -> 100 + 200); // 3. Callable via submit()
+
+    System.out.println("f1=" + f1.get() + ", f2=" + f2.get()); // f1=null, f2=300
+}`,
     rubric: ['Confirms Yes and lists execute/submit/invokeAll/invokeAny'],
     tags: ['ExecutorService', 'Runnable', 'Callable'],
   }),
@@ -331,11 +367,14 @@ System.out.println("Result: " + futureTask.get()); // Works because FutureTask I
     ].join('\n'),
     codeSnippet: `Callable<Integer> calc = () -> 6 * 7;
 
-// new Thread(calc).start(); // COMPILE ERROR: Thread accepts Runnable, not Callable!
+// new Thread(calc).start(); // COMPILE ERROR: Thread only accepts Runnable!
 
+// Fix without ExecutorService: wrap Callable in FutureTask (which IS a Runnable + Future!)
 FutureTask<Integer> ft = new FutureTask<>(calc);
-new Thread(ft).start();
-System.out.println("Answer: " + ft.get()); // 42`,
+Thread t = new Thread(ft, "calc-thread");
+t.start();
+
+System.out.println("Answer: " + ft.get()); // Blocks until done -> prints: Answer: 42`,
     rubric: ['Shows FutureTask + Thread wrapper and notes new Thread(callable) fails to compile'],
     tags: ['Callable', 'FutureTask'],
   }),
@@ -360,9 +399,12 @@ System.out.println("Answer: " + ft.get()); // 42`,
         () -> fetch("orders"),
         () -> fetch("inventory")
     );
-    List<Future<String>> futures = pool.invokeAll(tasks); // Runs in parallel, waits for all!
+    // invokeAll() runs all 3 Callables in parallel & waits until all complete!
+    List<Future<String>> futures = pool.invokeAll(tasks, 3, TimeUnit.SECONDS);
     for (Future<String> f : futures) {
-        System.out.println(f.get());
+        if (!f.isCancelled()) {
+            System.out.println("Result: " + f.get());
+        }
     }
 }`,
     rubric: ['Lists return values, checked exceptions, reuse, timeouts, and invokeAll/Any'],
@@ -381,12 +423,15 @@ System.out.println("Answer: " + ft.get()); // 42`,
       '- **Why:** Directly returns a type-safe `Future<Integer>`, supports checked exceptions, and avoids shared mutable holder variables.',
     ].join('\n'),
     codeSnippet: `try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+    // Use Callable<Integer> when the background task must return a computed value:
     Future<Integer> future = pool.submit(() -> {
         Thread.sleep(100);
-        return 100 + 200;
+        return 100 + 200; // Auto-boxed Integer result
     });
-    Integer total = future.get(); // 300
-    System.out.println("Total = " + total);
+
+    // Zero shared mutable variables needed — type-safe retrieval!
+    Integer total = future.get(2, TimeUnit.SECONDS);
+    System.out.println("Total = " + total); // prints: Total = 300
 }`,
     rubric: ['Picks Callable<Integer> with Future<Integer>'],
     tags: ['Scenario', 'Callable'],
@@ -432,9 +477,15 @@ try {
       '- Propagates immediately to the worker thread’s **`UncaughtExceptionHandler`**.',
       '- Failing worker exits and the pool **creates a new replacement worker** automatically.',
     ].join('\n'),
-    codeSnippet: `pool.execute(() -> {
+    codeSnippet: `// With execute(): NO Future wrapper -> exception is NOT swallowed!
+pool.execute(() -> {
+    System.out.println("Running task via execute()...");
     throw new IllegalStateException("Immediately visible via UncaughtExceptionHandler!");
-});`,
+});
+// What happens next:
+//   1. UncaughtExceptionHandler prints stack trace immediately
+//   2. Failing worker thread dies
+//   3. ExecutorService automatically spawns a replacement worker for the next task!`,
     rubric: ['Contrasts immediate UncaughtExceptionHandler + replacement worker'],
     tags: ['Scenario', 'execute()', 'Exception Handling'],
   }),
@@ -479,16 +530,19 @@ try {
       '- **`Runnable`:** Must handle or wrap `SQLException` inside `run()` (cannot declare `throws SQLException`).',
       '- **`Callable<T>` (preferred):** Throws `SQLException` directly; caller catches `ExecutionException` and checks `if (e.getCause() instanceof SQLException sqlEx)`.',
     ].join('\n'),
-    codeSnippet: `// Callable: clean, no wrapping boilerplate!
-Callable<Integer> updateJob = () -> executeSqlUpdate(); // throws SQLException directly!
+    codeSnippet: `// Callable<Integer>: throws checked SQLException directly — no ugly wrapping!
+Callable<Integer> updateJob = () -> executeSqlUpdate();
 
 Future<Integer> rowsFuture = pool.submit(updateJob);
 try {
-    int updated = rowsFuture.get();
+    int updated = rowsFuture.get(5, TimeUnit.SECONDS);
+    System.out.println("Rows updated: " + updated);
 } catch (ExecutionException e) {
     if (e.getCause() instanceof SQLException sqlEx) {
-        System.err.println("DB error code=" + sqlEx.getErrorCode());
+        System.err.println("DB error code=" + sqlEx.getErrorCode() + " msg=" + sqlEx.getMessage());
     }
+} catch (TimeoutException e) {
+    rowsFuture.cancel(true);
 }`,
     rubric: ['Contrasts wrapping in Runnable vs clean propagation in Callable'],
     tags: ['Scenario', 'SQLException', 'Callable'],
@@ -506,11 +560,16 @@ try {
       '- When the `Runnable` finishes normally, `future.get()` returns **`result`** (or throws `ExecutionException` if the task failed).',
     ].join('\n'),
     codeSnippet: `Map<String, String> report = new ConcurrentHashMap<>();
-Runnable fillReport = () -> report.put("status", "COMPLETED");
 
-// 2-arg overload returns Future<Map<String, String>>!
+// Runnable populates shared thread-safe map (has void return type)
+Runnable fillReport = () -> {
+    report.put("status", "COMPLETED");
+    report.put("rows", "1250");
+};
+
+// 2-arg submit(Runnable, T result) returns Future<T> yielding "report" when done!
 Future<Map<String, String>> future = pool.submit(fillReport, report);
-System.out.println(future.get()); // {status=COMPLETED}`,
+System.out.println("Final report: " + future.get()); // {status=COMPLETED, rows=1250}`,
     rubric: ['Shows 2-arg submit(Runnable, T result) overload'],
     tags: ['Scenario', 'submit()', 'Runnable'],
   }),
@@ -563,12 +622,14 @@ for (Future<String> f : futures) {
     ].join('\n'),
     codeSnippet: `Future<String> future = pool.submit(longRunningTask);
 
+// Check status NON-BLOCKINGLY using isDone() & isCancelled():
 if (!future.isDone()) {
-    System.out.println("Still running — doing other work without blocking!");
+    System.out.println("Still running — caller keeps doing other work!");
 } else if (future.isCancelled()) {
-    System.out.println("Task was cancelled.");
+    System.out.println("Task was cancelled before finishing.");
 } else {
-    System.out.println("Ready immediately: " + future.get());
+    // Since isDone() == true, get() returns immediately without blocking!
+    System.out.println("Completed result: " + future.get());
 }`,
     rubric: ['Names isDone() and isCancelled() as non-blocking checks'],
     tags: ['Scenario', 'Future', 'isDone()'],
@@ -590,7 +651,11 @@ if (!future.isDone()) {
       { id: 'D', text: 'Compile-time ambiguity error.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `Future<String> f = pool.submit(() -> Files.readString(Path.of("a.txt"))); // Callable<String>!`,
+    codeSnippet: `// Files.readString() returns String AND throws checked IOException!
+// - Runnable CANNOT return a value OR throw IOException.
+// - Callable<String> CAN do both -> javac unambiguously picks submit(Callable<String>)!
+Future<String> f = pool.submit(() -> Files.readString(Path.of("a.txt")));
+String content = f.get();`,
     rubric: ['Resolves overload to submit(Callable<T>)'],
     tags: ['MCQ', 'Callable', 'Lambda', 'Trap'],
   }),
@@ -611,8 +676,10 @@ if (!future.isDone()) {
       { id: 'D', text: 'Throws NoSuchElementException' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `Future<?> f = pool.submit(() -> System.out.println("Done"));
-Object res = f.get(); // null!`,
+    codeSnippet: `// 1-arg submit(Runnable) returns Future<?> whose .get() yields null on success:
+Future<?> f = pool.submit(() -> System.out.println("Done saving!"));
+Object res = f.get(); // waits until "Done saving!" prints, then returns null!
+System.out.println("Result is: " + res); // prints: Result is: null`,
     rubric: ['Knows Future<?>.get() returns null for 1-arg submit(Runnable)'],
     tags: ['MCQ', 'submit()', 'Future'],
   }),
@@ -633,8 +700,14 @@ Object res = f.get(); // null!`,
       { id: 'D', text: 'Returns a Future from start().' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `FutureTask<Integer> ft = new FutureTask<>(myCallable);
-new Thread(ft).start(); // OK!`,
+    codeSnippet: `Callable<Integer> myCallable = () -> 42;
+
+// new Thread(myCallable).start(); // COMPILE ERROR: Thread only accepts Runnable!
+
+// Adapter fix: wrap Callable inside FutureTask (implements Runnable + Future!)
+FutureTask<Integer> ft = new FutureTask<>(myCallable);
+new Thread(ft).start();
+System.out.println("Computed: " + ft.get()); // 42`,
     rubric: ['Knows Thread does not accept Callable directly'],
     tags: ['MCQ', 'Callable', 'Thread'],
   }),
@@ -655,8 +728,17 @@ new Thread(ft).start(); // OK!`,
       { id: 'D', text: 'CancellationException' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `try { future.get(); }
-catch (ExecutionException e) { Throwable original = e.getCause(); /* SQLException */ }`,
+    codeSnippet: `Future<String> future = pool.submit(() -> {
+    throw new SQLException("Connection reset"); // Checked exception allowed in Callable!
+});
+
+try {
+    future.get();
+} catch (ExecutionException e) {
+    // Future.get() ALWAYS wraps task exceptions inside ExecutionException:
+    Throwable original = e.getCause(); // SQLException: Connection reset
+    System.err.println(original.getClass().getSimpleName() + ": " + original.getMessage());
+}`,
     rubric: ['Identifies ExecutionException wrapper'],
     tags: ['MCQ', 'Future', 'ExecutionException'],
   }),

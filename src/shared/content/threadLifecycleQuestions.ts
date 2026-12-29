@@ -70,17 +70,17 @@ export const THREAD_LIFECYCLE_QUESTIONS: Question[] = [
       '5. **`TIMED_WAITING`** — Waiting up to a specified timeout (`sleep(ms)`, `wait(ms)`, `join(ms)`, `parkNanos()`).',
       '6. **`TERMINATED`** — `run()` has exited (normally or via uncaught exception); cannot be restarted.',
     ].join('\n'),
-    codeSnippet: `// All 6 official Java thread states live in Thread.State:
+    codeSnippet: `// All 6 official Java thread states live in java.lang.Thread.State:
 for (Thread.State state : Thread.State.values()) {
     System.out.println(state);
 }
-// Output:
-// NEW
-// RUNNABLE
-// BLOCKED
-// WAITING
-// TIMED_WAITING
-// TERMINATED`,
+// Output (notice there is NO "RUNNING" enum constant!):
+//   NEW
+//   RUNNABLE       (covers BOTH ready-to-run AND currently executing!)
+//   BLOCKED        (waiting for intrinsic synchronized monitor lock)
+//   WAITING        (wait(), join(), park(), ReentrantLock contention)
+//   TIMED_WAITING  (sleep(ms), wait(ms), join(ms), parkNanos())
+//   TERMINATED     (finished permanently)`,
     rubric: ['Lists all 6 Thread.State enum values accurately', 'Mentions there is no RUNNING enum constant'],
     tags: ['Thread.State', 'Fundamentals'],
   }),
@@ -150,11 +150,14 @@ System.out.println("4. After join:   " + t.getState()); // TERMINATED`,
     ].join('\n'),
     codeSnippet: `Object monitor = new Object();
 
-// Compare BLOCKED vs WAITING vs TIMED_WAITING:
-// - Entering synchronized(monitor) while held -> BLOCKED
-// - Calling monitor.wait()                   -> WAITING (releases monitor!)
-// - Calling monitor.wait(1000)               -> TIMED_WAITING (releases monitor!)
-// - Calling Thread.sleep(1000)               -> TIMED_WAITING (KEEPS monitor!)`,
+// Quick state cheat-sheet:
+//   new Thread(r)                      -> NEW
+//   t.start()                          -> RUNNABLE (includes blocking OS socket I/O!)
+//   entering synchronized(monitor)     -> BLOCKED  (if another thread owns monitor)
+//   monitor.wait()                     -> WAITING  (RELEASES monitor!)
+//   monitor.wait(1000)                 -> TIMED_WAITING (RELEASES monitor!)
+//   Thread.sleep(1000)                 -> TIMED_WAITING (KEEPS monitor!)
+//   run() returns or throws uncaught   -> TERMINATED (cannot restart!)`,
     rubric: ['Distinguishes trigger and exit condition for all 6 states', 'Correctly notes lock release behavior for wait() vs sleep()'],
     tags: ['Comparison', 'Thread.State'],
   }),
@@ -200,10 +203,13 @@ System.out.println("State after start(): " + good.getState()); // RUNNABLE (or T
       '- **Why Java merged them:** OS thread scheduling is preemptive and changes in microseconds; a separate `RUNNING` state would be inaccurate and costly to synchronize across cores.',
       '- **Bonus insight:** Threads waiting on **blocking socket/file I/O** are also reported as **`RUNNABLE`** in JVM thread dumps (`jstack`).',
     ].join('\n'),
-    codeSnippet: `// Even while actively executing inside run(), Java reports RUNNABLE — never "RUNNING":
+    codeSnippet: `// Even while actively executing on a CPU core inside run(),
+// Java's Thread.State reports RUNNABLE — there is NO "RUNNING" state!
 Thread worker = new Thread(() -> {
-    System.out.println("Inside run(): " + Thread.currentThread().getState()); // RUNNABLE
-});
+    Thread.State state = Thread.currentThread().getState();
+    System.out.println("State while executing run(): " + state); // prints: RUNNABLE
+}, "cpu-worker");
+
 worker.start();
 worker.join();`,
     rubric: ['Clearly answers No', 'Explains OS preemptive scheduling reason and blocking I/O nuance'],
@@ -227,13 +233,15 @@ worker.join();`,
     ].join('\n'),
     codeSnippet: `Object lock = new Object();
 
-// Thread 1 holds monitor lock and waits on another signal:
-// -> While inside synchronized calling lock.wait(): Thread 1 is WAITING (released lock!)
-// -> While Thread 1 sleeps inside synchronized: Thread 2 trying synchronized(lock) is BLOCKED!
+// 1. Intrinsic monitor contention -> BLOCKED!
+//    While Thread 1 sleeps inside synchronized(lock), Thread 2 trying synchronized(lock) is BLOCKED.
 
-// Senior nuance: ReentrantLock contention uses LockSupport.park() -> WAITING (NOT BLOCKED)!
+// 2. Coordination wait -> WAITING!
+//    Inside synchronized(lock), calling lock.wait() releases lock and enters WAITING.
+
+// 3. ReentrantLock contention -> WAITING (NOT BLOCKED!)
 ReentrantLock rLock = new ReentrantLock();
-rLock.lock(); // Thread B calling rLock.lock() while Thread A holds it enters WAITING!`,
+rLock.lock(); // Thread B calling rLock.lock() parks via LockSupport.park() -> WAITING!`,
     rubric: ['Separates monitor contention vs explicit coordination', 'Notes ReentrantLock contention is WAITING, not BLOCKED'],
     tags: ['BLOCKED', 'WAITING', 'synchronized'],
   }),
@@ -390,10 +398,11 @@ for (ThreadInfo info : mxBean.dumpAllThreads(false, false)) {
       '- **`isAlive()`:** **`false`**',
       '- **Why:** Creating `new Thread(task)` only initializes the Java object on the Heap; no OS thread or native stack exists until `start()` is invoked.',
     ].join('\n'),
-    codeSnippet: `Thread t = new Thread(() -> System.out.println("Hello"));
-// start() is NEVER called:
-System.out.println("State: " + t.getState()); // NEW
-System.out.println("Alive: " + t.isAlive());  // false`,
+    codeSnippet: `Thread t = new Thread(() -> System.out.println("Hello from thread!"));
+
+// start() is NEVER called -> remains NEW forever, zero OS thread allocated!
+System.out.println("State before start: " + t.getState()); // prints: NEW
+System.out.println("Alive before start: " + t.isAlive());  // prints: false`,
     rubric: ['Identifies NEW state and isAlive() == false'],
     tags: ['Scenario', 'NEW'],
   }),
@@ -412,15 +421,16 @@ System.out.println("Alive: " + t.isAlive());  // false`,
     ].join('\n'),
     codeSnippet: `Thread sleeper = new Thread(() -> {
     try {
-        Thread.sleep(5000); // Enters TIMED_WAITING; keeps any locks it holds!
+        // Enters TIMED_WAITING for 5 seconds; KEEPS any monitor locks it holds!
+        Thread.sleep(5000);
     } catch (InterruptedException e) {
-        Thread.currentThread().interrupt(); // Always restore interrupt flag
+        Thread.currentThread().interrupt(); // Restore cleared interrupt flag!
     }
-});
+}, "sleeper");
 
 sleeper.start();
 Thread.sleep(100);
-System.out.println("State during sleep: " + sleeper.getState()); // TIMED_WAITING`,
+System.out.println("State during sleep: " + sleeper.getState()); // prints: TIMED_WAITING`,
     rubric: ['Identifies TIMED_WAITING', 'Highlights that sleep() retains monitor locks'],
     tags: ['Scenario', 'sleep()', 'TIMED_WAITING'],
   }),
@@ -540,10 +550,13 @@ try {
       { id: 'D', text: 'Both enter TIMED_WAITING and keep monitor lock M.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `synchronized (lock) {
-    lock.wait();        // State: WAITING       | Lock: RELEASED
-    // vs
-    Thread.sleep(1000); // State: TIMED_WAITING | Lock: KEPT!
+    codeSnippet: `Object lock = new Object();
+
+synchronized (lock) {
+    // 1. lock.wait()       -> State: WAITING       | Monitor lock: RELEASED!
+    // 2. lock.wait(1000)   -> State: TIMED_WAITING | Monitor lock: RELEASED!
+    // 3. Thread.sleep(1000)-> State: TIMED_WAITING | Monitor lock: KEPT (blocks others!)
+    lock.wait(1000);
 }`,
     rubric: ['Correctly differentiates wait() vs sleep() state and lock release'],
     tags: ['MCQ', 'wait()', 'sleep()'],
@@ -565,9 +578,14 @@ try {
       { id: 'D', text: 'It causes a compile-time error.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `Thread t = new Thread(() -> {});
-t.start();
-t.start(); // Throws java.lang.IllegalThreadStateException!`,
+    codeSnippet: `Thread t = new Thread(() -> System.out.println("Running once"));
+t.start(); // threadStatus changes from 0 (NEW) -> non-zero!
+
+try {
+    t.start(); // Even while RUNNABLE or after TERMINATED -> CRASH!
+} catch (IllegalThreadStateException e) {
+    System.out.println("Caught: " + e.getClass().getSimpleName());
+}`,
     rubric: ['Identifies IllegalThreadStateException for duplicate start()'],
     tags: ['MCQ', 'start()', 'Exception'],
   }),
@@ -588,10 +606,12 @@ t.start(); // Throws java.lang.IllegalThreadStateException!`,
       { id: 'D', text: 'RUNNABLE' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `ReentrantLock lock = new ReentrantLock();
+    codeSnippet: `// Classic jstack Thread.State distinction:
+ReentrantLock lock = new ReentrantLock();
+
 // Thread A holds lock.lock()
-// Thread B calls lock.lock() -> AQS calls LockSupport.park() -> Thread B is WAITING!
-// (Thread B would be BLOCKED only for intrinsic synchronized(obj) contention.)`,
+// Thread B calls lock.lock() -> AQS parks via LockSupport.park() -> Thread.State.WAITING!
+// (Thread B would be BLOCKED ONLY for intrinsic synchronized(obj) monitor contention!)`,
     rubric: ['Knows ReentrantLock contention yields WAITING via LockSupport.park()'],
     tags: ['MCQ', 'ReentrantLock', 'Trap'],
   }),
@@ -613,11 +633,11 @@ t.start(); // Throws java.lang.IllegalThreadStateException!`,
     ],
     correctAnswers: ['A'],
     codeSnippet: `// Timeline:
-// t =   0ms: Thread A calls obj.wait(2000) -> TIMED_WAITING (releases obj)
-// t = 500ms: Thread B calls obj.notify() while STILL inside synchronized(obj)
-//            -> Thread A moves TIMED_WAITING -> BLOCKED (cannot re-enter yet!)
-// t =1500ms: Thread B exits synchronized(obj)
-//            -> Thread A acquires obj -> moves BLOCKED -> RUNNABLE!`,
+// t =    0ms: Thread A calls obj.wait(2000) -> TIMED_WAITING (releases obj's monitor)
+// t =  500ms: Thread B calls obj.notify() while STILL inside synchronized(obj)
+//             -> Thread A leaves Wait Set, enters Entry Set -> state becomes BLOCKED!
+// t = 1500ms: Thread B exits synchronized(obj) -> releases obj's monitor
+//             -> Thread A re-acquires obj -> state becomes RUNNABLE and resumes!`,
     rubric: ['Understands notify() moves thread to BLOCKED if monitor is still held'],
     tags: ['MCQ', 'notify()', 'BLOCKED', 'Trap'],
   }),

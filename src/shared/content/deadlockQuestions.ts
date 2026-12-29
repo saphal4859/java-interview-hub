@@ -67,13 +67,14 @@ export const DEADLOCK_QUESTIONS: Question[] = [
       '- **No auto-recovery:** The JVM does **not** detect and kill/rollback deadlocked threads automatically — prevention is critical!',
       '- **Note:** Deadlocks can also involve **resource pools** (e.g., database connection pools) or **thread pool starvation** (a task waiting on `future.get()` of a subtask stuck in the same pool!).',
     ].join('\n'),
-    codeSnippet: `// Classic 2-thread AB-BA deadlock diagram:
+    codeSnippet: `// Classic 2-thread AB-BA deadlock wait-for cycle:
 //
-//   Thread A ──holds──► Lock 1 ◄──waits for── Thread B
-//      │                                        ▲
-//      └────waits for──► Lock 2 ◄────holds──────┘
+//   Thread A ──holds──> Lock 1 <──waits for── Thread B
+//      |                                         ^
+//      +────waits for──> Lock 2 <────holds───────+
 //
-//   Neither can proceed -> permanent stall until process restart!`,
+//   CPU usage: ~0% | Thread states: BLOCKED / WAITING
+//   JVM does NOT auto-recover — permanent stall until process restart!`,
     rubric: ['Defines cyclic permanent wait and notes JVM has no auto-recovery'],
     tags: ['Deadlock', 'Fundamentals'],
   }),
@@ -92,11 +93,13 @@ export const DEADLOCK_QUESTIONS: Question[] = [
       '3. **No Preemption:** Locks cannot be forcibly reclaimed; only the owner releases them *(break via timed `tryLock(t, unit)` / cooperative timeout)*.',
       '4. **Circular Wait:** A closed cycle of threads waiting on each other *(break via **canonical global lock ordering** — the #1 practical fix!)*.',
     ].join('\n'),
-    codeSnippet: `// Memory hook for Coffman's 4 conditions: "M-H-N-C"
-//   M - Mutual Exclusion   -> eliminate locks (immutability, Atomic*)
-//   H - Hold and Wait      -> tryLock() releases lock1 if lock2 fails
-//   N - No Preemption      -> tryLock(timeout) backs out gracefully
-//   C - Circular Wait      -> ALWAYS acquire locks in a consistent global order!`,
+    codeSnippet: `// Memory hook for Coffman's 4 necessary conditions: "M - H - N - C"
+//   M - Mutual Exclusion  -> break via immutability / Atomic* / ThreadLocal
+//   H - Hold and Wait     -> break via tryLock() dropping lock1 if lock2 fails
+//   N - No Preemption     -> break via timed tryLock(timeout, unit) backoff
+//   C - Circular Wait     -> break via consistent global LOCK ORDERING (#1 practical fix!)
+//
+// Break ANY ONE of these 4 -> deadlock is mathematically IMPOSSIBLE!`,
     rubric: ['Names all 4 Coffman conditions accurately and pairs each with a prevention strategy'],
     tags: ['Deadlock', 'Coffman Conditions'],
   }),
@@ -166,12 +169,14 @@ export const DEADLOCK_QUESTIONS: Question[] = [
       '| **Wait-for graph** | Acyclic (tree/chain) | **Contains a cycle** |',
       '| **Multiple thread dumps** | Stack traces & lock owners change over time | **Identical cycle frozen forever** |',
     ].join('\n'),
-    codeSnippet: `// Normal contention (temporary):
-//   Thread-B WAITING on Lock-1  <-  Thread-A holds Lock-1 (doing work, will release!)
+    codeSnippet: `// Normal contention (TEMPORARY — acyclic chain):
+//   Thread-B [BLOCKED] waiting for Lock-1 <-- Thread-A holds Lock-1 (progressing, will release!)
 //
-// Deadlock (permanent cycle):
+// Deadlock (PERMANENT — closed cycle!):
 //   Thread-A holds Lock-1, waits for Lock-2
-//   Thread-B holds Lock-2, waits for Lock-1  <-- Cycle! Neither ever finishes!`,
+//   Thread-B holds Lock-2, waits for Lock-1  <-- Neither can ever finish!
+//
+// Tip: take 2-3 thread dumps 5s apart — deadlock shows the EXACT same frozen cycle!`,
     rubric: ['Distinguishes temporary acyclic contention vs permanent wait-for cycle'],
     tags: ['Deadlock', 'BLOCKED', 'Comparison'],
   }),
@@ -287,13 +292,15 @@ jcmd <PID> Thread.print -l
       '5. **Prefer lock-free / concurrent utilities:** `ConcurrentHashMap`, `Atomic*`, `LongAdder`, immutable records.',
       '6. **Private `final` lock objects:** Prevent external code from contending on `this` or `String` literals.',
     ].join('\n'),
-    codeSnippet: `// Open call pattern: release lock BEFORE calling external listeners/callbacks!
+    codeSnippet: `// Open call pattern: release the lock BEFORE calling external listeners/callbacks!
 public void updateStatus(Status newStatus) {
     List<Runnable> snapshot;
     synchronized (lock) {
         this.status = newStatus;
-        snapshot = List.copyOf(listeners);
-    } // Lock released BEFORE calling unknown listener code!
+        snapshot = List.copyOf(listeners); // Snapshot inside lock
+    } // Lock released BEFORE calling unknown external code!
+
+    // External listener can safely acquire its own locks — ZERO deadlock cycle possible!
     snapshot.forEach(Runnable::run);
 }`,
     rubric: ['Names lock ordering, tryLock timeout, open calls, lock-free tools, and private locks'],
@@ -381,13 +388,13 @@ public void transfer(Account from, Account to, int amount) {
       '- **Identify:** Capture thread dump (`jcmd <pid> Thread.print -l` / `jstack -l <pid>`) or query `ThreadMXBean.findDeadlockedThreads()`.',
       '- **Resolve:** Enforce **consistent ordering** — both Thread A and Thread B must acquire **`Lock 1` first, then `Lock 2`** (or use `tryLock(timeout)` with jitter).',
     ].join('\n'),
-    codeSnippet: `// BEFORE (DEADLOCK):
-//   Thread A: synchronized(LOCK_1) { synchronized(LOCK_2) { ... } }
-//   Thread B: synchronized(LOCK_2) { synchronized(LOCK_1) { ... } }
+    codeSnippet: `// BEFORE (DEADLOCK — opposite acquisition orders!):
+//   Thread A: synchronized (LOCK_1) { synchronized (LOCK_2) { doWork(); } }
+//   Thread B: synchronized (LOCK_2) { synchronized (LOCK_1) { doWork(); } }
 
-// AFTER (DEADLOCK-FREE):
-//   Thread A: synchronized(LOCK_1) { synchronized(LOCK_2) { ... } }
-//   Thread B: synchronized(LOCK_1) { synchronized(LOCK_2) { ... } }`,
+// AFTER (DEADLOCK-FREE — BOTH threads acquire LOCK_1 FIRST, then LOCK_2!):
+//   Thread A: synchronized (LOCK_1) { synchronized (LOCK_2) { doWork(); } }
+//   Thread B: synchronized (LOCK_1) { synchronized (LOCK_2) { doWork(); } }`,
     rubric: ['Shows both identification (jcmd/jstack) and resolution (consistent order)'],
     tags: ['Scenario', 'Deadlock', 'Lock Ordering'],
   }),
@@ -406,13 +413,15 @@ public void transfer(Account from, Account to, int amount) {
       '4. **Check non-monitor deadlocks too:** DB connection pool exhaustion (`HikariCP`), thread-pool starvation (`Future.get()` waiting on same pool), or stuck external I/O.',
       '5. *(After saving dumps, restart to restore service if needed, then fix root cause!)*',
     ].join('\n'),
-    codeSnippet: `# Production triage runbook (capture dumps BEFORE restarting!):
+    codeSnippet: `# Production triage runbook (ALWAYS capture dumps BEFORE restarting!):
 PID=$(jps -l | grep MyApp | awk '{print $1}')
 for i in 1 2 3; do
   jcmd "$PID" Thread.print -l > "threaddump_$i.txt"
   sleep 5
 done
-grep -n "deadlock\|BLOCKED" threaddump_1.txt | head -n 30`,
+
+# Inspect automatic HotSpot deadlock report + BLOCKED threads:
+grep -n -A 4 "deadlock\|BLOCKED" threaddump_1.txt | head -n 40`,
     rubric: ['Saves 2-3 thread dumps before restart', 'Checks both monitor deadlocks and pool/I/O hangs'],
     tags: ['Scenario', 'Production', 'Deadlock', 'Runbook'],
   }),
@@ -510,10 +519,15 @@ public void completeOrderGood(Order o) {
       '4. **Add monitoring:** Schedule a **`ThreadMXBean.findDeadlockedThreads()`** watchdog exposing a metric/alert.',
       '5. **Prevent regressions:** Write a multi-threaded stress test (using `CountDownLatch` to maximize simultaneous contention!) and document lock-ordering invariants.',
     ].join('\n'),
-    codeSnippet: `// Stress test pattern: start threads at the exact same instant using CountDownLatch!
+    codeSnippet: `// Stress test pattern: force ALL threads to collide at the exact same instant!
+CountDownLatch ready = new CountDownLatch(20);
 CountDownLatch startGate = new CountDownLatch(1);
-// All worker threads call startGate.await(); before calling transfer(A, B) / transfer(B, A)
-// Then main calls startGate.countDown(); -> exposes hidden deadlocks in CI!`,
+// All 20 workers call:
+//   ready.countDown();
+//   startGate.await();
+//   transfer(A, B, 10); // half call (A, B), half call (B, A)!
+ready.await();
+startGate.countDown(); // Unleashes all 20 simultaneously -> catches hidden deadlocks in CI!`,
     rubric: ['Saves evidence before restart, fixes root cause, adds watchdog + stress test'],
     tags: ['Scenario', 'Production', 'Post-Mortem', 'Prevention'],
   }),
@@ -535,7 +549,13 @@ CountDownLatch startGate = new CountDownLatch(1);
     ],
     correctAnswers: ['B'],
     codeSnippet: `ThreadMXBean mx = ManagementFactory.getThreadMXBean();
-long[] ids = mx.findDeadlockedThreads(); // Detects synchronized AND ReentrantLock!`,
+
+// findDeadlockedThreads() detects BOTH synchronized monitors AND ReentrantLock deadlocks!
+// (findMonitorDeadlockedThreads() ONLY checks synchronized — misses ReentrantLock!)
+long[] ids = mx.findDeadlockedThreads();
+if (ids != null) {
+    System.err.println("Deadlocked thread count: " + ids.length);
+}`,
     rubric: ['Knows findDeadlockedThreads() vs findMonitorDeadlockedThreads()'],
     tags: ['MCQ', 'ThreadMXBean', 'Detection', 'Trap'],
   }),
@@ -556,11 +576,19 @@ long[] ids = mx.findDeadlockedThreads(); // Detects synchronized AND ReentrantLo
       { id: 'D', text: 'Lock the objects in parameter order (a then b).' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `int h1 = System.identityHashCode(a);
+    codeSnippet: `// Ordering two arbitrary objects when no unique domain ID exists:
+private static final Object TIE_LOCK = new Object();
+
+int h1 = System.identityHashCode(a);
 int h2 = System.identityHashCode(b);
 if (h1 < h2)      { synchronized (a) { synchronized (b) { work(); } } }
 else if (h1 > h2) { synchronized (b) { synchronized (a) { work(); } } }
-else              { synchronized (TIE_LOCK) { synchronized (a) { synchronized (b) { work(); } } } }`,
+else {
+    // Rare hash collision: global TIE_LOCK guarantees no circular wait!
+    synchronized (TIE_LOCK) {
+        synchronized (a) { synchronized (b) { work(); } }
+    }
+}`,
     rubric: ['Knows TIE_LOCK pattern for identityHashCode collisions'],
     tags: ['MCQ', 'Lock Ordering', 'identityHashCode', 'Trap'],
   }),
@@ -581,8 +609,9 @@ else              { synchronized (TIE_LOCK) { synchronized (a) { synchronized (b
       { id: 'D', text: 'Throws DeadlockError in both threads.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// Unlike some databases (which abort a victim transaction on deadlock),
-// the JVM does NOT auto-kill or rollback deadlocked threads!`,
+    codeSnippet: `// Unlike some relational databases (which detect a deadlock and abort one victim tx),
+// the JVM takes NO automatic recovery action!
+// Deadlocked threads remain permanently BLOCKED/WAITING until the process is restarted.`,
     rubric: ['Knows JVM does not auto-recover from deadlocks'],
     tags: ['MCQ', 'Deadlock', 'JVM'],
   }),
@@ -603,7 +632,9 @@ else              { synchronized (TIE_LOCK) { synchronized (a) { synchronized (b
       { id: 'D', text: 'Circular Wait' },
     ],
     correctAnswers: ['D'],
-    codeSnippet: `// Lock order 1 -> 2 -> 3 makes cycles impossible (breaks Circular Wait)!`,
+    codeSnippet: `// Enforcing global order Lock-1 -> Lock-2 -> Lock-3 makes cycles IMPOSSIBLE:
+// A thread holding Lock-2 can ONLY wait for Lock-3 (never back to Lock-1)!
+// Directly eliminates Coffman's "Circular Wait" condition.`,
     rubric: ['Maps lock ordering directly to breaking Circular Wait'],
     tags: ['MCQ', 'Coffman Conditions', 'Lock Ordering'],
   }),

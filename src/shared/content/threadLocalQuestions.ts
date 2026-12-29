@@ -114,14 +114,14 @@ export const THREAD_LOCAL_QUESTIONS: Question[] = [
       '- **On `set(val)` / `get()`:** Calls `Thread.currentThread()`, retrieves *that* thread’s own `ThreadLocalMap`, and reads/writes the entry keyed by the `ThreadLocal` instance (`this`).',
       '- **Why this is brilliant:** Zero contention between threads (no `ConcurrentHashMap` locking needed!).',
     ].join('\n'),
-    codeSnippet: `// Conceptual view of how Thread.java & ThreadLocal.java wire together:
+    codeSnippet: `// Each Thread owns its own private ThreadLocalMap inside Thread.threadLocals:
 //
-//   Thread-1                              Thread-2
-//   └── threadLocals (ThreadLocalMap)     └── threadLocals (ThreadLocalMap)
-//       ├── [Weak(USER_CTX) -> "Alice"]       ├── [Weak(USER_CTX) -> "Bob"]
-//       └── [Weak(TRACE_ID) -> "tr-101"]      └── [Weak(TRACE_ID) -> "tr-202"]
+//   Thread-1                                Thread-2
+//   +-- threadLocals (ThreadLocalMap)       +-- threadLocals (ThreadLocalMap)
+//       |-- [Weak(USER_CTX) -> "Alice"]         |-- [Weak(USER_CTX) -> "Bob"]
+//       +-- [Weak(TRACE_ID) -> "tr-101"]        +-- [Weak(TRACE_ID) -> "tr-202"]
 //
-// Because each Thread owns its own map, USER_CTX.get() NEVER contends with another thread!`,
+// ZERO cross-thread contention: USER_CTX.get() reads ONLY currentThread().threadLocals!`,
     rubric: ['Correctly places ThreadLocalMap inside Thread, keyed by ThreadLocal'],
     tags: ['ThreadLocal', 'ThreadLocalMap', 'Internals'],
   }),
@@ -143,11 +143,21 @@ export const THREAD_LOCAL_QUESTIONS: Question[] = [
       '| **Best use case** | Shared application state / counters / caches | Per-request context (trace ID, auth, transaction) |',
     ].join('\n'),
     codeSnippet: `class RequestProcessor {
-    // 1. Shared across ALL threads -> requires AtomicLong / lock!
+    // 1. Shared instance/static field: 1 copy seen by ALL threads -> needs AtomicLong / lock!
     private static final AtomicLong TOTAL_REQUESTS = new AtomicLong();
 
-    // 2. Isolated PER thread -> ZERO locks needed (just call remove() in finally!)
+    // 2. ThreadLocal: 1 isolated copy PER thread -> ZERO locks (just call remove() in finally!)
     private static final ThreadLocal<String> TRACE_ID = new ThreadLocal<>();
+
+    public void handle(String traceId) {
+        TOTAL_REQUESTS.incrementAndGet();
+        TRACE_ID.set(traceId);
+        try {
+            processOrder();
+        } finally {
+            TRACE_ID.remove();
+        }
+    }
 }`,
     rubric: ['Compares copy count, locking, cross-thread visibility, and leak risk'],
     tags: ['ThreadLocal', 'Comparison'],
@@ -396,14 +406,15 @@ try {
       '  2. Optionally also defensively overwrite/reset at the start of every request.',
       '  3. Write a unit test reusing a `Executors.newSingleThreadExecutor()` to assert Request 2 sees `null` after Request 1 finishes/throws!',
     ].join('\n'),
-    codeSnippet: `// Reusable ThreadPool Task wrapper guaranteeing ZERO cross-request bleed:
+    codeSnippet: `// Wrapper guaranteeing ZERO cross-request data bleed on reused ExecutorService threads:
 public Runnable wrapWithCleanContext(String tenantId, Runnable task) {
     return () -> {
         TenantContext.set(tenantId);
         try {
             task.run();
         } finally {
-            TenantContext.remove(); // Even if task.run() throws, next task sees NULL!
+            // Even if task.run() throws an exception, next request on this thread sees NULL!
+            TenantContext.remove();
         }
     };
 }`,
@@ -473,9 +484,15 @@ public final class RequestContextHolder {
       { id: 'D', text: 'Both key and value are strong references.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Entry extends WeakReference<ThreadLocal<?>>:
-//   super(key);    // WEAK reference to ThreadLocal
-//   this.value = v; // STRONG reference to value! <-- leaks if remove() omitted!`,
+    codeSnippet: `// Inside ThreadLocal.ThreadLocalMap.Entry:
+//
+//   static class Entry extends WeakReference<ThreadLocal<?>> {
+//       Object value; // STRONG reference!
+//       Entry(ThreadLocal<?> k, Object v) {
+//           super(k);  // Key is WEAK (GC'd when unreferenced)
+//           value = v; // Value is STRONG (LEAKS if remove() forgotten on pooled thread!)
+//       }
+//   }`,
     rubric: ['Knows Weak key vs Strong value in ThreadLocalMap.Entry'],
     tags: ['MCQ', 'ThreadLocalMap', 'WeakReference', 'Trap'],
   }),
@@ -496,11 +513,16 @@ public final class RequestContextHolder {
       { id: 'D', text: 'It throws IllegalStateException.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// With thread pools, explicitly capture & restore context around the task:
-String traceId = TRACE.get();
+    codeSnippet: `// InheritableThreadLocal copies ONLY at new Thread() creation time — NOT pool reuse!
+// For ExecutorService thread pools, explicitly capture & restore context around the task:
+String traceId = TRACE.get(); // Capture on caller thread!
 executor.submit(() -> {
-    TRACE.set(traceId);
-    try { doWork(); } finally { TRACE.remove(); }
+    TRACE.set(traceId);       // Restore on pooled worker thread!
+    try {
+        doWork();
+    } finally {
+        TRACE.remove();       // ALWAYS clean up before worker returns to pool!
+    }
 });`,
     rubric: ['Knows InheritableThreadLocal fails on reused ExecutorService threads'],
     tags: ['MCQ', 'InheritableThreadLocal', 'Thread Pool'],
@@ -522,7 +544,11 @@ executor.submit(() -> {
       { id: 'D', text: 'public static (non-final)' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `private static final ThreadLocal<RequestContext> CONTEXT = new ThreadLocal<>();`,
+    codeSnippet: `// Always declare ThreadLocal fields as "private static final":
+//   - private : encapsulates access through clean helper methods
+//   - static  : ONE key instance per class (avoids multiplying entries in ThreadLocalMap!)
+//   - final   : key reference can never be accidentally reassigned
+private static final ThreadLocal<RequestContext> CONTEXT = new ThreadLocal<>();`,
     rubric: ['Selects private static final for ThreadLocal declarations'],
     tags: ['MCQ', 'ThreadLocal', 'Best Practice'],
   }),
@@ -543,7 +569,11 @@ executor.submit(() -> {
       { id: 'D', text: 'InheritableThreadLocal' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Modern Java ScopedValue pattern (immutable, auto-cleaned, ZERO leak risk!):
+    codeSnippet: `// Modern Java (Project Loom / JDK 21+): ScopedValue replaces ThreadLocal!
+//   - Immutable (cannot be mutated mid-request)
+//   - Strictly bounded to lexical scope (auto-cleaned on exit — ZERO memory leaks!)
+//   - Ultra-lightweight for millions of virtual threads!
+//
 // static final ScopedValue<String> USER_ID = ScopedValue.newInstance();
 // ScopedValue.where(USER_ID, "alice").run(() -> handleRequest());`,
     rubric: ['Identifies ScopedValue as modern leak-free replacement for ThreadLocal'],

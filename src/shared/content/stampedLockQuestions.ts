@@ -103,18 +103,28 @@ export const STAMPED_LOCK_QUESTIONS: Question[] = [
     ].join('\n'),
     codeSnippet: `StampedLock sl = new StampedLock();
 
-// Mode 1: Exclusive Write Lock
+// Mode 1: Exclusive Write Lock (blocks readers AND other writers)
 long ws = sl.writeLock();
-try { /* mutate */ } finally { sl.unlockWrite(ws); }
+try {
+    sharedData = 42;
+} finally {
+    sl.unlockWrite(ws); // Pass EXACT write stamp!
+}
 
-// Mode 2: Shared Pessimistic Read Lock
+// Mode 2: Shared Pessimistic Read Lock (allows concurrent readers, blocks writers)
 long rs = sl.readLock();
-try { /* read */ } finally { sl.unlockRead(rs); }
+try {
+    int val = sharedData;
+} finally {
+    sl.unlockRead(rs); // Pass EXACT read stamp!
+}
 
-// Mode 3: Lock-Free Optimistic Read (NO unlock!)
+// Mode 3: Lock-Free Optimistic Read (ZERO CAS, ZERO lock, NO unlock!)
 long os = sl.tryOptimisticRead();
-// copy fields to locals...
-if (sl.validate(os)) { /* consistent! */ }`,
+int localCopy = sharedData;
+if (sl.validate(os)) {
+    // Consistent read with zero locking overhead!
+}`,
     rubric: ['Names all 3 modes and unlock rules'],
     tags: ['StampedLock', 'Modes'],
   }),
@@ -173,10 +183,18 @@ public Point snapshot() {
       '| **Implements `Lock`/`ReadWriteLock`?** | Yes | **No** (provides `.asReadLock()` / `.asWriteLock()` views) |',
       '| **Ultra-read-heavy throughput** | Good (CAS per read) | **Best** (zero CAS on optimistic read!) |',
     ].join('\n'),
-    codeSnippet: `// Need Lock interface view for a helper API? StampedLock provides non-reentrant views:
+    codeSnippet: `// Need standard Lock interface compatibility for an existing helper API?
+// StampedLock exposes NON-REENTRANT Lock views:
 Lock readView  = stampedLock.asReadLock();
 Lock writeView = stampedLock.asWriteLock();
-// Note: newCondition() on these views throws UnsupportedOperationException!`,
+
+readView.lock();
+try {
+    readSharedState();
+} finally {
+    readView.unlock();
+}
+// Note: readView.newCondition() and writeView.newCondition() throw UnsupportedOperationException!`,
     rubric: ['Covers optimistic reads, reentrancy, lock conversion, Conditions, and throughput'],
     tags: ['StampedLock', 'ReentrantReadWriteLock', 'Comparison'],
   }),
@@ -196,14 +214,20 @@ Lock writeView = stampedLock.asWriteLock();
       '  3. **Mode conversion:** Passed to `tryConvertToWriteLock(stamp)` / `tryConvertToReadLock(stamp)` / `tryConvertToOptimisticRead(stamp)`.',
       '- **Special value `0L`:** Always indicates **invalid / failed acquisition** (e.g., `tryOptimisticRead()` while a writer holds the lock).',
     ].join('\n'),
-    codeSnippet: `long stamp = sl.tryWriteLock();
-if (stamp != 0L) { // 0L means FAILED to acquire!
+    codeSnippet: `// tryWriteLock() returns 0L on failure (never blocks!):
+long stamp = sl.tryWriteLock();
+if (stamp != 0L) { // Valid capability token (encodes mode + version!)
     try {
         updateState();
     } finally {
-        sl.unlockWrite(stamp); // Pass exact ticket back!
+        sl.unlockWrite(stamp); // Hand the exact ticket back to release!
     }
-}`,
+} else {
+    System.out.println("Write lock busy — skipping update.");
+}
+
+// Same ticket pattern for lock mode conversions:
+//   long ws = sl.tryConvertToWriteLock(readStamp); // Returns 0L if conversion failed!`,
     rubric: ['Explains mode+version token, unlock/validate/convert uses, and 0L failure value'],
     tags: ['StampedLock', 'Stamp', 'Internals'],
   }),
@@ -221,12 +245,18 @@ if (stamp != 0L) { // 0L means FAILED to acquire!
       '3. Returns **`false`** immediately if **`stamp == 0L`** (a writer already held the lock when `tryOptimisticRead()` was called).',
       '4. **Concurrent readers** never invalidate an optimistic stamp — **only writers do**!',
     ].join('\n'),
-    codeSnippet: `// Exact JDK logic of StampedLock#validate(long stamp):
+    codeSnippet: `// Inside JDK StampedLock#validate(long stamp):
+//
 //   public boolean validate(long stamp) {
-//       VarHandle.loadLoadFence();            // Ensures field copies complete first!
-//       return (stamp & SBITS) == (state & SBITS);
+//       VarHandle.loadLoadFence();                  // 1. Finish copying fields to locals FIRST!
+//       return (stamp & SBITS) == (state & SBITS);  // 2. Compare version + write-bit ONLY!
 //   }
-// Notice: reader count bits are masked out — other readers NEVER cause validate() to fail!`,
+//
+// Why this is SO fast:
+//   - Zero atomic writes (pure read!) -> zero cache-line bouncing across cores!
+//   - Reader-count bits are masked out by SBITS -> concurrent READERS never invalidate
+//     your optimistic stamp; ONLY a WRITER acquiring writeLock() does!
+//   - If stamp == 0L (write-locked during tryOptimisticRead), validate(0L) returns false.`,
     rubric: ['Explains loadLoadFence() and write/version bit comparison'],
     tags: ['StampedLock', 'validate()', 'Internals'],
   }),
@@ -245,11 +275,19 @@ if (stamp != 0L) { // 0L means FAILED to acquire!
     ].join('\n'),
     codeSnippet: `StampedLock sl = new StampedLock();
 
-// SELF-DEADLOCK! StampedLock is NOT reentrant!
+// DANGER: StampedLock tracks NO owner thread and NO HoldCounter!
 long s1 = sl.writeLock();
-long s2 = sl.writeLock(); // HANGS FOREVER — even on the exact same thread!
-// sl.unlockWrite(s2);
-// sl.unlockWrite(s1);`,
+try {
+    // Calling writeLock() AGAIN on the EXACT SAME thread:
+    long s2 = sl.writeLock(); // INSTANT SELF-DEADLOCK! Hangs forever!
+    try {
+        doNestedWork();
+    } finally {
+        sl.unlockWrite(s2);
+    }
+} finally {
+    sl.unlockWrite(s1);
+}`,
     rubric: ['Explains lack of owner tracking/HoldCounter for performance and warns of self-deadlock'],
     tags: ['StampedLock', 'Non-Reentrant', 'Trap'],
   }),
@@ -345,10 +383,19 @@ if (!sl.validate(stamp)) {
       '  - **No fairness option** (can starve writers/readers under pathological load).',
       '  - **API footguns:** forgetting `unlockWrite(stamp)`, unlocking with wrong stamp, or calling non-interruptible `readLock()` when interruption is expected.',
     ].join('\n'),
-    codeSnippet: `// When to choose StampedLock:
-//   - 95%+ reads, tiny flat data (e.g., lat/lon, stats, pricing ticks), NO nesting, NO Conditions!
-// When to choose ReentrantReadWriteLock:
-//   - Need reentrancy, fairness, Condition queues, or simpler/safer API!`,
+    codeSnippet: `// Quick lock-selection guide:
+//
+// Choose StampedLock when:
+//   - 95%+ reads, tiny flat data (e.g., coordinates, pricing ticks, stats)
+//   - NO nested reentrant calls, NO Condition queues, NO fairness needed
+//
+// Choose ReentrantReadWriteLock when:
+//   - You need reentrancy (methods calling other locked methods)
+//   - You need fairness (prevent writer starvation) or Condition queues
+//   - You want a simpler, harder-to-misuse API (no raw long stamp bugs)
+//
+// Choose ConcurrentHashMap when:
+//   - You just need a concurrent key-value map!`,
     rubric: ['Balances optimistic-read speed vs non-reentrant/no-Condition/stamp-complexity cons'],
     tags: ['StampedLock', 'Trade-offs'],
   }),
@@ -410,10 +457,15 @@ if (!sl.validate(stamp)) {
       '2. **Do NOT unlock** the optimistic stamp (no lock was acquired).',
       '3. **Re-read under `sl.readLock()`** (with `try { ... } finally { sl.unlockRead(stamp); }`) — or optionally retry optimistic read 1–2 times first before falling back.',
     ].join('\n'),
-    codeSnippet: `long stamp = sl.tryOptimisticRead();
-double cx = x, cy = y;
+    codeSnippet: `// Always write the fallback path cleanly when validate(stamp) returns false:
+long stamp = sl.tryOptimisticRead();
+double cx = x;
+double cy = y;
+
 if (!sl.validate(stamp)) {
-    // Discard cx, cy and re-read under pessimistic readLock():
+    // A writer modified (x, y) while we were reading!
+    // 1. Do NOT call unlock() on the optimistic stamp (no lock was acquired!)
+    // 2. Discard stale/torn (cx, cy) and re-read safely under readLock():
     stamp = sl.readLock();
     try {
         cx = x;
@@ -421,7 +473,8 @@ if (!sl.validate(stamp)) {
     } finally {
         sl.unlockRead(stamp);
     }
-}`,
+}
+double distance = Math.hypot(cx, cy);`,
     rubric: ['Discards torn copy, does not unlock optimistic stamp, falls back to readLock()'],
     tags: ['Scenario', 'validate()', 'Fallback'],
   }),
@@ -439,12 +492,14 @@ if (!sl.validate(stamp)) {
       '- Every **`tryOptimisticRead()`** returns **`0L`** (`validate(0L)` is `false`), so optimistic readers fall back to `readLock()` and **hang forever too!**',
       '- **Fix:** Always acquire `long stamp = sl.writeLock();` right before `try` and call **`sl.unlockWrite(stamp);` in `finally`**.',
     ].join('\n'),
-    codeSnippet: `// ALWAYS guarantee unlockWrite in finally:
+    codeSnippet: `// Always acquire writeLock() right BEFORE try and unlockWrite(stamp) INSIDE finally!
 long stamp = sl.writeLock();
 try {
-    mutateState();
+    mutateSharedState();
+    // Even if an exception occurs here, finally runs and releases the write lock!
 } finally {
-    sl.unlockWrite(stamp); // Prevents permanent freeze of ALL readers & writers!
+    sl.unlockWrite(stamp); // Without this: ALL readers & writers hang FOREVER
+                           // AND tryOptimisticRead() returns 0L forever!
 }`,
     rubric: ['Notes all readers/writers hang and tryOptimisticRead returns 0L'],
     tags: ['Scenario', 'writeLock()', 'Leak'],
@@ -499,10 +554,16 @@ private void bLocked() {
       '6. **Simplicity & safety:** `ReentrantReadWriteLock` is harder to misuse (no raw `long` stamp bugs).',
       '- *Bonus:* Always benchmark both with **JMH** before committing to `StampedLock`!',
     ].join('\n'),
-    codeSnippet: `// Quick choice matrix:
-//   Coords / stats / pricing cache (99% reads, tiny copy, no nesting) -> StampedLock
-//   Complex service with nested calls / fairness / Conditions         -> ReentrantReadWriteLock
-//   Simple key-value cache                                            -> ConcurrentHashMap`,
+    codeSnippet: `// Quick decision matrix:
+//
+//   Use Case                                         |  Best Choice
+//   -------------------------------------------------+---------------------------
+//   Coords / stats / pricing (99% reads, flat copy)  |  StampedLock (optimistic!)
+//   Nested calls / fairness / Conditions needed      |  ReentrantReadWriteLock
+//   Key-value cache / lookup table                   |  ConcurrentHashMap
+//   Immutable whole-config reload                    |  volatile record swap
+//
+// Always benchmark with JMH before committing to StampedLock's extra complexity!`,
     rubric: ['Lists reentrancy, fairness, Conditions, upgrade, read/write ratio, and JMH benchmarking'],
     tags: ['Scenario', 'StampedLock', 'Decision Guide'],
   }),
@@ -523,8 +584,19 @@ private void bLocked() {
       { id: 'D', text: 'Returns -1L.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `long stamp = sl.tryOptimisticRead(); // Returns 0L if write-locked!
-// validate(0L) is ALWAYS false -> triggers fallback to readLock()!`,
+    codeSnippet: `// If a writer currently holds sl.writeLock():
+long stamp = sl.tryOptimisticRead(); // Returns 0L IMMEDIATELY (never blocks!)
+double cx = x, cy = y;
+
+if (!sl.validate(stamp)) { // validate(0L) is ALWAYS false!
+    // Fall back to blocking readLock() until the writer finishes:
+    stamp = sl.readLock();
+    try {
+        cx = x; cy = y;
+    } finally {
+        sl.unlockRead(stamp);
+    }
+}`,
     rubric: ['Knows tryOptimisticRead() returns 0L when write-locked'],
     tags: ['MCQ', 'StampedLock', 'Optimistic Read'],
   }),
@@ -547,8 +619,11 @@ private void bLocked() {
     correctAnswers: ['C'],
     codeSnippet: `long stamp = sl.tryOptimisticRead();
 double cx = x, cy = y;
+
 if (sl.validate(stamp)) {
-    return cx + cy; // NO unlock call needed!
+    // Success! NO lock was ever acquired, so do NOT call unlockRead(stamp)!
+    // (Calling sl.unlockRead(stamp) here throws IllegalMonitorStateException!)
+    return cx + cy;
 }`,
     rubric: ['Knows optimistic reads must not be unlocked'],
     tags: ['MCQ', 'StampedLock', 'Trap'],
@@ -570,8 +645,20 @@ if (sl.validate(stamp)) {
       { id: 'D', text: 'It threw OutOfMemoryError.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Safer when threads can be interrupted during shutdown:
-long stamp = sl.writeLockInterruptibly();`,
+    codeSnippet: `// In Java 8, interrupting a thread waiting in non-interruptible writeLock()/readLock()
+// could cause 100% CPU busy-spinning!
+//
+// SAFER when threads must respond to interruption/shutdown:
+try {
+    long stamp = sl.writeLockInterruptibly(); // Properly throws InterruptedException!
+    try {
+        updateState();
+    } finally {
+        sl.unlockWrite(stamp);
+    }
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt(); // Restore interrupt flag!
+}`,
     rubric: ['Knows Java 8 StampedLock interrupt CPU-spin issue'],
     tags: ['MCQ', 'StampedLock', 'Java 8', 'Trap'],
   }),
@@ -592,7 +679,13 @@ long stamp = sl.writeLockInterruptibly();`,
       { id: 'D', text: 'Only on Java 21+.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Need Condition (await/signal)? Use ReentrantLock or ReentrantReadWriteLock.writeLock()!`,
+    codeSnippet: `// StampedLock has NO Condition support:
+//   stampedLock.asReadLock().newCondition();  // Throws UnsupportedOperationException!
+//   stampedLock.asWriteLock().newCondition(); // Throws UnsupportedOperationException!
+
+// If you need Condition queues (await / signal / signalAll):
+ReentrantLock lock = new ReentrantLock();
+Condition dataAvailable = lock.newCondition(); // Use ReentrantLock or RWLock.writeLock()!`,
     rubric: ['Knows StampedLock has no Condition support'],
     tags: ['MCQ', 'StampedLock', 'Condition'],
   }),

@@ -131,12 +131,13 @@ class MetricsCollector {
       '2. **Cache-line padding (`@Contended`):** Separates each `Cell` onto its own CPU cache line so updating `Cell[0]` on Core 0 doesn’t invalidate `Cell[1]` on Core 1 (**prevents false sharing**).',
       '3. **Deferred aggregation:** Pays the cost of combining values **only when `sum()` is called**, instead of on every single write!',
     ].join('\n'),
-    codeSnippet: `// Compare write contention across 16 threads:
-// AtomicLong: 16 threads -> 1 cache line  -> constant CAS failures & MESI invalidation!
-// LongAdder:  16 threads -> 16 Cells      -> ~1 thread per cache line -> nearly ZERO retries!
+    codeSnippet: `// Compare write contention across 16 CPU cores:
+//   AtomicLong : 16 cores -> 1 cache line -> constant CAS retries & MESI invalidation!
+//   LongAdder  : 16 cores -> 16 @Contended Cells -> nearly ZERO retries!
 
-// Bonus: LongAdder only pays the aggregation cost on read:
-long total = adder.sum(); // O(number of CPU cores) — tiny!`,
+LongAdder adder = new LongAdder();
+adder.increment(); // Fast striped write!
+long total = adder.sum(); // O(cells) aggregation cost paid ONLY on read!`,
     rubric: ['Explains striping + @Contended false-sharing prevention + deferred aggregation'],
     tags: ['LongAdder', 'Contention', 'False Sharing'],
   }),
@@ -159,13 +160,16 @@ long total = adder.sum(); // O(number of CPU cores) — tiny!`,
       '| **Memory footprint** | Small (single object) | Higher (padded `Cell[]` when contended) |',
       '| **Supports CAS (`compareAndSet`)?** | **Yes** | **No** |',
     ].join('\n'),
-    codeSnippet: `// API difference says it all:
-AtomicLong seq = new AtomicLong(0);
-long uniqueId = seq.incrementAndGet(); // Returns exact unique ID (1, 2, 3...)
+    codeSnippet: `// Exact API difference tells you immediately when to use each:
 
+// 1. AtomicLong: returns exact unique value (supports CAS, IDs, balances!)
+AtomicLong seq = new AtomicLong(0);
+long uniqueId = seq.incrementAndGet(); // returns 1, 2, 3... (never duplicated!)
+
+// 2. LongAdder: returns VOID (built purely for write-heavy totals & metrics!)
 LongAdder metrics = new LongAdder();
-metrics.increment(); // Returns VOID! Designed strictly for write-heavy aggregation!
-long approxTotal = metrics.sum(); // Non-atomic sum across cells`,
+metrics.increment();                   // void — striped Cell update
+long approxTotal = metrics.sum();      // non-atomic sum across base + Cells`,
     rubric: ['Compares write throughput, read atomicity, memory, and API shape'],
     tags: ['LongAdder', 'AtomicLong', 'Comparison'],
   }),
@@ -184,13 +188,14 @@ long approxTotal = metrics.sum(); // Non-atomic sum across cells`,
       '4. If CAS on `cells[idx]` fails (collision), **rehashes probe** or **doubles `cells[]`** (up to `>= availableProcessors()`).',
       '5. Each `Cell` holds a single `volatile long value` padded via **`@Contended`** to prevent false sharing.',
     ].join('\n'),
-    codeSnippet: `// Bitwise slot selection (fast because cells.length is ALWAYS a power of 2!):
-// length = 2  -> mask = 1  (slots 0..1)
-// length = 4  -> mask = 3  (slots 0..3)
-// length = 8  -> mask = 7  (slots 0..7)
-// int slot = threadProbe & (cells.length - 1);
-
-// Each Cell is isolated on its own cache line via @jdk.internal.vm.annotation.Contended:
+    codeSnippet: `// Bitwise slot selection in Striped64 (super fast because cells.length is ALWAYS power of 2!):
+//   length = 2 -> mask = 1 (slots 0..1)
+//   length = 4 -> mask = 3 (slots 0..3)
+//   length = 8 -> mask = 7 (slots 0..7)
+//
+//   int slot = threadLocalRandomProbe & (cells.length - 1);
+//
+// Each Cell is padded via @Contended onto its own 64-byte CPU cache line:
 // Updating cells[0] on Core 0 NEVER invalidates cells[1] on Core 1!`,
     rubric: ['Explains probe hashing, bitwise masking, doubling up to NCPU, and @Contended'],
     tags: ['LongAdder', 'Striped64', 'Cells'],
@@ -277,9 +282,9 @@ class OrderInventory {
       '  - `sum()` is `O(cells)` instead of `O(1)`.',
     ].join('\n'),
     codeSnippet: `// Quick decision rule:
-// - Metrics, hit counters, telemetry, error counts, request totals -> LongAdder
-// - Sequence/ID generators, balances, rate-limit tokens, CAS logic -> AtomicLong
-// - General associative ops (max/min/product) under high contention -> LongAccumulator`,
+//   - HTTP metrics, hit counts, telemetry, error totals   -> LongAdder   (5x-10x faster!)
+//   - Unique IDs, sequence numbers, balances, CAS state   -> AtomicLong  (exact & atomic!)
+//   - High-contention associative ops (max/min/product)   -> LongAccumulator`,
     rubric: ['Clearly balances throughput pros vs consistency/API/memory cons'],
     tags: ['LongAdder', 'AtomicLong', 'Trade-offs'],
   }),
@@ -370,15 +375,15 @@ public class RequestMetrics {
       '4. **Use `LongAccumulator`** if you also track max/min metrics (e.g., peak latency).',
       '5. **Profile first** (JFR / async-profiler / JMH) to verify contention is truly the bottleneck.',
     ].join('\n'),
-    codeSnippet: `// Step 1: LongAdder instead of AtomicLong
+    codeSnippet: `// Step 1: Switch AtomicLong -> LongAdder (huge instant win!)
 LongAdder eventsProcessed = new LongAdder();
 
-// Step 2: Local batching cuts atomic/barrier ops by 100x on ultra-hot loops!
+// Step 2: Local batching cuts atomic/barrier ops by 100x-1000x in tight loops!
 void processBatch(List<Event> events) {
-    long localCount = 0;
+    long localCount = 0; // Plain stack variable — ZERO cross-core traffic!
     for (Event e : events) {
         handle(e);
-        localCount++; // Plain stack variable — ZERO cache-line traffic!
+        localCount++;
     }
     eventsProcessed.add(localCount); // Flush ONCE per batch to striped Cell!
 }`,
@@ -427,8 +432,12 @@ long exactCompleted = completedTasks.sum(); // 100% EXACT!`,
     ],
     correctAnswers: ['B'],
     codeSnippet: `// Inside java.util.concurrent.atomic.Striped64:
-// @jdk.internal.vm.annotation.Contended
-// static final class Cell { volatile long value; ... }`,
+//   @jdk.internal.vm.annotation.Contended
+//   static final class Cell {
+//       volatile long value;
+//   }
+// Padding ensures Cell[0] and Cell[1] live on SEPARATE 64-byte CPU cache lines,
+// eliminating false sharing invalidations across cores!`,
     rubric: ['Identifies @Contended prevents false sharing'],
     tags: ['MCQ', 'LongAdder', 'False Sharing', 'Trap'],
   }),
@@ -449,8 +458,11 @@ long exactCompleted = completedTasks.sum(); // 100% EXACT!`,
       { id: 'D', text: 'It blocks all writers until reset completes.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// Safe ONLY when writers are paused (or slight metrics drift is acceptable):
-long windowCount = adder.sumThenReset();`,
+    codeSnippet: `// CAUTION: sumThenReset() loops over base + cells[] WITHOUT locking!
+// An increment hitting a cell between reading & zeroing it can be LOST!
+// Safe ONLY when writers are paused (or minor metrics drift is acceptable):
+long windowCount = requestAdder.sumThenReset();
+System.out.println("Window total: " + windowCount);`,
     rubric: ['Knows sumThenReset() is non-atomic under concurrent updates'],
     tags: ['MCQ', 'LongAdder', 'sumThenReset()'],
   }),
@@ -471,8 +483,10 @@ long windowCount = adder.sumThenReset();`,
       { id: 'D', text: 'LongAccumulator' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `AtomicLong idGen = new AtomicLong(1);
-long orderId = idGen.incrementAndGet(); // Unique across all 20 threads!`,
+    codeSnippet: `// LongAdder.increment() returns void — CANNOT generate unique IDs!
+// Use AtomicLong.incrementAndGet() for guaranteed-unique monotonic order IDs:
+AtomicLong idGen = new AtomicLong(1000);
+long orderId = idGen.incrementAndGet(); // 1001, 1002, 1003... unique across all 20 threads!`,
     rubric: ['Selects AtomicLong for unique ID generation'],
     tags: ['MCQ', 'AtomicLong', 'ID Generation'],
   }),
@@ -493,12 +507,14 @@ long orderId = idGen.incrementAndGet(); // Unique across all 20 threads!`,
       { id: 'D', text: 'LongAccumulator provides atomic compareAndSet() on striped cells.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// Track peak latency lock-free under high concurrency using LongAccumulator!
+    codeSnippet: `// Track peak latency lock-free under high concurrency with LongAccumulator!
 LongAccumulator maxLatencyMs = new LongAccumulator(Long::max, 0L);
+
 maxLatencyMs.accumulate(42);
 maxLatencyMs.accumulate(187);
 maxLatencyMs.accumulate(63);
-System.out.println("Peak latency: " + maxLatencyMs.get() + " ms"); // 187 ms`,
+
+System.out.println("Peak latency: " + maxLatencyMs.get() + " ms"); // prints: 187 ms`,
     rubric: ['Knows LongAccumulator generalizes LongAdder with LongBinaryOperator'],
     tags: ['MCQ', 'LongAccumulator', 'Java 8'],
   }),

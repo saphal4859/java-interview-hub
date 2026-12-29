@@ -176,14 +176,18 @@ protected final boolean tryAcquire(int acquires) {
       '| **Starvation risk** | Possible under heavy contention | **Strongly prevented** |',
       '| **When to use** | **Default for almost all apps** | Strict SLA/latency fairness or long-held locks where starvation occurs |',
     ].join('\n'),
-    codeSnippet: `// Unfair (DEFAULT — best throughput for most microservices!):
-ReentrantLock unfair = new ReentrantLock();      // or new ReentrantLock(false)
+    codeSnippet: `// Unfair (DEFAULT — best throughput for most microservices via barging!):
+ReentrantLock unfair = new ReentrantLock();      // equivalent to new ReentrantLock(false)
 
-// Fair (FIFO preference — prevents starvation, lower peak throughput!):
+// Fair (FIFO preference — prevents starvation, lower peak throughput):
 ReentrantLock fair   = new ReentrantLock(true);
 
 System.out.println("unfair.isFair(): " + unfair.isFair()); // false
-System.out.println("fair.isFair():   " + fair.isFair());   // true`,
+System.out.println("fair.isFair():   " + fair.isFair());   // true
+
+// How they differ when lock becomes free:
+//   - unfair: a thread already running on CPU may GRAB it immediately (barge!)
+//   - fair:   checks hasQueuedPredecessors() -> grants to the longest-waiting thread!`,
     rubric: ['Contrasts barging vs hasQueuedPredecessors() and throughput vs starvation'],
     tags: ['Fairness', 'ReentrantLock', 'Comparison'],
   }),
@@ -200,8 +204,20 @@ System.out.println("fair.isFair():   " + fair.isFair());   // true`,
       '- Default `new ReentrantLock()` creates an **unfair** lock (`isFair() == false`).',
       '- Fairness is **immutable** once constructed.',
     ].join('\n'),
-    codeSnippet: `ReentrantLock fairLock = new ReentrantLock(true);
-boolean isFair = fairLock.isFair(); // true`,
+    codeSnippet: `// Default constructor is UNFAIR (false) — fairness CANNOT be changed later!
+ReentrantLock defaultLock = new ReentrantLock();
+System.out.println("default isFair: " + defaultLock.isFair()); // false
+
+// Pass true explicitly for a FAIR lock (FIFO preference for queued threads):
+ReentrantLock fairLock = new ReentrantLock(true);
+System.out.println("fair    isFair: " + fairLock.isFair());    // true
+
+fairLock.lock();
+try {
+    // Runs with longest-waiting thread preference
+} finally {
+    fairLock.unlock();
+}`,
     rubric: ['Shows new ReentrantLock(true) and notes default is false'],
     tags: ['Fairness', 'ReentrantLock'],
   }),
@@ -220,11 +236,20 @@ boolean isFair = fairLock.isFair(); // true`,
     ].join('\n'),
     codeSnippet: `ReentrantLock fairLock = new ReentrantLock(true);
 
-// TRAP: Even though fairLock is TRUE, no-arg tryLock() IGNORES fairness and BARGES!
+// EXCEPTION #1 (famous JDK trap!):
+// Even on a FAIR ReentrantLock(true), no-arg tryLock() IGNORES fairness and BARGES!
 boolean barged = fairLock.tryLock();
 
-// FIX: Passing a timeout (even 0!) forces tryLock to RESPECT the fairness queue!
-boolean fairAttempt = fairLock.tryLock(0, TimeUnit.SECONDS);`,
+// FIX: Passing ANY timeout (even 0!) forces tryLock to RESPECT the fairness queue!
+boolean fairAttempt = fairLock.tryLock(0, TimeUnit.SECONDS);
+if (fairAttempt) {
+    try {
+        doWork();
+    } finally {
+        fairLock.unlock();
+    }
+}
+// EXCEPTION #2: OS thread scheduling can reorder threads BEFORE they enter the AQS queue.`,
     rubric: ['Identifies no-arg tryLock() barging loophole and OS enqueue timing'],
     tags: ['Fairness', 'tryLock()', 'Trap'],
   }),
@@ -246,10 +271,23 @@ boolean fairAttempt = fairLock.tryLock(0, TimeUnit.SECONDS);`,
     ].join('\n'),
     codeSnippet: `ReentrantLock lock = new ReentrantLock(true);
 
-lock.lock();                                // Blocks, NOT interruptible, honors fairness
-lock.lockInterruptibly();                   // Blocks, interruptible, honors fairness
-boolean gotNow = lock.tryLock();            // Instant, NOT interruptible, BARGES!
-boolean gotTimed = lock.tryLock(2, TimeUnit.SECONDS); // Bounded, interruptible, honors fairness!`,
+// 1. lock(): waits indefinitely, IGNORES interrupt while waiting, honors fairness
+lock.lock();
+try { /* work */ } finally { lock.unlock(); }
+
+// 2. lockInterruptibly(): waits indefinitely, throws InterruptedException, honors fairness
+lock.lockInterruptibly();
+try { /* work */ } finally { lock.unlock(); }
+
+// 3. tryLock(): instant non-blocking true/false, BARGES (ignores fairness!)
+if (lock.tryLock()) {
+    try { /* work */ } finally { lock.unlock(); }
+}
+
+// 4. tryLock(time, unit): bounded wait, interruptible, HONORS fairness!
+if (lock.tryLock(2, TimeUnit.SECONDS)) {
+    try { /* work */ } finally { lock.unlock(); }
+}`,
     rubric: ['Accurately compares blocking, interruptibility, fairness, and return type'],
     tags: ['ReentrantLock', 'API', 'Comparison'],
   }),
@@ -268,17 +306,21 @@ boolean gotTimed = lock.tryLock(2, TimeUnit.SECONDS); // Bounded, interruptible,
       '- The lock becomes available to other threads **only when the hold count hits `0`**.',
     ].join('\n'),
     codeSnippet: `ReentrantLock lock = new ReentrantLock();
-System.out.println("Initial: " + lock.getHoldCount()); // 0
 
-lock.lock();
-System.out.println("After 1st lock: " + lock.getHoldCount()); // 1
-lock.lock();
-System.out.println("After 2nd lock: " + lock.getHoldCount()); // 2
+// Before acquiring: holdCount = 0
+System.out.println("Initial:         " + lock.getHoldCount()); // 0
 
-lock.unlock();
-System.out.println("After 1st unlock: " + lock.getHoldCount()); // 1 (still owned!)
-lock.unlock();
-System.out.println("After 2nd unlock: " + lock.getHoldCount()); // 0 (FREE!)`,
+lock.lock(); // AQS state: 0 -> 1
+System.out.println("After 1st lock:  " + lock.getHoldCount()); // 1
+
+lock.lock(); // Re-entry! AQS state: 1 -> 2 (NO deadlock!)
+System.out.println("After 2nd lock:  " + lock.getHoldCount()); // 2
+
+lock.unlock(); // AQS state: 2 -> 1 (STILL owned by current thread!)
+System.out.println("After 1st unlock:" + lock.getHoldCount()); // 1
+
+lock.unlock(); // AQS state: 1 -> 0 (NOW FREE for other threads!)
+System.out.println("After 2nd unlock:" + lock.getHoldCount()); // 0`,
     rubric: ['Explains hold count tracking and release strictly at 0'],
     tags: ['ReentrantLock', 'Hold Count'],
   }),
@@ -296,14 +338,17 @@ System.out.println("After 2nd unlock: " + lock.getHoldCount()); // 0 (FREE!)`,
       '- **Prevention:** Always pair every single `lock()` (or `if (tryLock())`) with **exactly one** `finally { lock.unlock(); }`.',
     ].join('\n'),
     codeSnippet: `ReentrantLock lock = new ReentrantLock();
-lock.lock();    // holdCount = 1
-lock.unlock();  // holdCount = 0 (OK — owner cleared!)
+
+lock.lock();    // holdCount: 0 -> 1 (current thread is owner)
+lock.unlock();  // holdCount: 1 -> 0 (owner cleared to null — OK!)
 
 try {
-    lock.unlock(); // EXTRA unlock! Not the owner anymore -> BOOM!
+    // Calling unlock() a 2nd time when holdCount is already 0:
+    lock.unlock(); // NOT the owner anymore -> throws IllegalMonitorStateException!
 } catch (IllegalMonitorStateException e) {
     System.out.println("Caught: " + e.getClass().getSimpleName());
-}`,
+}
+// Prevention: pair every lock() with EXACTLY one finally { lock.unlock(); }!`,
     rubric: ['Identifies IllegalMonitorStateException on unmatched extra unlock()'],
     tags: ['ReentrantLock', 'unlock()', 'Exception'],
   }),
@@ -324,9 +369,15 @@ try {
       '  - **Cons:** Heavy throughput penalty under contention (strict wake-up handoffs + context switches + cold CPU caches).',
       '- **Rule of thumb:** Stick with **unfair** unless you *measure* starvation and hold times are relatively long.',
     ].join('\n'),
-    codeSnippet: `// Benchmark rule of thumb (short critical section, high contention):
-//   Unfair ReentrantLock(false) -> very high ops/sec (barging avoids context-switch stalls)
-//   Fair   ReentrantLock(true)  -> much lower ops/sec (strict wake-up convoy overhead!)`,
+    codeSnippet: `// Why UNFAIR is often 5x-100x faster than FAIR under short critical sections:
+//
+// Suppose Thread A unlocks while Thread B is sleeping in the AQS queue:
+//   - UNFAIR: Thread C (already hot on CPU!) grabs lock, finishes in 100ns, releases
+//             BEFORE Thread B even finishes waking up -> massive throughput win!
+//   - FAIR:   Thread C MUST park; CPU sits waiting for OS to wake Thread B with
+//             cold L1/L2 caches -> LOCK CONVOY kills throughput!
+//
+// Rule: default to new ReentrantLock(false); use true ONLY if starvation is proven!`,
     rubric: ['Explains barging, park/unpark wakeup lag, cache locality, and throughput vs starvation'],
     tags: ['Fairness', 'Performance', 'Trade-offs'],
   }),
@@ -344,9 +395,15 @@ try {
       '- **Also:** The owning thread itself can always re-enter (reentrancy) without going to the back of the queue.',
     ].join('\n'),
     codeSnippet: `ReentrantLock fair = new ReentrantLock(true);
-// Queued via lock() -> FIFO order!
-// No-arg fair.tryLock() -> BYPASSES queue (barges)!
-// Timed  fair.tryLock(0, TimeUnit.SECONDS) -> RESPECTS queue!`,
+
+// Queued threads via lock() / lockInterruptibly() / tryLock(time, unit)
+// acquire strictly in FIFO (longest-waiting) order!
+
+// ONLY bypass: no-arg tryLock() can barge right past waiting threads!
+boolean barged = fair.tryLock();                    // BYPASSES queue!
+
+// Safe non-blocking attempt that HONORS the fair queue:
+boolean respected = fair.tryLock(0, TimeUnit.SECONDS); // RESPECTS queue!`,
     rubric: ['Identifies FIFO order for queued threads and no-arg tryLock() bypass'],
     tags: ['Scenario', 'Fairness', 'tryLock()'],
   }),
@@ -363,9 +420,31 @@ try {
       '- Other threads stay waiting in `WAITING` until the hold count reaches **`0`**.',
       '- Best practice: Put one `finally { lock.unlock(); }` in **every single method** that calls `lock.lock()`.',
     ].join('\n'),
-    codeSnippet: `void a() { lock.lock(); try { b(); } finally { lock.unlock(); } } // 3->2 (wait: 0->1, released 1->0)
-void b() { lock.lock(); try { c(); } finally { lock.unlock(); } } // 1->2, released 2->1
-void c() { lock.lock(); try { work(); } finally { lock.unlock(); } } // 2->3, released 3->2`,
+    codeSnippet: `// Trace of 3 nested acquisitions on the SAME ReentrantLock:
+void a() {
+    lock.lock();          // holdCount: 0 -> 1
+    try {
+        b();
+    } finally {
+        lock.unlock();    // holdCount: 1 -> 0  (NOW another thread can acquire!)
+    }
+}
+void b() {
+    lock.lock();          // holdCount: 1 -> 2
+    try {
+        c();
+    } finally {
+        lock.unlock();    // holdCount: 2 -> 1  (other threads STILL waiting!)
+    }
+}
+void c() {
+    lock.lock();          // holdCount: 2 -> 3
+    try {
+        doWork();
+    } finally {
+        lock.unlock();    // holdCount: 3 -> 2  (other threads STILL waiting!)
+    }
+}`,
     rubric: ['States 3 times and explains hold count reaching 0'],
     tags: ['Scenario', 'Reentrancy', 'Hold Count'],
   }),
@@ -382,8 +461,22 @@ void c() { lock.lock(); try { work(); } finally { lock.unlock(); } } // 2->3, re
       '- **Trade-off to mention:** Expect lower overall throughput due to extra context switches.',
       '- **Root-cause optimization alongside it:** Shrink the critical section, avoid I/O under locks, or split/stripe the lock so high contention disappears in the first place!',
     ].join('\n'),
-    codeSnippet: `// Eliminates starvation for long-running / SLA-sensitive threads:
-private final ReentrantLock fairLock = new ReentrantLock(true);`,
+    codeSnippet: `// Step 1: Switch to FAIR ReentrantLock(true) to stop starvation immediately:
+private final ReentrantLock fairLock = new ReentrantLock(true);
+
+// Step 2: Check contention metrics in production — also shorten the critical section!
+public void executeWithMonitoring() {
+    fairLock.lock();
+    try {
+        // Move slow I/O outside lock so fewer threads queue up in the first place!
+        if (fairLock.getQueueLength() > 20) {
+            System.out.println("High contention detected! Queue=" + fairLock.getQueueLength());
+        }
+        updateSharedStateFast();
+    } finally {
+        fairLock.unlock();
+    }
+}`,
     rubric: ['Picks fair lock for starvation and mentions reducing contention/throughput trade-off'],
     tags: ['Scenario', 'Fairness', 'Starvation'],
   }),
@@ -437,11 +530,13 @@ private void executeAtomicStep(int step) throws InterruptedException { Thread.sl
       '3. **Cold CPU caches:** Waking a different thread repeatedly misses L1/L2 caches.',
       '4. **Fix:** Switch to **unfair `new ReentrantLock(false)`** (unless starvation is a proven issue), or reduce critical-section duration / split locks.',
     ].join('\n'),
-    codeSnippet: `// Before (throughput drop under high contention):
-private final ReentrantLock lock = new ReentrantLock(true);
+    codeSnippet: `// BEFORE: Fair lock caused strict wake-up handoffs (lock convoy) -> throughput dropped!
+private final ReentrantLock fairLock = new ReentrantLock(true);
 
-// After (restores barging & avoids lock convoy):
-private final ReentrantLock lock = new ReentrantLock(false);`,
+// AFTER: Unfair lock restores barging (hot-CPU threads skip park/unpark lag)!
+private final ReentrantLock unfairLock = new ReentrantLock(false);
+
+// Always verify both throughput (ops/sec) and tail latency (P99) under load!`,
     rubric: ['Explains disabled barging, lock convoy context switches, and cold caches'],
     tags: ['Scenario', 'Fairness', 'Throughput'],
   }),
@@ -462,8 +557,13 @@ private final ReentrantLock lock = new ReentrantLock(false);`,
       { id: 'D', text: 'FIFO only for single-core CPUs' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `ReentrantLock lock = new ReentrantLock();
-System.out.println(lock.isFair()); // false`,
+    codeSnippet: `// No-arg constructor defaults to UNFAIR (false) — matches synchronized!
+ReentrantLock lock = new ReentrantLock();
+System.out.println("isFair? " + lock.isFair()); // prints: false
+
+// Pass true explicitly only when you need FIFO starvation prevention:
+ReentrantLock fairLock = new ReentrantLock(true);
+System.out.println("isFair? " + fairLock.isFair()); // prints: true`,
     rubric: ['Knows default ReentrantLock is unfair (false)'],
     tags: ['MCQ', 'Fairness', 'ReentrantLock'],
   }),
@@ -485,8 +585,18 @@ System.out.println(lock.isFair()); // false`,
     ],
     correctAnswers: ['A'],
     codeSnippet: `ReentrantLock lock = new ReentrantLock();
-Condition cond = lock.newCondition();
-cond.await(); // Throws IllegalMonitorStateException!`,
+Condition ready = lock.newCondition();
+
+// WRONG: calling await() without holding the parent lock!
+// ready.await(); // Throws IllegalMonitorStateException!
+
+// RIGHT: always hold lock.lock() around await() / signal()!
+lock.lock();
+try {
+    ready.signalAll(); // Safe — current thread owns lock!
+} finally {
+    lock.unlock();
+}`,
     rubric: ['Knows Condition methods require holding the parent Lock'],
     tags: ['MCQ', 'Condition', 'Exception'],
   }),
@@ -508,8 +618,19 @@ cond.await(); // Throws IllegalMonitorStateException!`,
     ],
     correctAnswers: ['B'],
     codeSnippet: `ReentrantLock fair = new ReentrantLock(true);
-fair.tryLock();                    // Barges!
-fair.tryLock(0, TimeUnit.SECONDS); // Respects fairness!`,
+
+// BARGES (ignores fairness queue even though fair == true!):
+boolean b1 = fair.tryLock();
+
+// HONORS fairness queue without blocking (waits 0ns):
+boolean b2 = fair.tryLock(0, TimeUnit.SECONDS);
+if (b2) {
+    try {
+        doWork();
+    } finally {
+        fair.unlock();
+    }
+}`,
     rubric: ['Distinguishes tryLock() barging vs tryLock(0, SECONDS) fairness'],
     tags: ['MCQ', 'Fairness', 'tryLock()', 'Trap'],
   }),
@@ -530,9 +651,18 @@ fair.tryLock(0, TimeUnit.SECONDS); // Respects fairness!`,
       { id: 'D', text: 'NEW' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// In jstack thread dumps:
-// - Waiting on synchronized(...) -> BLOCKED (on object monitor)
-// - Waiting on ReentrantLock.lock() -> WAITING (parking via LockSupport.park)`,
+    codeSnippet: `// In jstack thread dumps — classic distinction:
+//
+//   Waiting on synchronized(obj):
+//     java.lang.Thread.State: BLOCKED (on object monitor)
+//
+//   Waiting on ReentrantLock.lock():
+//     java.lang.Thread.State: WAITING (parking)
+//       at jdk.internal.misc.Unsafe.park(Native Method)
+//       at java.util.concurrent.locks.LockSupport.park(...)
+//
+//   Waiting on ReentrantLock.tryLock(5, SECONDS):
+//     java.lang.Thread.State: TIMED_WAITING (parking)`,
     rubric: ['Knows ReentrantLock contention reports WAITING in Thread.State'],
     tags: ['MCQ', 'ReentrantLock', 'Thread.State', 'Trap'],
   }),
