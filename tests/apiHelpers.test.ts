@@ -7,7 +7,7 @@ import {
   verifyAccessKey,
   verifySessionToken,
 } from '../api/_lib/auth';
-import { normalizePrivateKey } from '../api/_lib/env';
+import { getEnvConfig, normalizePrivateKey } from '../api/_lib/env';
 
 describe('env helpers', () => {
   it('normalizes escaped newlines and wrapping quotes in private key', () => {
@@ -16,6 +16,27 @@ describe('env helpers', () => {
       '-----BEGIN PRIVATE KEY-----\nabc\ndef\n-----END PRIVATE KEY-----\n',
     );
     expect(normalizePrivateKey(undefined)).toBe('');
+  });
+
+  it('supports GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_SPREADSHEET_ID fallbacks', () => {
+    const prev = { ...process.env };
+    try {
+      delete process.env.GOOGLE_SHEETS_SPREADSHEET_ID;
+      delete process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+      delete process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY;
+      process.env.GOOGLE_SPREADSHEET_ID = 'sheet-123';
+      process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+        client_email: 'sa@example.iam.gserviceaccount.com',
+        private_key: '-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----\\n',
+      });
+      const cfg = getEnvConfig();
+      expect(cfg.configured).toBe(true);
+      expect(cfg.spreadsheetId).toBe('sheet-123');
+      expect(cfg.clientEmail).toBe('sa@example.iam.gserviceaccount.com');
+      expect(cfg.privateKey).toContain('\nabc\n');
+    } finally {
+      process.env = prev;
+    }
   });
 });
 
