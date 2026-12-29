@@ -27,6 +27,7 @@ import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { OPTIONAL_QUESTIONS } from './content/optionalQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
+import { PRODUCER_CONSUMER_QUESTIONS } from './content/producerConsumerQuestions.js';
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
@@ -84,5 +85,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...THREAD_METHODS_QUESTIONS,
   ...THREAD_INTERRUPTION_QUESTIONS,
   ...THREAD_WAIT_NOTIFY_QUESTIONS,
+  ...PRODUCER_CONSUMER_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
