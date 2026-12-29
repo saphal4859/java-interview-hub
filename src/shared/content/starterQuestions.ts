@@ -8,39 +8,6 @@ const TS = '2026-12-29T05:30:00.000Z';
  */
 export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
   {
-    questionId: 'CJ-FND-010',
-    conceptId: 'core-java.java-fundamentals.checked-vs-unchecked-exceptions',
-    trackId: 'core-java',
-    groupName: 'Java fundamentals',
-    difficulty: 'EASY',
-    questionType: 'OPEN_ENDED',
-    question: 'What is the difference between checked and unchecked exceptions — and what’s the Spring `@Transactional` trap?',
-    hint: 'Default rollback only fires on `RuntimeException` and `Error`!',
-    mentalModel:
-      'Checked exceptions must be caught or declared at compile time; unchecked (`RuntimeException`) do not. The classic Spring interview trap is that **`@Transactional` does NOT roll back on checked exceptions by default** — you need `rollbackFor = Exception.class`.',
-    answerMarkdown: [
-      '- **Checked:** `IOException`, `SQLException` — good for recoverable external failures.',
-      '- **Unchecked:** `IllegalArgumentException`, custom domain exceptions — cleaner with Streams/lambdas.',
-      '- **Fix for `@Transactional`:** Add `@Transactional(rollbackFor = Exception.class)` or throw unchecked domain exceptions.',
-    ].join('\n'),
-    codeSnippet: `@Transactional(rollbackFor = Exception.class)
-public void chargeOrder(OrderCmd cmd) throws GatewayException {
-    ledger.debit(cmd.amount());
-    gateway.charge(cmd); // Rolls back DB even on checked GatewayException
-}`,
-    codeLang: 'java',
-    followUps: [],
-    rubric: ['Compile-time vs runtime enforcement', 'Spring @Transactional rollback trap & fix'],
-    options: [],
-    correctAnswers: [],
-    designStages: [],
-    tags: ['Exceptions', 'Spring', 'Transactions'],
-    sourceBatch: 'CJ-FND-CORE-V2',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
-  {
     questionId: 'CJ-FND-011',
     conceptId: 'core-java.java-fundamentals.generics',
     trackId: 'core-java',
