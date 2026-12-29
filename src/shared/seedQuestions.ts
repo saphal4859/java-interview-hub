@@ -31,6 +31,7 @@ import { PRODUCER_CONSUMER_QUESTIONS } from './content/producerConsumerQuestions
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
+import { SPURIOUS_WAKEUPS_QUESTIONS } from './content/spuriousWakeupsQuestions.js';
 import { STREAM_API_QUESTIONS } from './content/streamApiQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
@@ -86,5 +87,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...THREAD_INTERRUPTION_QUESTIONS,
   ...THREAD_WAIT_NOTIFY_QUESTIONS,
   ...PRODUCER_CONSUMER_QUESTIONS,
+  ...SPURIOUS_WAKEUPS_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
