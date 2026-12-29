@@ -1,4 +1,5 @@
 import { ARRAYLIST_LINKEDLIST_QUESTIONS } from './content/arrayListLinkedListQuestions.js';
+import { ATOMIC_CLASSES_QUESTIONS } from './content/atomicClassesQuestions.js';
 import { CHECKED_UNCHECKED_QUESTIONS } from './content/checkedUncheckedQuestions.js';
 import { CLASSLOADER_QUESTIONS } from './content/classLoaderQuestions.js';
 import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1.js';
@@ -92,5 +93,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...SPURIOUS_WAKEUPS_QUESTIONS,
   ...JMM_HAPPENS_BEFORE_QUESTIONS,
   ...VOLATILE_KEYWORD_QUESTIONS,
+  ...ATOMIC_CLASSES_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
