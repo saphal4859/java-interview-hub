@@ -46,6 +46,7 @@ import { READ_WRITE_LOCK_QUESTIONS } from './content/readWriteLockQuestions.js';
 import { REENTRANT_LOCK_FAIRNESS_QUESTIONS } from './content/reentrantLockFairnessQuestions.js';
 import { REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS } from './content/rejectionGracefulShutdownQuestions.js';
 import { RUNNABLE_CALLABLE_QUESTIONS } from './content/runnableCallableQuestions.js';
+import { SEMAPHORE_QUESTIONS } from './content/semaphoreQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { SPURIOUS_WAKEUPS_QUESTIONS } from './content/spuriousWakeupsQuestions.js';
 import { STAMPED_LOCK_QUESTIONS } from './content/stampedLockQuestions.js';
@@ -134,5 +135,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...COMPLETABLE_FUTURE_PIPELINES_QUESTIONS,
   ...COMPLETABLE_FUTURE_ERRORS_QUESTIONS,
   ...VIRTUAL_THREADS_QUESTIONS,
+  ...SEMAPHORE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
