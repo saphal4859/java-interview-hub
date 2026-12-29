@@ -8,38 +8,6 @@ const TS = '2026-12-29T05:30:00.000Z';
  */
 export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
   {
-    questionId: 'CJ-FND-007',
-    conceptId: 'core-java.java-fundamentals.object-class-methods',
-    trackId: 'core-java',
-    groupName: 'Java fundamentals',
-    difficulty: 'EASY',
-    questionType: 'OPEN_ENDED',
-    question: 'Which methods live on `java.lang.Object`, and why are `wait()`/`notify()` there instead of on `Thread`?',
-    hint: 'Every object owns an intrinsic monitor lock.',
-    mentalModel:
-      '`Object` provides the baseline every Java object needs — including its built-in monitor lock. Threads coordinate by waiting on a *shared lock object*, which is why `wait()` and `notify()` belong on `Object`, not `Thread`.',
-    answerMarkdown: [
-      '- **Identity & debug:** `equals()`, `hashCode()`, `toString()`, `getClass()`.',
-      '- **Thread coordination:** `wait()` (3 overloads), `notify()`, `notifyAll()`.',
-      '- **Legacy:** `clone()` and deprecated `finalize()` (always use `try-with-resources` instead).',
-    ].join('\n'),
-    codeSnippet: `synchronized (queue) {
-    while (queue.isEmpty()) queue.wait(); // Always use while() against spurious wakeups
-    queue.notifyAll();
-}`,
-    codeLang: 'java',
-    followUps: [],
-    rubric: ['Lists core Object methods', 'Explains intrinsic monitor lock reason'],
-    options: [],
-    correctAnswers: [],
-    designStages: [],
-    tags: ['Object', 'Concurrency'],
-    sourceBatch: 'CJ-FND-CORE-V2',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
-  {
     questionId: 'CJ-FND-008',
     conceptId: 'core-java.java-fundamentals.wrapper-classes-and-autoboxing',
     trackId: 'core-java',
