@@ -13,6 +13,7 @@ import { FUNCTIONAL_INTERFACE_QUESTIONS } from './content/functionalInterfaceQue
 import { HASHMAP_COLLISION_QUESTIONS } from './content/hashMapCollisionQuestions.js';
 import { HASHMAP_INTERNAL_QUESTIONS } from './content/hashMapInternalQuestions.js';
 import { HASHSET_INTERNAL_QUESTIONS } from './content/hashSetInternalQuestions.js';
+import { HEAP_VS_STACK_QUESTIONS } from './content/heapVsStackQuestions.js';
 import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { JVM_ARCHITECTURE_QUESTIONS } from './content/jvmArchitectureQuestions.js';
@@ -66,5 +67,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...DEFAULT_STATIC_INTERFACE_QUESTIONS,
   ...DATE_TIME_API_QUESTIONS,
   ...JVM_ARCHITECTURE_QUESTIONS,
+  ...HEAP_VS_STACK_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
