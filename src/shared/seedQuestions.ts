@@ -5,6 +5,7 @@ import { CLASSLOADER_QUESTIONS } from './content/classLoaderQuestions.js';
 import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1.js';
 import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2.js';
 import { COMPARABLE_COMPARATOR_QUESTIONS } from './content/comparableComparatorQuestions.js';
+import { COMPLETABLE_FUTURE_PIPELINES_QUESTIONS } from './content/completableFuturePipelinesQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { DATE_TIME_API_QUESTIONS } from './content/dateTimeApiQuestions.js';
 import { DEADLOCK_QUESTIONS } from './content/deadlockQuestions.js';
@@ -128,5 +129,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...FUTURE_LIMITATIONS_QUESTIONS,
   ...THREAD_POOL_EXECUTOR_QUESTIONS,
   ...REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS,
+  ...COMPLETABLE_FUTURE_PIPELINES_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
