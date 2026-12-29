@@ -41,6 +41,7 @@ import { OBJECT_VS_CLASS_LOCK_QUESTIONS } from './content/objectVsClassLockQuest
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { OPTIONAL_QUESTIONS } from './content/optionalQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
+import { PHASER_QUESTIONS } from './content/phaserQuestions.js';
 import { PRODUCER_CONSUMER_QUESTIONS } from './content/producerConsumerQuestions.js';
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
@@ -140,5 +141,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...SEMAPHORE_QUESTIONS,
   ...COUNT_DOWN_LATCH_QUESTIONS,
   ...CYCLIC_BARRIER_QUESTIONS,
+  ...PHASER_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
