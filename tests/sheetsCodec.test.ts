@@ -219,9 +219,10 @@ describe('computeStats', () => {
         createdAt: '2026-12-27T15:00:00.000Z',
       },
     ];
+    const firstId = SEED_QUESTIONS[0].questionId;
     const progressMap: Record<string, ProgressRow> = {
-      'CJ-COL-001': {
-        itemKey: 'CJ-COL-001',
+      [firstId]: {
+        itemKey: firstId,
         itemType: 'QUESTION',
         status: 'REVIEW',
         confidence: 3,

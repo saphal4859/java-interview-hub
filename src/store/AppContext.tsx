@@ -269,6 +269,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (healthResult.kind === 'preview') {
         isPreviewRef.current = true;
         setIsPreviewMode(true);
+        // Always show latest bundled curriculum & Q&A bank in local preview while preserving saved progress/notes
+        setTracks(SEED_TRACKS);
+        setConcepts(SEED_CONCEPTS);
+        setQuestions(SEED_QUESTIONS);
         setAuthRequired(false);
         setIsAuthenticated(true);
         setAuthChecked(true);

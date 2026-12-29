@@ -1,46 +1,23 @@
 import {
   ArrowLeft,
   ArrowRight,
-  Bookmark,
+  BookOpen,
   Check,
   Database,
-  Eye,
   EyeOff,
-  Layers,
   List,
-  RotateCcw,
   Search,
   Timer,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { QuestionAccordion } from '../components/QuestionAccordion';
-import { Sm2RatingBar } from '../components/Sm2RatingBar';
+import { QuestionCard } from '../components/QuestionCard';
+import { isQuestionDue } from '../shared/sm2';
+import type { Concept, ConceptStatus, Difficulty, Question, Rating } from '../shared/types';
 import { useApp } from '../store/AppContext';
-import type { Concept, ConceptStatus, Question, Rating } from '../shared/types';
 
-interface NavEntry {
-  id: string;
-  kind: 'QUESTION' | 'CONCEPT';
-  trackId: string;
-  groupName: string;
-  title: string;
-  question?: Question;
-  concept?: Concept;
-}
-
-function formatDue(dueAt: string): string {
-  if (!dueAt) return 'Not scheduled yet';
-  const diffMs = Date.parse(dueAt) - Date.now();
-  if (Number.isNaN(diffMs)) return 'Due now';
-  if (diffMs <= 0) return 'Due now';
-  const mins = Math.round(diffMs / 60000);
-  if (mins < 60) return `Due in ${mins}m`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 48) return `Due in ${hrs}h`;
-  return `Due in ${Math.round(hrs / 24)}d`;
-}
+type TopicFilter = 'all' | 'EASY' | 'MEDIUM' | 'HARD' | 'SCENARIO' | 'MCQ' | 'DUE' | 'SAVED';
 
 export function StudyPage() {
   const { trackId: paramTrackId, itemId: paramItemId } = useParams();
@@ -59,13 +36,14 @@ export function StudyPage() {
     logSession,
   } = useApp();
 
-  const [selectedTrackId, setSelectedTrackId] = useState<string>(paramTrackId ?? tracks[0]?.trackId ?? 'core-java');
-  const [search, setSearch] = useState('');
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(
+    paramTrackId ?? tracks[0]?.trackId ?? 'core-java',
+  );
+  const [sidebarSearch, setSidebarSearch] = useState('');
+  const [topicSearch, setTopicSearch] = useState('');
+  const [topicFilter, setTopicFilter] = useState<TopicFilter>('all');
+  const [selfTestMode, setSelfTestMode] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'content' | 'notes'>('content');
-  const [collapseSignal, setCollapseSignal] = useState(0);
-  const [expandAllSignal, setExpandAllSignal] = useState(0);
-  const [quizCollapsed, setQuizCollapsed] = useState(false);
 
   useEffect(() => {
     if (paramTrackId && tracks.some((t) => t.trackId === paramTrackId)) {
@@ -73,197 +51,166 @@ export function StudyPage() {
     }
   }, [paramTrackId, tracks]);
 
-  const entries = useMemo<NavEntry[]>(() => {
-    const activeQs = questions.filter((q) => q.status === 'ACTIVE' && q.trackId === selectedTrackId);
-    const trackConcepts = concepts.filter((c) => c.trackId === selectedTrackId);
-    const qsByConcept = new Map<string, Question[]>();
-    const orphanQs: Question[] = [];
+  const trackConcepts = useMemo(
+    () => concepts.filter((c) => c.trackId === selectedTrackId),
+    [concepts, selectedTrackId],
+  );
 
-    for (const q of activeQs) {
-      if (q.conceptId && trackConcepts.some((c) => c.conceptId === q.conceptId)) {
-        const list = qsByConcept.get(q.conceptId) ?? [];
-        list.push(q);
-        qsByConcept.set(q.conceptId, list);
-      } else {
-        orphanQs.push(q);
-      }
+  const questionsByConcept = useMemo(() => {
+    const map = new Map<string, Question[]>();
+    for (const q of questions) {
+      if (q.status !== 'ACTIVE' || !q.conceptId) continue;
+      const list = map.get(q.conceptId) ?? [];
+      list.push(q);
+      map.set(q.conceptId, list);
     }
+    return map;
+  }, [questions]);
 
-    const out: NavEntry[] = [];
-    for (const c of trackConcepts) {
-      const linked = qsByConcept.get(c.conceptId) ?? [];
-      if (linked.length > 0) {
-        for (const q of linked) {
-          out.push({
-            id: q.questionId,
-            kind: 'QUESTION',
-            trackId: q.trackId,
-            groupName: c.groupName,
-            title: q.question,
-            question: q,
-            concept: c,
-          });
-        }
-      } else {
-        out.push({
-          id: c.conceptId,
-          kind: 'CONCEPT',
-          trackId: c.trackId,
-          groupName: c.groupName,
-          title: c.title,
-          concept: c,
-        });
-      }
-    }
-    for (const q of orphanQs) {
-      out.push({
-        id: q.questionId,
-        kind: 'QUESTION',
-        trackId: q.trackId,
-        groupName: q.groupName || 'General',
-        title: q.question,
-        question: q,
-      });
-    }
-    return out;
-  }, [questions, concepts, selectedTrackId]);
-
-  const filteredEntries = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter(
-      (e) => e.title.toLowerCase().includes(q) || e.groupName.toLowerCase().includes(q),
-    );
-  }, [entries, search]);
-
-  const groupedEntries = useMemo(() => {
-    const map = new Map<string, NavEntry[]>();
-    for (const entry of filteredEntries) {
-      const list = map.get(entry.groupName) ?? [];
-      list.push(entry);
-      map.set(entry.groupName, list);
-    }
-    return Array.from(map.entries());
-  }, [filteredEntries]);
-
-  const activeEntry = useMemo(() => {
+  // Resolve active concept whether URL passed a conceptId OR a questionId
+  const { activeConcept, highlightQuestionId } = useMemo(() => {
     if (paramItemId) {
       const decoded = decodeURIComponent(paramItemId);
-      const exact = entries.find((e) => e.id === decoded);
-      if (exact) return exact;
-      const byConcept = entries.find((e) => e.concept?.conceptId === decoded);
-      if (byConcept) return byConcept;
+      const exactConcept = concepts.find((c) => c.conceptId === decoded);
+      if (exactConcept) {
+        return { activeConcept: exactConcept, highlightQuestionId: null as string | null };
+      }
+      const exactQ = questions.find((q) => q.questionId === decoded);
+      if (exactQ) {
+        const parent = concepts.find((c) => c.conceptId === exactQ.conceptId);
+        return { activeConcept: parent ?? trackConcepts[0], highlightQuestionId: exactQ.questionId };
+      }
     }
-    // Prefer first entry with a real question when landing on a track
-    return entries.find((e) => e.kind === 'QUESTION') ?? entries[0];
-  }, [entries, paramItemId]);
+    const firstWithQs = trackConcepts.find((c) => (questionsByConcept.get(c.conceptId)?.length ?? 0) > 0);
+    return { activeConcept: firstWithQs ?? trackConcepts[0], highlightQuestionId: null as string | null };
+  }, [paramItemId, concepts, questions, trackConcepts, questionsByConcept]);
 
-  const activeIndex = activeEntry ? entries.findIndex((e) => e.id === activeEntry.id) : -1;
-  const activeKey = activeEntry?.id ?? '';
-  const activeType = activeEntry?.kind === 'QUESTION' ? 'QUESTION' : 'CONCEPT';
-  const activeProgress = activeKey ? progressMap[activeKey] : undefined;
-  const activeNote = activeKey ? notesMap[activeKey] : undefined;
-
-  const [draftNote, setDraftNote] = useState(activeNote?.contentMarkdown ?? '');
-  const noteFocusedRef = useRef(false);
-  const noteTimerRef = useRef<number | null>(null);
-
+  // Keep track selector synced when URL points to a question/concept on another track
   useEffect(() => {
-    if (noteTimerRef.current) {
-      window.clearTimeout(noteTimerRef.current);
-      noteTimerRef.current = null;
+    if (activeConcept && activeConcept.trackId !== selectedTrackId) {
+      setSelectedTrackId(activeConcept.trackId);
     }
-    setDraftNote(activeNote?.contentMarkdown ?? '');
-    setQuizCollapsed(false);
-  }, [activeKey]);
+  }, [activeConcept, selectedTrackId]);
 
-  // Sync external updates (e.g., from remote sync or Mock Mode "Append to My Notes") when textarea isn't focused
+  // Scroll to highlighted question when deep-linked
   useEffect(() => {
-    if (!noteFocusedRef.current && activeNote?.contentMarkdown !== undefined) {
-      setDraftNote(activeNote.contentMarkdown);
+    if (!highlightQuestionId) return;
+    const t = window.setTimeout(() => {
+      document.getElementById(`q-${highlightQuestionId}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [highlightQuestionId]);
+
+  // Reset topic-level search/filter on topic change
+  useEffect(() => {
+    setTopicSearch('');
+    setTopicFilter('all');
+  }, [activeConcept?.conceptId]);
+
+  const activeTrack = tracks.find((t) => t.trackId === (activeConcept?.trackId ?? selectedTrackId));
+  const conceptIndex = activeConcept
+    ? trackConcepts.findIndex((c) => c.conceptId === activeConcept.conceptId)
+    : -1;
+
+  const topicQuestions = useMemo(() => {
+    if (!activeConcept) return [];
+    return questionsByConcept.get(activeConcept.conceptId) ?? [];
+  }, [activeConcept, questionsByConcept]);
+
+  const filteredQuestions = useMemo(() => {
+    const q = topicSearch.trim().toLowerCase();
+    const nowMs = Date.now();
+    return topicQuestions.filter((item) => {
+      const textMatch =
+        !q ||
+        item.question.toLowerCase().includes(q) ||
+        item.mentalModel.toLowerCase().includes(q) ||
+        item.answerMarkdown.toLowerCase().includes(q) ||
+        item.tags.some((t) => t.toLowerCase().includes(q));
+
+      const p = progressMap[item.questionId];
+      const filterMatch =
+        topicFilter === 'all' ||
+        ((topicFilter === 'EASY' || topicFilter === 'MEDIUM' || topicFilter === 'HARD') &&
+          item.difficulty === (topicFilter as Difficulty)) ||
+        (topicFilter === 'SCENARIO' && item.tags.some((t) => t.toLowerCase() === 'scenario')) ||
+        (topicFilter === 'MCQ' && item.options.length > 0) ||
+        (topicFilter === 'DUE' && isQuestionDue(p, nowMs)) ||
+        (topicFilter === 'SAVED' && Boolean(p?.bookmarked));
+
+      return textMatch && filterMatch;
+    });
+  }, [topicQuestions, topicSearch, topicFilter, progressMap]);
+
+  const filteredSidebarGroups = useMemo(() => {
+    const q = sidebarSearch.trim().toLowerCase();
+    const groups = new Map<string, Concept[]>();
+    for (const c of trackConcepts) {
+      if (q && !c.title.toLowerCase().includes(q) && !c.groupName.toLowerCase().includes(q)) {
+        continue;
+      }
+      const list = groups.get(c.groupName) ?? [];
+      list.push(c);
+      groups.set(c.groupName, list);
     }
-  }, [activeNote?.updatedAt]);
+    return Array.from(groups.entries());
+  }, [trackConcepts, sidebarSearch]);
 
-  useEffect(() => {
-    return () => {
-      if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
-    };
-  }, []);
-
-  const handleNoteChange = (val: string) => {
-    setDraftNote(val);
-    if (!activeKey) return;
-    if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
-    const keySnapshot = activeKey;
-    const typeSnapshot = activeType;
-    noteTimerRef.current = window.setTimeout(() => {
-      saveNote(keySnapshot, typeSnapshot, val);
-    }, 350);
-  };
-
-  const toggleChecklist = (idx: number) => {
-    if (!activeKey) return;
-    const current = new Set(activeNote?.checklist ?? []);
-    if (current.has(idx)) current.delete(idx);
-    else current.add(idx);
-    saveNote(activeKey, activeType, draftNote, Array.from(current).sort((a, b) => a - b));
-  };
-
-  const goToEntry = (entry: NavEntry) => {
+  const goToConcept = (concept: Concept) => {
     setMobileDrawerOpen(false);
-    navigate(`/study/${entry.trackId}/${encodeURIComponent(entry.id)}`);
+    navigate(`/study/${concept.trackId}/${encodeURIComponent(concept.conceptId)}`);
   };
 
   const handleTrackSwitch = (newTrackId: string) => {
     setSelectedTrackId(newTrackId);
-    navigate(`/study/${newTrackId}`);
+    const list = concepts.filter((c) => c.trackId === newTrackId);
+    const target = list.find((c) => (questionsByConcept.get(c.conceptId)?.length ?? 0) > 0) ?? list[0];
+    if (target) navigate(`/study/${newTrackId}/${encodeURIComponent(target.conceptId)}`);
+    else navigate(`/study/${newTrackId}`);
   };
 
-  const toggleQuizMode = () => {
-    if (quizCollapsed) {
-      setExpandAllSignal((n) => n + 1);
-      setQuizCollapsed(false);
-    } else {
-      setCollapseSignal((n) => n + 1);
-      setQuizCollapsed(true);
-    }
-  };
+  const conceptStatus = activeConcept
+    ? ((progressMap[activeConcept.conceptId]?.status ?? 'TODO') as ConceptStatus)
+    : 'TODO';
 
-  const linkedConcept = activeEntry?.concept;
-  const conceptMastered =
-    linkedConcept && progressMap[linkedConcept.conceptId]?.status === 'MASTERED';
-  const linkedSiblingQs = useMemo(() => {
-    if (!linkedConcept) return [];
-    return questions.filter(
-      (q) => q.status === 'ACTIVE' && q.conceptId === linkedConcept.conceptId,
-    );
-  }, [questions, linkedConcept]);
+  const masteredCount = topicQuestions.filter(
+    (q) => progressMap[q.questionId]?.status === 'MASTERED',
+  ).length;
   const allLinkedMastered =
-    linkedSiblingQs.length > 0 &&
-    linkedSiblingQs.every((q) => progressMap[q.questionId]?.status === 'MASTERED');
+    topicQuestions.length > 0 && masteredCount === topicQuestions.length && conceptStatus !== 'MASTERED';
 
-  const dotColor = (entry: NavEntry) => {
-    const s = progressMap[entry.id]?.status;
+  const conceptDot = (c: Concept) => {
+    const s = progressMap[c.conceptId]?.status;
     if (s === 'MASTERED') return 'bg-[var(--success)]';
-    if (s === 'REVIEW' || s === 'LEARNING') return 'bg-[var(--warning)]';
+    if (s === 'LEARNING') return 'bg-[var(--warning)]';
     return 'bg-[var(--border)]';
   };
 
-  const sm2Status = activeProgress?.status === 'MASTERED'
-    ? { label: 'Mastered', cls: 'bg-[var(--success-soft)] text-[var(--success)]' }
-    : activeProgress?.status === 'REVIEW'
-      ? { label: 'Review', cls: 'bg-[var(--warning-soft)] text-[var(--warning)]' }
-      : { label: 'New', cls: 'bg-[var(--surface-2)] text-[var(--muted)]' };
+  const filterPills: Array<{ id: TopicFilter; label: string }> = [
+    { id: 'all', label: `All (${topicQuestions.length})` },
+    { id: 'EASY', label: 'Easy' },
+    { id: 'MEDIUM', label: 'Medium' },
+    { id: 'HARD', label: 'Hard' },
+    { id: 'SCENARIO', label: 'Scenario' },
+    { id: 'MCQ', label: 'MCQ' },
+    { id: 'DUE', label: 'Due' },
+    { id: 'SAVED', label: 'Saved' },
+  ];
 
   const sidebarContent = (
-    <div className="flex flex-col h-full gap-3">
+    <div className="flex flex-col gap-3 h-full">
       <div className="space-y-2">
-        <label className="sr-only" htmlFor="study-track-select">Select track</label>
+        <label className="sr-only" htmlFor="study-track-select">
+          Select track
+        </label>
         <select
           id="study-track-select"
           value={selectedTrackId}
           onChange={(e) => handleTrackSwitch(e.target.value)}
-          className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-xs font-medium text-[var(--text)] focus-ring"
+          className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 text-xs font-semibold text-[var(--text)] focus-ring"
         >
           {tracks.map((t) => (
             <option key={t.trackId} value={t.trackId}>
@@ -272,45 +219,51 @@ export function StudyPage() {
           ))}
         </select>
         <div className="relative">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] pointer-events-none" />
+          <Search
+            size={13}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] pointer-events-none"
+          />
           <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter topics or questions…"
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] pl-8 pr-2.5 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--placeholder)] focus-ring"
+            value={sidebarSearch}
+            onChange={(e) => setSidebarSearch(e.target.value)}
+            placeholder="Find a topic…"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] pl-8 pr-2.5 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--placeholder)] focus-ring"
           />
         </div>
       </div>
 
-      <div className="space-y-4 overflow-y-auto thin-scroll pr-1 max-h-[68vh]">
-        {groupedEntries.map(([groupName, groupItems]) => (
+      <div className="space-y-4 overflow-y-auto thin-scroll pr-1 max-h-[70vh]">
+        {filteredSidebarGroups.map(([groupName, items]) => (
           <div key={groupName} className="space-y-1">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)] px-1.5">
               {groupName}
             </div>
-            {groupItems.map((entry) => {
-              const isActive = entry.id === activeEntry?.id;
-              const isBm = Boolean(progressMap[entry.id]?.bookmarked);
+            {items.map((c) => {
+              const isActive = c.conceptId === activeConcept?.conceptId;
+              const qCount = questionsByConcept.get(c.conceptId)?.length ?? 0;
               return (
                 <button
-                  key={entry.id}
+                  key={c.conceptId}
                   type="button"
-                  onClick={() => goToEntry(entry)}
-                  className={`focus-ring w-full text-left flex items-start gap-2 px-2 py-2 rounded-lg border text-xs transition ${
+                  onClick={() => goToConcept(c)}
+                  className={`focus-ring w-full text-left flex items-start gap-2 px-2.5 py-2 rounded-xl border text-xs transition ${
                     isActive
                       ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--text)] font-medium'
                       : 'border-transparent text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
                   }`}
                 >
-                  <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dotColor(entry)}`} />
-                  <span className="flex-1 min-w-0 leading-snug line-clamp-2">{entry.title}</span>
-                  {entry.kind === 'QUESTION' && (
-                    <span className="shrink-0 text-[10px] font-mono px-1 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--primary)]">
-                      Q
+                  <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${conceptDot(c)}`} />
+                  <span className="flex-1 min-w-0 leading-snug">{c.title}</span>
+                  {qCount > 0 && (
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded-full font-mono text-[10px] font-semibold ${
+                        isActive
+                          ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                          : 'bg-[var(--surface-2)] text-[var(--primary)] border border-[var(--border)]'
+                      }`}
+                    >
+                      {qCount}
                     </span>
-                  )}
-                  {isBm && (
-                    <Bookmark size={11} className="shrink-0 mt-1 fill-[var(--warning)] text-[var(--warning)]" />
                   )}
                 </button>
               );
@@ -323,49 +276,49 @@ export function StudyPage() {
 
   return (
     <div className="space-y-3">
-      {/* Mobile controls bar */}
+      {/* Mobile topic drawer trigger */}
       <div className="lg:hidden flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setMobileDrawerOpen(true)}
-          className="focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs font-medium"
+          className="focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium"
         >
           <List size={14} />
-          Topics
+          All Topics
         </button>
-        <div className="flex items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs">
+        <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs">
           <button
             type="button"
-            onClick={() => setMobileTab('content')}
-            className={`px-3 py-1 rounded-md font-medium ${
-              mobileTab === 'content' ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'text-[var(--muted)]'
+            onClick={() => setSelfTestMode(false)}
+            className={`px-2.5 py-1 rounded-lg font-medium ${
+              !selfTestMode ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'text-[var(--muted)]'
             }`}
           >
-            Study
+            Read
           </button>
           <button
             type="button"
-            onClick={() => setMobileTab('notes')}
-            className={`px-3 py-1 rounded-md font-medium ${
-              mobileTab === 'notes' ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'text-[var(--muted)]'
+            onClick={() => setSelfTestMode(true)}
+            className={`px-2.5 py-1 rounded-lg font-medium ${
+              selfTestMode ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'text-[var(--muted)]'
             }`}
           >
-            Notes &amp; Rate
+            Quiz
           </button>
         </div>
       </div>
 
-      {/* Mobile topic drawer */}
+      {/* Mobile Drawer */}
       {mobileDrawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileDrawerOpen(false)} />
           <div className="relative z-10 w-80 max-w-[88vw] bg-[var(--surface)] border-r border-[var(--border)] p-4 h-full flex flex-col">
             <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-semibold">Topics &amp; Questions</span>
+              <span className="text-sm font-semibold">Topics</span>
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(false)}
-                className="p-1 rounded-lg text-[var(--muted)] hover:text-[var(--text)]"
+                className="p-1 rounded-lg text-[var(--muted)]"
               >
                 <X size={16} />
               </button>
@@ -375,334 +328,276 @@ export function StudyPage() {
         </div>
       )}
 
-      {/* 3-Pane Desktop Studio */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left pane */}
+      {/* Clean 2-Pane Editorial Layout (Sidebar + Full Topic Reading Flow) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <aside className="hidden lg:block lg:col-span-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 sticky top-20">
           {sidebarContent}
         </aside>
 
-        {/* Center pane */}
-        <section
-          className={`lg:col-span-6 space-y-4 min-w-0 ${mobileTab === 'notes' ? 'hidden lg:block' : ''}`}
-        >
-          {!activeEntry ? (
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--muted)]">
-              Select a track or concept to begin studying.
+        <main className="lg:col-span-9 space-y-4 min-w-0">
+          {!activeConcept ? (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-10 text-center text-sm text-[var(--muted)]">
+              Pick a topic from the sidebar to start reading and learning.
             </div>
           ) : (
             <>
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--primary-soft)] text-[var(--primary)] font-medium">
-                      {activeEntry.groupName}
-                    </span>
-                    {activeEntry.question && (
-                      <>
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-medium ${
-                            activeEntry.question.difficulty === 'EASY'
-                              ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                              : activeEntry.question.difficulty === 'HARD'
-                                ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                                : 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                          }`}
-                        >
-                          {activeEntry.question.difficulty}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--surface-2)] text-[var(--muted)] font-mono text-[11px]">
-                          {activeEntry.question.questionType.replace('_', ' ')}
-                        </span>
-                      </>
-                    )}
+              {/* Rich Topic Header */}
+              <header className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+                      <Link to="/" className="hover:text-[var(--primary)]">
+                        {activeTrack?.title}
+                      </Link>
+                      <span>/</span>
+                      <span>{activeConcept.groupName}</span>
+                    </div>
+                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text)]">
+                      {activeConcept.title}
+                    </h1>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    {activeEntry.question && (
-                      <button
-                        type="button"
-                        onClick={toggleQuizMode}
-                        className="focus-ring inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs text-[var(--muted)] hover:text-[var(--text)]"
-                      >
-                        {quizCollapsed ? <Eye size={13} /> : <EyeOff size={13} />}
-                        <span>{quizCollapsed ? 'Expand all' : 'Quiz myself'}</span>
-                      </button>
-                    )}
+                  {/* Read & Learn vs Self-Test Switch */}
+                  <div className="hidden sm:inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 text-xs shrink-0">
                     <button
                       type="button"
-                      onClick={() => toggleBookmark(activeKey, activeType)}
-                      aria-label="Toggle bookmark"
-                      className="focus-ring p-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--warning)] transition"
+                      onClick={() => setSelfTestMode(false)}
+                      className={`focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition ${
+                        !selfTestMode
+                          ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                          : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
                     >
-                      <Bookmark
-                        size={14}
-                        className={
-                          activeProgress?.bookmarked
-                            ? 'fill-[var(--warning)] text-[var(--warning)]'
-                            : 'text-[var(--muted)]'
-                        }
-                      />
+                      <BookOpen size={13} />
+                      Read &amp; Learn
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelfTestMode(true)}
+                      className={`focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition ${
+                        selfTestMode
+                          ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                          : 'text-[var(--muted)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      <EyeOff size={13} />
+                      Self-Test
                     </button>
                   </div>
                 </div>
 
-                <h1 className="text-lg sm:text-xl font-semibold leading-snug text-[var(--text)]">
-                  {activeEntry.title}
-                </h1>
+                {/* Concept Status + Stats */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="text-[var(--muted)] mr-1">Topic status:</span>
+                    {(['TODO', 'LEARNING', 'MASTERED'] as ConceptStatus[]).map((st) => {
+                      const active = conceptStatus === st;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setConceptStatus(activeConcept.conceptId, st)}
+                          className={`focus-ring px-2.5 py-1 rounded-full border font-medium transition ${
+                            active
+                              ? st === 'MASTERED'
+                                ? 'bg-[var(--success)] text-[var(--primary-fg)] border-[var(--success)]'
+                                : st === 'LEARNING'
+                                  ? 'bg-[var(--warning)] text-[var(--primary-fg)] border-[var(--warning)]'
+                                  : 'bg-[var(--surface-2)] text-[var(--text)] border-[var(--border)]'
+                              : 'bg-[var(--bg)] text-[var(--muted)] border-[var(--border)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {st === 'TODO' ? 'Todo' : st === 'LEARNING' ? 'Learning' : 'Mastered'}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                {activeEntry.question?.tags && activeEntry.question.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeEntry.question.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="text-[11px] px-2 py-0.5 rounded bg-[var(--surface-2)] text-[var(--muted)]"
-                      >
-                        #{tag}
+                  <div className="flex items-center gap-3 text-xs text-[var(--muted)]">
+                    <span className="font-mono">
+                      <strong className="text-[var(--text)]">{topicQuestions.length}</strong>{' '}
+                      {topicQuestions.length === 1 ? 'question' : 'questions'}
+                    </span>
+                    {topicQuestions.length > 0 && (
+                      <span className="font-mono">
+                        <strong className="text-[var(--success)]">{masteredCount}</strong> mastered
                       </span>
-                    ))}
+                    )}
+                    {(activeConcept.defaultMode === 'DESIGN' ||
+                      activeConcept.defaultMode === 'DSA') && (
+                      <Link
+                        to={`/mock?item=${encodeURIComponent(activeConcept.conceptId)}`}
+                        className="focus-ring inline-flex items-center gap-1 text-[var(--primary)] font-medium hover:underline"
+                      >
+                        <Timer size={12} />
+                        Timed Mock
+                      </Link>
+                    )}
+                  </div>
+                </div>
+
+                {allLinkedMastered && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--success)]/40 bg-[var(--success-soft)] px-3.5 py-2.5 text-xs">
+                    <span>
+                      You&apos;ve mastered every question under <strong>{activeConcept.title}</strong>!
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setConceptStatus(activeConcept.conceptId, 'MASTERED')}
+                      className="focus-ring inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--success)] text-[var(--primary-fg)] font-semibold"
+                    >
+                      <Check size={12} />
+                      Mark topic mastered
+                    </button>
                   </div>
                 )}
-              </div>
+              </header>
 
-              {activeEntry.question ? (
-                <QuestionAccordion
-                  question={activeEntry.question}
-                  defaultOpenMental
-                  collapseSignal={collapseSignal}
-                  expandAllSignal={expandAllSignal}
-                  onMcqAttempt={(selectedAnswers, isCorrect) =>
-                    logSession({
-                      itemKey: activeEntry.question!.questionId,
-                      mode: 'QUIZ',
-                      rating: isCorrect ? 'GOOD' : 'AGAIN',
-                      durationSec: 0,
-                      selectedAnswers,
-                      isCorrect,
-                      notesSnapshot: '',
-                    })
-                  }
-                />
-              ) : (
-                <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-6 space-y-4">
-                  <div className="space-y-1.5">
-                    <div className="text-sm font-semibold text-[var(--text)]">
-                      No curated questions linked yet
-                    </div>
-                    <p className="text-xs text-[var(--muted)] leading-relaxed">
-                      Use the notes panel to write your own explanation for this concept, or import a
-                      curated question batch for this track whenever you&apos;re ready.
-                    </p>
+              {/* Filter & Search Bar inside Topic */}
+              {topicQuestions.length > 1 && (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="relative sm:w-64">
+                    <Search
+                      size={13}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)] pointer-events-none"
+                    />
+                    <input
+                      value={topicSearch}
+                      onChange={(e) => setTopicSearch(e.target.value)}
+                      placeholder="Search in this topic…"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] pl-8 pr-3 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--placeholder)] focus-ring"
+                    />
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {(activeEntry.concept?.defaultMode === 'DESIGN' ||
-                      activeEntry.concept?.defaultMode === 'DSA') && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-0.5 whitespace-nowrap">
+                    {filterPills.map((pill) => {
+                      const active = topicFilter === pill.id;
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => setTopicFilter(pill.id)}
+                          className={`focus-ring shrink-0 px-2.5 py-1 rounded-full border text-xs font-medium transition ${
+                            active
+                              ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
+                              : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--border)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {pill.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Question Stream OR Empty Shell */}
+              {topicQuestions.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center space-y-3">
+                  <div className="text-sm font-semibold text-[var(--text)]">
+                    No curated questions loaded for this topic yet
+                  </div>
+                  <p className="text-xs text-[var(--muted)] max-w-md mx-auto leading-relaxed">
+                    Send this topic&apos;s questions in chat or paste a JSON batch in Manage, and
+                    they&apos;ll appear right here in this clean reading view.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {(activeConcept.defaultMode === 'DESIGN' ||
+                      activeConcept.defaultMode === 'DSA') && (
                       <Link
-                        to={`/mock?item=${encodeURIComponent(activeEntry.id)}`}
-                        className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold"
+                        to={`/mock?item=${encodeURIComponent(activeConcept.conceptId)}`}
+                        className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold"
                       >
-                        <Timer size={14} />
+                        <Timer size={13} />
                         Practice in Timed Mock
                       </Link>
                     )}
                     <Link
                       to="/manage"
-                      className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--primary)]"
+                      className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--primary)]"
                     >
-                      <Database size={14} />
-                      Import Questions in Manage
+                      <Database size={13} />
+                      Open Bulk Import
                     </Link>
                   </div>
                 </div>
-              )}
-
-              {/* Offer Mark Concept Mastered when all linked questions are mastered */}
-              {activeEntry.kind === 'QUESTION' && linkedConcept && allLinkedMastered && !conceptMastered && (
-                <div className="rounded-xl border border-[var(--success)]/40 bg-[var(--success-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-[var(--text)]">
-                    All {linkedSiblingQs.length} linked question(s) for{' '}
-                    <strong>{linkedConcept.title}</strong> are mastered!
-                  </span>
+              ) : filteredQuestions.length === 0 ? (
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center space-y-2.5">
+                  <p className="text-xs text-[var(--muted)]">No questions match the current filter.</p>
                   <button
                     type="button"
-                    onClick={() => setConceptStatus(linkedConcept.conceptId, 'MASTERED')}
-                    className="focus-ring inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[var(--success)] text-[var(--primary-fg)] font-semibold"
+                    onClick={() => {
+                      setTopicSearch('');
+                      setTopicFilter('all');
+                    }}
+                    className="focus-ring px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold"
                   >
-                    <Check size={13} />
-                    Mark concept mastered
+                    Show all {topicQuestions.length} questions
                   </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {filteredQuestions.map((q, idx) => (
+                    <QuestionCard
+                      key={q.questionId}
+                      index={idx}
+                      question={q}
+                      selfTestMode={selfTestMode}
+                      progress={progressMap[q.questionId]}
+                      note={notesMap[q.questionId]}
+                      highlighted={highlightQuestionId === q.questionId}
+                      onRate={(rating: Rating) => rateQuestion(q.questionId, rating)}
+                      onResetSchedule={() => resetQuestionSchedule(q.questionId)}
+                      onToggleBookmark={() => toggleBookmark(q.questionId, 'QUESTION')}
+                      onSaveNote={(content, checklist) =>
+                        saveNote(q.questionId, 'QUESTION', content, checklist)
+                      }
+                      onMcqAttempt={(selectedAnswers, isCorrect) =>
+                        logSession({
+                          itemKey: q.questionId,
+                          mode: 'QUIZ',
+                          rating: isCorrect ? 'GOOD' : 'AGAIN',
+                          durationSec: 0,
+                          selectedAnswers,
+                          isCorrect,
+                          notesSnapshot: '',
+                        })
+                      }
+                    />
+                  ))}
                 </div>
               )}
 
-              {/* Prev / Next footer */}
-              <div className="flex items-center justify-between gap-2 pt-1">
+              {/* Prev / Next Topic Footer */}
+              <div className="flex items-center justify-between gap-2 pt-2">
                 <button
                   type="button"
-                  disabled={activeIndex <= 0}
-                  onClick={() => activeIndex > 0 && goToEntry(entries[activeIndex - 1])}
+                  disabled={conceptIndex <= 0}
+                  onClick={() => conceptIndex > 0 && goToConcept(trackConcepts[conceptIndex - 1])}
                   className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium disabled:opacity-40 hover:border-[var(--primary)] transition"
                 >
                   <ArrowLeft size={14} />
-                  Previous
+                  Previous Topic
                 </button>
                 <span className="text-xs font-mono text-[var(--muted)]">
-                  {activeIndex >= 0 ? `${activeIndex + 1} / ${entries.length}` : ''}
+                  {conceptIndex >= 0 ? `${conceptIndex + 1} / ${trackConcepts.length}` : ''}
                 </span>
                 <button
                   type="button"
-                  disabled={activeIndex < 0 || activeIndex >= entries.length - 1}
+                  disabled={conceptIndex < 0 || conceptIndex >= trackConcepts.length - 1}
                   onClick={() =>
-                    activeIndex >= 0 && activeIndex < entries.length - 1 && goToEntry(entries[activeIndex + 1])
+                    conceptIndex >= 0 &&
+                    conceptIndex < trackConcepts.length - 1 &&
+                    goToConcept(trackConcepts[conceptIndex + 1])
                   }
                   className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium disabled:opacity-40 hover:border-[var(--primary)] transition"
                 >
-                  Next
+                  Next Topic
                   <ArrowRight size={14} />
                 </button>
               </div>
             </>
           )}
-        </section>
-
-        {/* Right pane: Status + SM-2 / Concept Toggle + Notes + Rubric */}
-        <aside
-          className={`lg:col-span-3 space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 lg:sticky lg:top-20 ${
-            mobileTab === 'content' ? 'hidden lg:block' : ''
-          }`}
-        >
-          {activeEntry?.kind === 'QUESTION' && activeEntry.question ? (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                  SM-2 Status
-                </span>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${sm2Status.cls}`}>
-                  {sm2Status.label}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-                <span>{formatDue(activeProgress?.dueAt ?? '')}</span>
-                {activeProgress && activeProgress.status !== 'NEW' && (
-                  <button
-                    type="button"
-                    onClick={() => resetQuestionSchedule(activeEntry.question!.questionId)}
-                    className="focus-ring inline-flex items-center gap-1 text-[var(--muted)] hover:text-[var(--danger)] transition"
-                  >
-                    <RotateCcw size={11} />
-                    Reset schedule
-                  </button>
-                )}
-              </div>
-              <Sm2RatingBar
-                compact
-                showShortcuts={false}
-                progress={activeProgress}
-                onRate={(rating: Rating) => rateQuestion(activeEntry.question!.questionId, rating)}
-              />
-            </div>
-          ) : activeEntry ? (
-            <div className="space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Concept Status
-              </div>
-              <div className="grid grid-cols-3 gap-1.5 text-xs">
-                {(['TODO', 'LEARNING', 'MASTERED'] as ConceptStatus[]).map((st) => {
-                  const current = (activeProgress?.status ?? 'TODO') as ConceptStatus;
-                  const active = current === st;
-                  return (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setConceptStatus(activeEntry.id, st)}
-                      className={`focus-ring py-1.5 rounded-lg border font-medium transition ${
-                        active
-                          ? 'bg-[var(--primary)] text-[var(--primary-fg)] border-[var(--primary)]'
-                          : 'bg-[var(--bg)] text-[var(--muted)] border-[var(--border)] hover:text-[var(--text)]'
-                      }`}
-                    >
-                      {st === 'TODO' ? 'Todo' : st === 'LEARNING' ? 'Learning' : 'Done'}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          <div className="space-y-1.5 pt-3 border-t border-[var(--border-subtle)]">
-            <label
-              htmlFor="study-notes"
-              className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]"
-            >
-              My Own Words (Notes)
-            </label>
-            <textarea
-              id="study-notes"
-              rows={6}
-              value={draftNote}
-              onChange={(e) => handleNoteChange(e.target.value)}
-              onFocus={() => {
-                noteFocusedRef.current = true;
-              }}
-              onBlur={() => {
-                noteFocusedRef.current = false;
-                if (noteTimerRef.current && activeKey) {
-                  window.clearTimeout(noteTimerRef.current);
-                  noteTimerRef.current = null;
-                  saveNote(activeKey, activeType, draftNote);
-                }
-              }}
-              placeholder="Summarize this answer in 2-4 sentences the way you'd say it live…"
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-xs text-[var(--text)] placeholder:text-[var(--placeholder)] leading-relaxed focus-ring resize-y"
-            />
-            <div className="text-[11px] text-[var(--muted)]">Auto-saved to cache &amp; synced</div>
-          </div>
-
-          {activeEntry?.question?.rubric && activeEntry.question.rubric.length > 0 && (
-            <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                Key Points Rubric
-              </div>
-              <div className="space-y-1.5">
-                {activeEntry.question.rubric.map((point, idx) => {
-                  const checked = (activeNote?.checklist ?? []).includes(idx);
-                  return (
-                    <label
-                      key={idx}
-                      className="flex items-start gap-2 text-xs text-[var(--muted)] hover:text-[var(--text)] cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleChecklist(idx)}
-                        className="mt-0.5 accent-[var(--primary)]"
-                      />
-                      <span className={checked ? 'line-through opacity-75' : ''}>{point}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {activeEntry?.question && (
-            <div className="pt-3 border-t border-[var(--border-subtle)] grid grid-cols-2 gap-2">
-              <Link
-                to="/recall"
-                className="focus-ring inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--primary)]"
-              >
-                <Layers size={13} />
-                Recall
-              </Link>
-              <Link
-                to={`/mock?item=${encodeURIComponent(activeEntry.question.questionId)}`}
-                className="focus-ring inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs font-medium text-[var(--text)] hover:border-[var(--primary)]"
-              >
-                <Timer size={13} />
-                Timed
-              </Link>
-            </div>
-          )}
-        </aside>
+        </main>
       </div>
     </div>
   );

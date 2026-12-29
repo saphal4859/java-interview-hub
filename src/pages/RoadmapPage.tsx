@@ -480,13 +480,7 @@ export function RoadmapPage() {
 
                                   <div className="flex-1 min-w-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                                     <Link
-                                      to={
-                                        c.defaultMode === 'DESIGN' || c.defaultMode === 'DSA'
-                                          ? `/mock?item=${encodeURIComponent(c.conceptId)}`
-                                          : `/study/${track.trackId}/${encodeURIComponent(
-                                              linked[0]?.questionId ?? c.conceptId,
-                                            )}`
-                                      }
+                                      to={`/study/${track.trackId}/${encodeURIComponent(c.conceptId)}`}
                                       className={`focus-ring text-xs leading-snug hover:text-[var(--primary)] transition ${
                                         status === 'MASTERED'
                                           ? 'text-[var(--muted)] line-through decoration-[var(--border)]'
@@ -503,11 +497,20 @@ export function RoadmapPage() {
                                           className="fill-[var(--warning)] text-[var(--warning)]"
                                         />
                                       )}
+                                      {(c.defaultMode === 'DESIGN' || c.defaultMode === 'DSA') && (
+                                        <Link
+                                          to={`/mock?item=${encodeURIComponent(c.conceptId)}`}
+                                          className="focus-ring px-1.5 py-0.5 rounded bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--primary)] text-[10px] font-medium"
+                                          title="Open Timed Mock"
+                                        >
+                                          Mock
+                                        </Link>
+                                      )}
                                       {linked.length > 0 && (
                                         <Link
-                                          to={`/study/${track.trackId}/${encodeURIComponent(linked[0].questionId)}`}
+                                          to={`/study/${track.trackId}/${encodeURIComponent(c.conceptId)}`}
                                           className="focus-ring px-1.5 py-0.5 rounded bg-[var(--primary-soft)] text-[var(--primary)] font-mono text-[10px] font-medium"
-                                          title="Open linked questions in Study Studio"
+                                          title="Open all questions for this topic"
                                         >
                                           {masteredQs}/{linked.length} Q
                                         </Link>
