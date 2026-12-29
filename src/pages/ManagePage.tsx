@@ -5,12 +5,11 @@ import {
   Download,
   LogOut,
   RefreshCw,
-  Table2,
   Upload,
   AlertCircle,
 } from 'lucide-react';
 import { useState } from 'react';
-import { postImportQuestions, postSetupSheet } from '../lib/api';
+import { postImportQuestions } from '../lib/api';
 import { QuestionInputSchema } from '../shared/schemas';
 import type { ImportResult } from '../shared/types';
 import { useApp } from '../store/AppContext';
@@ -63,33 +62,11 @@ export function ManagePage() {
     logout,
   } = useApp();
 
-  const [includeSamples, setIncludeSamples] = useState(false);
-  const [setupBusy, setSetupBusy] = useState(false);
-  const [setupMsg, setSetupMsg] = useState<string | null>(null);
-  const [setupErr, setSetupErr] = useState<string | null>(null);
-
   const [rawJson, setRawJson] = useState('');
   const [importMode, setImportMode] = useState<'skip' | 'upsert'>('skip');
   const [importBusy, setImportBusy] = useState(false);
   const [importRes, setImportRes] = useState<ImportResult | null>(null);
   const [importErr, setImportErr] = useState<string | null>(null);
-
-  const handleSetupSheet = async () => {
-    setSetupBusy(true);
-    setSetupMsg(null);
-    setSetupErr(null);
-    try {
-      const res = await postSetupSheet(includeSamples);
-      setSetupMsg(
-        `Sheet ready! Created tabs: ${res.createdTabs.length ? res.createdTabs.join(', ') : 'none (all existed)'}. Seeded ${res.seeded.tracks} tracks, ${res.seeded.concepts} concepts, ${res.seeded.questions} starter questions.`,
-      );
-      await refreshAfterImport();
-    } catch (err) {
-      setSetupErr(err instanceof Error ? err.message : 'Sheet setup failed');
-    } finally {
-      setSetupBusy(false);
-    }
-  };
 
   const runImport = async (dryRun: boolean) => {
     setImportErr(null);
@@ -181,7 +158,7 @@ export function ManagePage() {
       <header className="space-y-1">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Manage &amp; Sync</h1>
         <p className="text-xs text-[var(--muted)]">
-          Control Google Sheets synchronization, initialize fresh tabs, import question batches, or export backups.
+          Control Google Sheets synchronization, import question batches, or export backups.
         </p>
       </header>
 
@@ -269,45 +246,6 @@ export function ManagePage() {
             <span>{lastError}</span>
           </div>
         )}
-      </section>
-
-      {/* One-Time Sheet Setup */}
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
-        <div className="flex items-center gap-2">
-          <Table2 size={16} className="text-[var(--primary)]" />
-          <h2 className="text-sm font-semibold">One-Time Sheet Setup</h2>
-        </div>
-        <p className="text-xs text-[var(--muted)] leading-relaxed">
-          Idempotently creates the 6 fresh tabs (<code className="font-mono">Tracks</code>,{' '}
-          <code className="font-mono">Concepts</code>, <code className="font-mono">Questions</code>,{' '}
-          <code className="font-mono">Progress</code>, <code className="font-mono">Notes</code>,{' '}
-          <code className="font-mono">Sessions</code>) with frozen headers and seeds the{' '}
-          {tracks.length} tracks &amp; {concepts.length} concepts when empty. Existing tabs and rows are never deleted.
-        </p>
-        <label className="flex items-center gap-2 text-xs text-[var(--text)] cursor-pointer">
-          <input
-            type="checkbox"
-            checked={includeSamples}
-            onChange={(e) => setIncludeSamples(e.target.checked)}
-            className="accent-[var(--primary)]"
-          />
-          <span>Also seed 8 starter sample questions (tagged STARTER-SAMPLE) if Questions is empty</span>
-        </label>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={isPreviewMode || setupBusy}
-            onClick={() => void handleSetupSheet()}
-            className="focus-ring px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold disabled:opacity-40"
-          >
-            {setupBusy ? 'Initializing Sheet…' : 'Initialize Google Sheet'}
-          </button>
-          {isPreviewMode && (
-            <span className="text-xs text-[var(--muted)]">Available once Google Sheets env vars are configured.</span>
-          )}
-        </div>
-        {setupMsg && <div className="text-xs text-[var(--success)] font-medium">{setupMsg}</div>}
-        {setupErr && <div className="text-xs text-[var(--danger)]">{setupErr}</div>}
       </section>
 
       {/* Bulk JSON Question Import */}
