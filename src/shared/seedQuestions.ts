@@ -56,6 +56,7 @@ import { THREAD_INTERRUPTION_QUESTIONS } from './content/threadInterruptionQuest
 import { THREAD_LIFECYCLE_QUESTIONS } from './content/threadLifecycleQuestions.js';
 import { THREAD_LOCAL_QUESTIONS } from './content/threadLocalQuestions.js';
 import { THREAD_METHODS_QUESTIONS } from './content/threadMethodsQuestions.js';
+import { THREAD_POOL_EXECUTOR_QUESTIONS } from './content/threadPoolExecutorQuestions.js';
 import { THREAD_WAIT_NOTIFY_QUESTIONS } from './content/threadWaitNotifyQuestions.js';
 import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
 import { VOLATILE_KEYWORD_QUESTIONS } from './content/volatileKeywordQuestions.js';
@@ -124,5 +125,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...EXECUTOR_SERVICE_QUESTIONS,
   ...RUNNABLE_CALLABLE_QUESTIONS,
   ...FUTURE_LIMITATIONS_QUESTIONS,
+  ...THREAD_POOL_EXECUTOR_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
