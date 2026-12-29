@@ -101,7 +101,7 @@ import { VOLATILE_KEYWORD_QUESTIONS } from './content/volatileKeywordQuestions.j
 import { WRAPPER_QUESTIONS } from './content/wrapperQuestions.js';
 import type { Question } from './types.js';
 
-export const SEED_QUESTIONS: Question[] = [
+const RAW_SEED_QUESTIONS: Question[] = [
   ...OOP_QUESTIONS,
   ...SOLID_QUESTIONS,
   ...PBV_QUESTIONS,
@@ -204,3 +204,14 @@ export const SEED_QUESTIONS: Question[] = [
   ...REST_API_DEVELOPMENT_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
+
+/** Ensure every Scenario-prefixed question carries the 'Scenario' tag for UI filtering, badges, and Sheet sync. */
+export const SEED_QUESTIONS: Question[] = RAW_SEED_QUESTIONS.map((item) => {
+  const isScenario =
+    item.tags.some((t) => t.toLowerCase() === 'scenario') ||
+    /^\s*scenario\s*:/i.test(item.question);
+  if (isScenario && !item.tags.some((t) => t.toLowerCase() === 'scenario')) {
+    return { ...item, tags: ['Scenario', ...item.tags] };
+  }
+  return item;
+});
