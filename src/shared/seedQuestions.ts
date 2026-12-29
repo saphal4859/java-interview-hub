@@ -19,6 +19,7 @@ import { HASHSET_INTERNAL_QUESTIONS } from './content/hashSetInternalQuestions.j
 import { HEAP_VS_STACK_QUESTIONS } from './content/heapVsStackQuestions.js';
 import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
+import { JMM_HAPPENS_BEFORE_QUESTIONS } from './content/jmmHappensBeforeQuestions.js';
 import { JVM_ARCHITECTURE_QUESTIONS } from './content/jvmArchitectureQuestions.js';
 import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
 import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
@@ -88,5 +89,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...THREAD_WAIT_NOTIFY_QUESTIONS,
   ...PRODUCER_CONSUMER_QUESTIONS,
   ...SPURIOUS_WAKEUPS_QUESTIONS,
+  ...JMM_HAPPENS_BEFORE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
