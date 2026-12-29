@@ -1,3 +1,4 @@
+import { ARRAYLIST_LINKEDLIST_QUESTIONS } from './content/arrayListLinkedListQuestions.js';
 import { CHECKED_UNCHECKED_QUESTIONS } from './content/checkedUncheckedQuestions.js';
 import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1.js';
 import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2.js';
@@ -26,5 +27,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...CHECKED_UNCHECKED_QUESTIONS,
   ...COLLECTIONS_FRAMEWORK_PART1,
   ...COLLECTIONS_FRAMEWORK_PART2,
+  ...ARRAYLIST_LINKEDLIST_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
