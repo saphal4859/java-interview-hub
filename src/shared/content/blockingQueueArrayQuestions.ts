@@ -1206,9 +1206,22 @@ ABQ cap=500, boundedLBQ cap=500
     mentalModel:
       'Unlike `offer()` (returns `false`) and `put()` (blocks), **`add()` throws `IllegalStateException("Queue full")`** immediately!',
     answerMarkdown: '`add()` throws **`IllegalStateException`** immediately when the queue is full.',
-    codeSnippet: `BlockingQueue<String> q = new ArrayBlockingQueue<>(1);
-q.add("A"); // OK (1/1)
-q.add("B"); // Throws java.lang.IllegalStateException: Queue full`,
+    codeSnippet: `// Comparing all 3 insert methods when queue is FULL (capacity = 1):
+BlockingQueue<String> q = new ArrayBlockingQueue<>(1);
+q.add("A"); // OK (1/1 — queue is now FULL!)
+
+// 1. add(): fails LOUDLY -> throws IllegalStateException immediately!
+try {
+    q.add("B");
+} catch (IllegalStateException ex) {
+    System.out.println("add() threw: " + ex.getMessage()); // "Queue full"
+}
+
+// 2. offer(): fails GRACEFULLY -> returns false immediately (non-blocking)
+System.out.println("offer() returned: " + q.offer("B")); // false
+
+// 3. put(): blocks indefinitely until a consumer calls take()/poll()
+// q.put("B"); // Parks in WAITING state!`,
     options: [
       { id: 'A', text: 'Blocks until space becomes available' },
       { id: 'B', text: 'Returns false silently' },
@@ -1228,11 +1241,21 @@ q.add("B"); // Throws java.lang.IllegalStateException: Queue full`,
     mentalModel:
       'Separating **`notEmpty`** (consumers) and **`notFull`** (producers) lets `put()` wake **only a consumer** (`notEmpty.signal()`) and `take()` wake **only a producer** (`notFull.signal()`) — preventing wasted wakeups and missed-signal deadlocks!',
     answerMarkdown: 'So `put()` can wake **only a waiting consumer** (`notEmpty.signal()`) and `take()` can wake **only a waiting producer** (`notFull.signal()`).',
-    codeSnippet: `// Inside ArrayBlockingQueue:
-// - Full queue: producers wait on notFull.await()
-// - Empty queue: consumers wait on notEmpty.await()
-// - After enqueue -> notEmpty.signal() (never wakes another producer!)
-// - After dequeue -> notFull.signal()  (never wakes another consumer!)`,
+    codeSnippet: `// Inside JDK ArrayBlockingQueue (1 shared ReentrantLock, 2 separate Conditions):
+final ReentrantLock lock = new ReentrantLock(fair);
+private final Condition notEmpty = lock.newCondition(); // Consumers sleep here!
+private final Condition notFull  = lock.newCondition(); // Producers sleep here!
+
+// In enqueue(x) [called by put()]:
+//   items[putIndex] = x;
+//   count++;
+//   notEmpty.signal(); // Wakes EXACTLY 1 waiting CONSUMER (never wakes another producer!)
+
+// In dequeue() [called by take()]:
+//   E x = (E) items[takeIndex];
+//   items[takeIndex] = null;
+//   count--;
+//   notFull.signal();  // Wakes EXACTLY 1 waiting PRODUCER (never wakes another consumer!)`,
     options: [
       { id: 'A', text: 'To allow two threads to mutate the array simultaneously without locking' },
       { id: 'B', text: 'To wake only the opposite role (producer wakes consumer, consumer wakes producer)' },
@@ -1252,8 +1275,21 @@ q.add("B"); // Throws java.lang.IllegalStateException: Queue full`,
     mentalModel:
       'Every `BlockingQueue` rejects `null` immediately with **`NullPointerException`** because `poll()` and `peek()` return `null` to signify an empty queue.',
     answerMarkdown: 'It immediately throws **`NullPointerException`**.',
-    codeSnippet: `BlockingQueue<String> q = new ArrayBlockingQueue<>(5);
-q.put(null); // Throws java.lang.NullPointerException immediately!`,
+    codeSnippet: `// ALL BlockingQueue implementations forbid null elements!
+BlockingQueue<String> q = new ArrayBlockingQueue<>(5);
+
+// Why? Because poll() / peek() return null to mean "queue is EMPTY (or timed out)"!
+try {
+    q.put(null); // Immediately throws java.lang.NullPointerException!
+} catch (NullPointerException ex) {
+    System.out.println("put(null) rejected with NullPointerException!");
+}
+
+// Workaround when "absence" is a valid value: wrap in Optional<T>
+BlockingQueue<Optional<String>> safe = new ArrayBlockingQueue<>(5);
+safe.put(Optional.empty());
+System.out.println("1st poll: " + safe.poll()); // Optional.empty (NOT an empty queue!)
+System.out.println("2nd poll: " + safe.poll()); // null (queue is truly EMPTY!)`,
     options: [
       { id: 'A', text: 'Stores null at the tail normally' },
       { id: 'B', text: 'Silently ignores the call and returns' },
@@ -1273,11 +1309,19 @@ q.put(null); // Throws java.lang.NullPointerException immediately!`,
     mentalModel:
       '**`ArrayBlockingQueue`** uses **1 `ReentrantLock`** shared by both `put` and `take`. **`LinkedBlockingQueue`** uses **2 separate locks** (`putLock` and `takeLock`) so producers and consumers can operate concurrently!',
     answerMarkdown: '`ArrayBlockingQueue` uses **1 lock**; `LinkedBlockingQueue` uses **2 separate locks** (`putLock` and `takeLock`).',
-    codeSnippet: `// ArrayBlockingQueue: 1 lock -> put and take cannot overlap inside the queue
-//   final ReentrantLock lock;
-// LinkedBlockingQueue: 2 locks -> put and take CAN run in parallel!
-//   private final ReentrantLock takeLock = new ReentrantLock();
-//   private final ReentrantLock putLock  = new ReentrantLock();`,
+    codeSnippet: `// 1. ArrayBlockingQueue: 1 SINGLE ReentrantLock shared by put() AND take()
+//    -> Producer and consumer CANNOT mutate the queue at the same instant
+//    -> Pre-allocated circular Object[] (zero Node GC churn), supports fair=true
+//    final ReentrantLock lock;
+
+// 2. LinkedBlockingQueue: 2 SEPARATE ReentrantLocks (putLock + takeLock)
+//    -> Producer (tail) and consumer (head) CAN run IN PARALLEL on different cores!
+//    -> AtomicInteger count bridges both locks safely
+//    private final ReentrantLock takeLock = new ReentrantLock();
+//    private final ReentrantLock putLock  = new ReentrantLock();
+//    private final AtomicInteger count    = new AtomicInteger();
+
+// Always pass an explicit capacity to LinkedBlockingQueue<> to avoid OOM!`,
     options: [
       { id: 'A', text: 'ArrayBlockingQueue uses 2 locks; LinkedBlockingQueue uses 1 lock' },
       { id: 'B', text: 'ArrayBlockingQueue uses 1 lock; LinkedBlockingQueue uses 2 locks (putLock & takeLock)' },

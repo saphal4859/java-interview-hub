@@ -1083,9 +1083,21 @@ bufferedPool queue cap: 100
     mentalModel:
       'Because `SynchronousQueue` has **zero storage**, `offer()` succeeds **only** if a consumer is already waiting at `take()`/`poll()`. Otherwise it returns **`false`** immediately!',
     answerMarkdown: 'It immediately returns **`false`** because there is no buffer and no waiting consumer.',
-    codeSnippet: `SynchronousQueue<String> sq = new SynchronousQueue<>();
-boolean ok = sq.offer("task"); // No consumer waiting -> returns false immediately!
-System.out.println(ok);        // false`,
+    codeSnippet: `SynchronousQueue<String> sq = new SynchronousQueue<>(); // Capacity == 0 (no buffer!)
+
+// 1. NO consumer waiting -> offer() returns FALSE immediately!
+System.out.println("No consumer: " + sq.offer("task")); // false
+
+// 2. Consumer waiting -> offer() succeeds IMMEDIATELY via direct handoff!
+Thread consumer = new Thread(() -> {
+    try {
+        System.out.println("Consumer received: " + sq.take());
+    } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+});
+consumer.start();
+Thread.sleep(50); // Ensure consumer is waiting in take()
+System.out.println("With consumer: " + sq.offer("task")); // true!
+consumer.join();`,
     options: [
       { id: 'A', text: 'true (stores the task in an internal buffer)' },
       { id: 'B', text: 'false' },
@@ -1105,10 +1117,16 @@ System.out.println(ok);        // false`,
     mentalModel:
       'Non-fair (`false`, default) uses a lock-free **LIFO `TransferStack`**. Fair (`true`) uses a lock-free **FIFO `TransferQueue`**.',
     answerMarkdown: 'Non-fair uses **`TransferStack` (LIFO)**; fair uses **`TransferQueue` (FIFO)**.',
-    codeSnippet: `// Inside JDK SynchronousQueue constructor:
-// public SynchronousQueue(boolean fair) {
-//     transferer = fair ? new TransferQueue<E>() : new TransferStack<E>();
-// }`,
+    codeSnippet: `// Inside JDK SynchronousQueue constructor (both modes are LOCK-FREE CAS!):
+//
+//   public SynchronousQueue(boolean fair) {
+//       transferer = fair ? new TransferQueue<E>()  // FIFO: oldest waiter served first
+//                         : new TransferStack<E>(); // LIFO: newest waiter (warm CPU cache!)
+//   }
+//
+// Default constructor new SynchronousQueue<>() passes fair = false:
+//   -> Uses TransferStack (LIFO) for higher throughput
+//   -> Pass true for TransferQueue (FIFO) when preventing starvation matters!`,
     options: [
       { id: 'A', text: 'ReentrantLock for unfair and synchronized for fair' },
       { id: 'B', text: 'TransferStack (LIFO) for unfair and TransferQueue (FIFO) for fair' },
@@ -1128,8 +1146,16 @@ System.out.println(ok);        // false`,
     mentalModel:
       'The no-arg `new LinkedBlockingQueue<>()` calls `this(Integer.MAX_VALUE)` (~2.14 billion elements) — effectively **unbounded** and an OOM trap!',
     answerMarkdown: 'It defaults to **`Integer.MAX_VALUE`** (2,147,483,647).',
-    codeSnippet: `BlockingQueue<String> lbq = new LinkedBlockingQueue<>();
-System.out.println(lbq.remainingCapacity()); // 2147483647 (Integer.MAX_VALUE)!`,
+    codeSnippet: `// DANGEROUS default: calls this(Integer.MAX_VALUE) (~2.14 billion elements)!
+BlockingQueue<String> unbounded = new LinkedBlockingQueue<>();
+System.out.println("Default cap: " + unbounded.remainingCapacity()); // 2147483647!
+
+// Problem: put() practically never blocks, ThreadPoolExecutor maximumPoolSize is ignored,
+// and slow consumers silently accumulate tasks until OutOfMemoryError!
+
+// PRODUCTION-SAFE: ALWAYS pass an explicit bound!
+BlockingQueue<String> bounded = new LinkedBlockingQueue<>(500);
+System.out.println("Bounded cap: " + bounded.remainingCapacity());   // 500`,
     options: [
       { id: 'A', text: '10' },
       { id: 'B', text: '16' },
@@ -1149,9 +1175,19 @@ System.out.println(lbq.remainingCapacity()); // 2147483647 (Integer.MAX_VALUE)!`
     mentalModel:
       '`newCachedThreadPool()` uses **`SynchronousQueue`** (direct handoff → spawns threads immediately up to `Integer.MAX_VALUE`). `newFixedThreadPool()` uses an **unbounded `LinkedBlockingQueue`**. ',
     answerMarkdown: '`newCachedThreadPool()` uses **`SynchronousQueue`**; `newFixedThreadPool()` uses **`LinkedBlockingQueue`** (unbounded).',
-    codeSnippet: `// JDK Executors factory definitions:
-// newCachedThreadPool() -> new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60L, SECONDS, new SynchronousQueue<>())
-// newFixedThreadPool(n) -> new ThreadPoolExecutor(n, n, 0L, MILLISECONDS, new LinkedBlockingQueue<>())`,
+    codeSnippet: `// Exact JDK Executors factory definitions:
+//
+// 1. Executors.newCachedThreadPool():
+//      new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60L, TimeUnit.SECONDS,
+//                             new SynchronousQueue<>())
+//    -> Direct handoff, spawns unlimited threads under spike! (OOM / thread exhaustion risk)
+//
+// 2. Executors.newFixedThreadPool(n):
+//      new ThreadPoolExecutor(n, n, 0L, TimeUnit.MILLISECONDS,
+//                             new LinkedBlockingQueue<>())
+//    -> Fixed thread count, UNBOUNDED queue! (Heap OOM risk under slow consumers)
+//
+// Production habit: construct ThreadPoolExecutor directly with bounded queue & max threads!`,
     options: [
       { id: 'A', text: 'ArrayBlockingQueue and PriorityBlockingQueue' },
       { id: 'B', text: 'SynchronousQueue and LinkedBlockingQueue' },

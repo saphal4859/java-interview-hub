@@ -198,14 +198,18 @@ class HappensBeforeDemo {
     ].join('\n'),
     codeSnippet: `// Quick visual cheat-sheet of the 4 most-used cross-thread happens-before edges:
 int config = 0;
-config = 8080;                      // [Thread Start Rule]: visible inside worker!
+config = 8080;                      // Written in main BEFORE worker.start()
+
+// 1. Thread Start Rule: everything before start() is visible inside worker!
 Thread worker = new Thread(() -> {
-    System.out.println(config);     // Guaranteed 8080!
+    System.out.println("Worker sees: " + config); // GUARANTEED 8080!
     config = 9090;
 });
 worker.start();
-worker.join();                      // [Thread Termination Rule]: visible in main!
-System.out.println(config);         // Guaranteed 9090!`,
+
+// 2. Thread Termination Rule: everything in worker is visible after join() returns!
+worker.join();
+System.out.println("Main sees:   " + config);     // GUARANTEED 9090!`,
     rubric: ['Lists all 8 standard JMM happens-before rules accurately'],
     tags: ['Happens-Before', 'Rules', 'JMM'],
   }),
@@ -265,12 +269,12 @@ class ConfigHolder {
     ].join('\n'),
     codeSnippet: `// Proof that volatile gives VISIBILITY + ORDERING, NOT compound ATOMICITY:
 class CounterCompare {
-    volatile int volatileCount = 0;       // count++ is 3 steps: READ -> ADD 1 -> WRITE (RACE!)
-    AtomicInteger atomicCount = new AtomicInteger(0); // Single indivisible CAS!
+    volatile int volatileCount = 0;                  // ++ is 3 steps: READ -> +1 -> WRITE (RACE!)
+    AtomicInteger atomicCount = new AtomicInteger(0); // Single indivisible hardware CAS!
 
     void incrementBoth() {
-        volatileCount++;             // UNSAFE: 2 threads running 1000x each can end at ~1400!
-        atomicCount.incrementAndGet(); // SAFE: ALWAYS ends at exactly 2000!
+        volatileCount++;               // UNSAFE: 2 threads x 1,000 often ends at ~1,400!
+        atomicCount.incrementAndGet(); // SAFE:   2 threads x 1,000 ALWAYS ends at 2,000!
     }
 }`,
     rubric: ['Clearly defines all 3 pillars', 'Maps volatile vs Atomic* vs synchronized accurately'],
@@ -325,17 +329,17 @@ map.putIfAbsent("user1", 100);`,
       '2. **`synchronized` / `ReentrantLock`** — best for compound logic or multiple related variables.',
       '3. **`Atomic*` classes** — lock-free CAS with built-in volatile visibility.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT volatile/lock (STALE READ):
-private boolean stopRequested = false;
+    codeSnippet: `// WITHOUT volatile or lock: Core 2 may cache "stopRequested" in a CPU register FOREVER!
+// private boolean stopRequested = false;
 
-// WITH volatile (JMM Volatile Rule establishes happens-before edge!):
+// WITH volatile: JMM Volatile Rule creates a happens-before edge!
 private volatile boolean stopRequested = false;
 
-// Thread A:
-stopRequested = true;            // Store-Release -> flushes to Main Memory
+// Thread A (Core 1):
+stopRequested = true;        // Store-Release barrier -> flushes to coherent Main Memory
 
-// Thread B:
-while (!stopRequested) {         // Load-Acquire -> ALWAYS reads fresh value!
+// Thread B (Core 2):
+while (!stopRequested) {     // Load-Acquire barrier -> refreshes & ALWAYS sees true!
     doWork();
 }`,
     rubric: ['Identifies CPU caching & JIT hoisting', 'Maps volatile, synchronized, and Atomic* fixes'],
@@ -359,15 +363,15 @@ while (!stopRequested) {         // Load-Acquire -> ALWAYS reads fresh value!
       '- **Crucial requirement:** Both threads **MUST synchronize on the exact same monitor object `M`**!',
     ].join('\n'),
     codeSnippet: `final Object M = new Object();
-int x = 0; // Plain (non-volatile) variable!
+int x = 0; // Plain (non-volatile) field!
 
 // Thread A:
 synchronized (M) {
-    x = 42;            // (1) Program order -> before unlock(M)
-}                      // (2) unlock(M) happens-before Thread B's lock(M)
+    x = 42;             // (1) Program Order: x=42 happens-before unlock(M)
+}                       // (2) Monitor Lock Rule: unlock(M) happens-before Thread B's lock(M)
 
-// Thread B (acquires M AFTER Thread A released M):
-synchronized (M) {     // (3) lock(M) refreshes memory!
+// Thread B (acquires THE EXACT SAME monitor M afterward):
+synchronized (M) {      // (3) Load-Acquire refreshes Main Memory!
     System.out.println("x = " + x); // (4) GUARANTEED 42 by Transitivity!
 }`,
     rubric: ['Proves visibility via Program Order + Monitor Lock + Transitivity', 'Specifies same monitor object M'],
@@ -424,11 +428,17 @@ class DataRaceExample {
       { id: 'D', text: 'Causes a compile-time error.' },
     ],
     correctAnswers: ['A'],
-    codeSnippet: `int x = 0;               // plain
-volatile boolean ready;  // memory barrier anchor
+    codeSnippet: `// "Piggybacking" plain fields onto a volatile happens-before edge:
+int x = 0;                 // NOT volatile!
+volatile boolean ready;    // Memory barrier anchor!
 
-// Thread A:  x = 42;  ->  ready = true;
-// Thread B:  while (!ready) {}  ->  println(x);  // ALWAYS 42!`,
+// Thread A:
+//   x = 42;               (1) Program Order -> hb (2)
+//   ready = true;         (2) Volatile write -> hb (3)
+
+// Thread B:
+//   while (!ready) {}     (3) Volatile read sees true -> hb (4)
+//   System.out.println(x); (4) GUARANTEED to print 42 by Transitivity!`,
     rubric: ['Applies volatile piggybacking / transitivity correctly'],
     tags: ['MCQ', 'Happens-Before', 'Piggybacking'],
   }),
@@ -449,9 +459,18 @@ volatile boolean ready;  // memory barrier anchor
       { id: 'D', text: 'Only on 64-bit JVMs.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// NO happens-before edge (different monitors!):
-synchronized (lockA) { sharedVar = 99; }
-synchronized (lockB) { System.out.println(sharedVar); } // Might print 0!`,
+    codeSnippet: `final Object lockA = new Object();
+final Object lockB = new Object();
+int sharedVar = 0;
+
+// NO happens-before edge because lockA != lockB!
+// Monitor Lock Rule requires BOTH threads to use the EXACT SAME monitor object!
+synchronized (lockA) {
+    sharedVar = 99;
+}
+synchronized (lockB) {
+    System.out.println(sharedVar); // NO visibility guarantee — might still print 0!
+}`,
     rubric: ['Knows Monitor Lock Rule requires same monitor instance'],
     tags: ['MCQ', 'Monitor Lock Rule', 'Trap'],
   }),
@@ -473,12 +492,14 @@ synchronized (lockB) { System.out.println(sharedVar); } // Might print 0!`,
     ],
     correctAnswers: ['B'],
     codeSnippet: `final class SafePoint {
-    final int x; // JMM freeze barrier at constructor exit!
+    final int x; // JMM "final-field freeze" barrier at constructor exit!
     final int y;
+
     SafePoint(int x, int y) {
         this.x = x;
         this.y = y;
-        // Do NOT escape "this" here (e.g., don't start a thread or register listener with "this")!
+        // CRITICAL: Do NOT leak "this" here (e.g., no starting threads or registering listeners)!
+        // As long as "this" does not escape, ALL threads see (x, y) initialized even without volatile!
     }
 }`,
     rubric: ['Understands JMM final-field freeze guarantee and no-escape rule'],
@@ -501,8 +522,12 @@ synchronized (lockB) { System.out.println(sharedVar); } // Might print 0!`,
       { id: 'D', text: 'It is always guaranteed atomic even without volatile.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// FIX word tearing on 64-bit fields (all JVMs):
-private volatile long timestamp; // Guaranteed atomic 64-bit read/write + visibility!`,
+    codeSnippet: `// On 32-bit JVMs, a plain (non-volatile) 64-bit long/double can split into
+// TWO 32-bit operations (word tearing -> reader sees half-old, half-new garbage!).
+private long unsafeTimestamp;
+
+// FIX: declaring volatile guarantees atomic 64-bit read/write + visibility on ALL JVMs!
+private volatile long safeTimestamp;`,
     rubric: ['Identifies word tearing for non-volatile long/double'],
     tags: ['MCQ', 'Word Tearing', 'volatile'],
   }),

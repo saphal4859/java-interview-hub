@@ -267,17 +267,22 @@ System.out.println(apiCall.join()); // Output after ~1s: timeout-fallback`,
       '| **`orTimeout(t, unit)`** | Completes exceptionally with **`TimeoutException`** | Normal stages skipped; goes to `exceptionally`/`handle` | Critical API where caller must know it timed out |',
       '| **`completeOnTimeout(val, t, unit)`** | Completes **normally** with **`val`** | Normal stages continue using `val` | Optional/degradable feature with safe default |',
     ].join('\n'),
-    codeSnippet: `// 1. orTimeout: timeout triggers TimeoutException -> handled explicitly
+    codeSnippet: `// 1. orTimeout(t, unit): FAILS with TimeoutException when deadline expires
+//    -> Use when callers MUST know the call timed out (retry, alert, HTTP 504)
 CompletableFuture<String> strict = CompletableFuture
     .supplyAsync(() -> { sleep(3000); return "ok"; }, ioPool)
-    .orTimeout(500, TimeUnit.MILLISECONDS); // Fails with TimeoutException!
+    .orTimeout(500, TimeUnit.MILLISECONDS)
+    .exceptionally(ex -> "handled-timeout: " + ex.getClass().getSimpleName());
 
-// 2. completeOnTimeout: timeout resolves cleanly to default value
+// 2. completeOnTimeout(defaultVal, t, unit): SUCCEEDS normally with defaultVal!
+//    -> Downstream thenApply() keeps running cleanly using the fallback value
 CompletableFuture<List<String>> recs = CompletableFuture
     .supplyAsync(() -> { sleep(3000); return List.of("ItemA"); }, ioPool)
-    .completeOnTimeout(List.of(), 500, TimeUnit.MILLISECONDS);
+    .completeOnTimeout(List.of("Popular-Default"), 500, TimeUnit.MILLISECONDS)
+    .thenApply(list -> "Recs=" + list);
 
-System.out.println("Recs: " + recs.join()); // Output after ~500ms: Recs: []`,
+System.out.println(strict.join()); // handled-timeout: TimeoutException
+System.out.println(recs.join());   // Recs=[Popular-Default]`,
     rubric: [
       'Contrasts TimeoutException vs default normal value',
       'Explains downstream pipeline behavior for each',
@@ -468,14 +473,25 @@ CompletableFuture<String> observable = CompletableFuture
       '- **Local recovery:** Place `exceptionally()` / `handle()` immediately after **Stage 2** so Stages 3–5 still execute using the recovered value.',
       '- **Global recovery:** Place `exceptionally()` / `handle()` after **Stage 5** to fail fast and skip unnecessary downstream work.',
     ].join('\n'),
-    codeSnippet: `String out = CompletableFuture.supplyAsync(() -> "S1")
+    codeSnippet: `// Option A: Local recovery right after Stage 2 -> Stages 3, 4, 5 STILL RUN!
+String localRecovered = CompletableFuture.supplyAsync(() -> "S1")
     .thenApply(s -> { throw new RuntimeException("S2 failed"); }) // Stage 2 fails!
-    .exceptionally(ex -> "S2-recovered")                         // Local recovery!
+    .exceptionally(ex -> "S2-recovered")                         // Switches back to success track!
     .thenApply(s -> s + " -> S3")                                // Runs!
     .thenApply(s -> s + " -> S4")                                // Runs!
     .thenApply(s -> s + " -> S5")                                // Runs!
     .join();
-System.out.println(out); // "S2-recovered -> S3 -> S4 -> S5"`,
+System.out.println("Local:  " + localRecovered); // S2-recovered -> S3 -> S4 -> S5
+
+// Option B: Trailing recovery after Stage 5 -> Stages 3, 4, 5 are ALL SKIPPED!
+String globalRecovered = CompletableFuture.supplyAsync(() -> "S1")
+    .thenApply(s -> { throw new RuntimeException("S2 failed"); })
+    .thenApply(s -> s + " -> S3") // SKIPPED!
+    .thenApply(s -> s + " -> S4") // SKIPPED!
+    .thenApply(s -> s + " -> S5") // SKIPPED!
+    .exceptionally(ex -> "ABORTED-FALLBACK")
+    .join();
+System.out.println("Global: " + globalRecovered); // ABORTED-FALLBACK`,
     rubric: [
       'States stages 3-5 are skipped if unhandled',
       'Shows placement difference between local recovery (after S2) and global recovery (after S5)',

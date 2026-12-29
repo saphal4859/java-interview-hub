@@ -144,16 +144,19 @@ public void execute(Runnable command) {
       '- **`keepAliveTime`:** Idle timeout before excess threads (`> corePoolSize`) exit and free memory/stack space.',
     ].join('\n'),
     codeSnippet: `ThreadPoolExecutor pool = new ThreadPoolExecutor(
-    4,                     // corePoolSize: 4 steady-state workers kept alive
-    12,                    // maximumPoolSize: up to 8 extra burst workers (12 - 4)
+    4,                     // corePoolSize: baseline workers kept alive (even when idle)
+    12,                    // maximumPoolSize: hard cap = 4 core + 8 temporary burst workers
     30, TimeUnit.SECONDS,  // keepAliveTime: idle burst workers exit after 30s
     new ArrayBlockingQueue<>(50)
 );
 
-// Warm up core threads immediately at startup (optional, avoids cold-start latency):
+// Core threads are created LAZILY as tasks arrive:
+System.out.println("Before prestart: " + pool.getPoolSize()); // 0
+
+// Optional warmup to avoid cold-start latency on first requests:
 int started = pool.prestartAllCoreThreads();
-System.out.println("Prestarted core threads: " + started); // 4
-System.out.println("Active pool size: " + pool.getPoolSize()); // 4`,
+System.out.println("Prestarted core threads: " + started);    // 4
+System.out.println("After prestart:  " + pool.getPoolSize()); // 4`,
     rubric: [
       'Defines corePoolSize accurately including lazy creation',
       'Defines maximumPoolSize as core + burst ceiling',
@@ -290,13 +293,19 @@ BlockingQueue<Runnable> priority = new PriorityBlockingQueue<>();
       '- **Idle behavior:** Core threads block indefinitely on `workQueue.take()` (unless `allowCoreThreadTimeOut(true)`). Non-core threads block on `workQueue.poll(keepAliveTime)` and exit when idle.',
       '- **JDK nuance:** Threads are **not permanently tagged** as core or non-core — whichever thread times out first shrinks `workerCount` back down to `corePoolSize`.',
     ].join('\n'),
-    codeSnippet: `// Inside JDK ThreadPoolExecutor.getTask():
+    codeSnippet: `// Inside JDK ThreadPoolExecutor.getTask() — NO permanent "core" flag exists on Worker!
+// On every loop iteration after finishing a task, the worker checks current headcount:
 boolean timed = allowCoreThreadTimeOut || wc > corePoolSize;
 
-// Non-core (or timed core) waits at most keepAliveTime, then exits -> returns null:
-Runnable r = timed
+// - If timed == true  (excess worker OR allowCoreThreadTimeOut enabled):
+//     waits at most keepAliveTime via poll(), returns null & exits if idle!
+// - If timed == false (baseline core worker):
+//     blocks indefinitely via take() waiting for the next task!
+Runnable nextTask = timed
     ? workQueue.poll(keepAliveTime, TimeUnit.NANOSECONDS)
-    : workQueue.take(); // Core thread sleeps indefinitely waiting for work`,
+    : workQueue.take();
+
+// Whichever worker times out first reduces workerCount back toward corePoolSize.`,
     rubric: [
       'Contrasts creation trigger (below core vs full queue)',
       'Contrasts idle lifetime (take vs poll with keepAliveTime)',
@@ -406,12 +415,15 @@ System.out.printf("cores=%d -> CPU pool=%d, IO formula=%d, clamped=%d%n",
     30, TimeUnit.SECONDS, // MUST be > 0 when allowCoreThreadTimeOut(true)!
     new ArrayBlockingQueue<>(50)
 );
-pool.allowCoreThreadTimeOut(true);
+pool.allowCoreThreadTimeOut(true); // Core threads now expire after 30s idle too!
 
 pool.execute(() -> System.out.println("Bursty job ran"));
 // Immediately after: poolSize == 1
 // After 30s of zero new tasks: poolSize shrinks to 0 (frees thread stack RAM)!
-// Note: setting keepAliveTime = 0 with allowCoreThreadTimeOut(true) throws IllegalArgumentException!`,
+
+// GOTCHA: passing keepAliveTime == 0 with allowCoreThreadTimeOut(true):
+//   -> Throws IllegalArgumentException("Core threads must have nonzero keep alive times")!
+// Trade-off: saves idle RAM vs slight cold-start latency when traffic returns.`,
     rubric: [
       'Contrasts default (stay alive forever) vs true (shrink to 0 after keepAliveTime)',
       'Mentions IllegalArgumentException if keepAliveTime is 0',
@@ -506,17 +518,20 @@ System.out.printf("accepted=%d (active=%d + queued=%d), rejected=%d%n",
       '  - Whether tasks have tiny hidden blocking phases (e.g., logging, locking).',
       '  - Queue bound tuned to acceptable **tail latency (p99)** instead of massive buffering.',
     ].join('\n'),
-    codeSnippet: `int cores = Runtime.getRuntime().availableProcessors(); // 8 in container
+    codeSnippet: `int cores = Runtime.getRuntime().availableProcessors(); // 8 in container (Java 17+ respects cgroups)
 
-// Pure CPU-bound pool: fixed size, bounded queue to avoid unbounded tail latency
+// Pure CPU-bound pool: core == max == cores + 1 (minimizes context switching & cache thrashing)
 ThreadPoolExecutor cpuPool = new ThreadPoolExecutor(
     cores + 1, cores + 1,
     0L, TimeUnit.SECONDS,
-    new ArrayBlockingQueue<>(100), // Small bound: fail fast instead of stalling
+    new ArrayBlockingQueue<>(100), // Small bound: fail fast instead of stalling p99 tail latency
     new NamedThreadFactory("cpu-compute", false),
     new ThreadPoolExecutor.AbortPolicy()
 );
-// Compare: 9 threads vs 64 threads -> 9 threads typically wins on BOTH throughput and p99!`,
+
+// Example trade-off on 8 cores:
+//   9 threads  -> high CPU utilization, minimal context switching, sharp p99 latency
+//   64 threads -> excessive context switches & L1/L2 cache misses -> SLOWER overall!`,
     rubric: [
       'Chooses 8 or 9 as initial size',
       'Explains context switching and cache thrashing penalty',

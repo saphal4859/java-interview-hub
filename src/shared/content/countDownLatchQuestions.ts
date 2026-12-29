@@ -136,12 +136,30 @@ protected boolean tryReleaseShared(int releases) {
     ].join('\n'),
     codeSnippet: `CountDownLatch latch = new CountDownLatch(2);
 
-pool.execute(() -> { doStep1(); latch.countDown(); }); // Returns immediately
-pool.execute(() -> { doStep2(); latch.countDown(); }); // Returns immediately
+// Workers call countDown() when done -> NEVER blocks the worker!
+pool.execute(() -> {
+    try {
+        loadUserCache();
+    } finally {
+        latch.countDown(); // 2 -> 1, returns immediately
+    }
+});
+pool.execute(() -> {
+    try {
+        loadProductCatalog();
+    } finally {
+        latch.countDown(); // 1 -> 0, wakes all waiters!
+    }
+});
 
+// Waiter calls await() -> BLOCKS until count reaches 0 or timeout expires
 // Production habit: always use a bounded timeout!
 boolean allDone = latch.await(5, TimeUnit.SECONDS);
-System.out.println("Completed in time? " + allDone);`,
+if (allDone) {
+    System.out.println("Both caches ready — serving traffic!");
+} else {
+    System.err.println("Timed out! Remaining tasks: " + latch.getCount());
+}`,
     rubric: [
       'States countDown() is non-blocking and no-op at 0',
       'States await() blocks until 0 and notes timed await(timeout, unit) boolean return',
@@ -161,11 +179,20 @@ System.out.println("Completed in time? " + allDone);`,
       '- Once `count == 0`, the latch stays **permanently open** — every future `await()` returns **immediately**.',
     ].join('\n'),
     codeSnippet: `CountDownLatch latch = new CountDownLatch(1);
-latch.countDown(); // Latch is now OPEN (count == 0)
 
-latch.await(); // Returns IMMEDIATELY!
-latch.await(); // Returns IMMEDIATELY again!
-latch.await(); // Still returns IMMEDIATELY forever!`,
+// Before countDown(): multiple threads calling await() ALL block together
+// Main thread calls countDown() once -> state transitions 1 -> 0 (OPEN forever!)
+latch.countDown();
+System.out.println("Count is now: " + latch.getCount()); // 0
+
+// After countDown() hits 0, EVERY subsequent await() returns immediately:
+latch.await(); // Pass 1 -> returns in ~0 ns!
+latch.await(); // Pass 2 -> returns in ~0 ns!
+latch.await(); // Pass 3 -> still OPEN permanently!
+
+// Extra countDown() calls when already 0 are harmless no-ops:
+latch.countDown();
+System.out.println("Still: " + latch.getCount()); // 0`,
     rubric: [
       'Confirms multiple await() calls are allowed',
       'Explains latch stays permanently open at 0',
@@ -184,13 +211,22 @@ latch.await(); // Still returns IMMEDIATELY forever!`,
       '- It is strictly **one-time use** (`N → 0`).',
       '- **Alternatives:** **`CyclicBarrier`** (reusable fixed rounds) or **`Phaser`** (dynamic party count + multi-phase).',
     ].join('\n'),
-    codeSnippet: `CountDownLatch latch = new CountDownLatch(3);
+    codeSnippet: `// CountDownLatch is strictly ONE-SHOT and decrement-only:
+CountDownLatch latch = new CountDownLatch(3);
+System.out.println("Start: " + latch.getCount()); // 3
 latch.countDown(); // 2
 latch.countDown(); // 1
-latch.countDown(); // 0
-latch.countDown(); // Still 0 (no-op) — cannot reset to 3!
+latch.countDown(); // 0 (gate opens permanently!)
+latch.countDown(); // Still 0 — no-op! There is NO reset() or countUp() method!
 
-// Need reusable or dynamic count? Use CyclicBarrier or Phaser instead!`,
+// Need to synchronize the same 3 workers across Round 1, Round 2, Round 3?
+// -> Use CyclicBarrier(3) (auto-resets every round!)
+CyclicBarrier reusable = new CyclicBarrier(3);
+
+// Need to ADD/REMOVE threads dynamically at runtime across phases?
+// -> Use Phaser (register() / arriveAndDeregister())!
+Phaser dynamic = new Phaser(3);
+dynamic.register(); // Now 4 parties!`,
     rubric: [
       'Answers No clearly',
       'Names CyclicBarrier (reusable) and Phaser (dynamic/multi-phase) alternatives',
@@ -209,17 +245,22 @@ latch.countDown(); // Still 0 (no-op) — cannot reset to 3!
       '- **JMM happens-before guarantee:** Memory writes made before `countDown()` are guaranteed visible to threads returning from `await()`.',
       '- **Permanently open:** Future `await()` calls return instantly; extra `countDown()` calls do nothing.',
     ].join('\n'),
-    codeSnippet: `// Happens-before example (safe visibility without extra lock!):
-AtomicReference<String> config = new AtomicReference<>();
+    codeSnippet: `// Happens-before guarantee: NO extra volatile or synchronized needed!
+class ConfigHolder {
+    String value; // Plain (non-volatile) field
+}
+
+ConfigHolder holder = new ConfigHolder();
 CountDownLatch loaded = new CountDownLatch(1);
 
 pool.execute(() -> {
-    config.set("prod-config-v3"); // Write happens-before countDown()
-    loaded.countDown();
+    holder.value = "prod-config-v3"; // (1) Plain write happens-before countDown()
+    loaded.countDown();              // (2) Count transitions 1 -> 0
 });
 
-loaded.await();                   // Successful await() establishes happens-before!
-System.out.println(config.get()); // Guaranteed to see "prod-config-v3"!`,
+loaded.await();                      // (3) Returning from await() establishes happens-before!
+System.out.println(holder.value);    // (4) GUARANTEED to print "prod-config-v3"!
+// Also: any future loaded.await() returns immediately, and extra countDown() is a no-op.`,
     rubric: [
       'Notes all waiting threads are released',
       'Notes permanent open state',
@@ -243,13 +284,20 @@ System.out.println(config.get()); // Guaranteed to see "prod-config-v3"!`,
       '| **Wait condition** | Unblocks when count reaches **`0`** | Unblocks when permits **`> 0`** |',
       '| **Fairness option** | N/A | Supports `fair = true/false` |',
     ].join('\n'),
-    codeSnippet: `// CountDownLatch: wait for 3 init tasks to finish (one-shot)
+    codeSnippet: `// 1. CountDownLatch: wait for 3 init tasks to finish (DOWN only, ONE-SHOT)
 CountDownLatch startup = new CountDownLatch(3);
-// workers call startup.countDown(); main calls startup.await();
+// Worker:  try { init(); } finally { startup.countDown(); }  // 3 -> 2 -> 1 -> 0 (done forever)
+// Main:    startup.await(10, TimeUnit.SECONDS);              // Waits until 0
 
-// Semaphore: allow max 3 concurrent DB callers (reusable forever)
+// 2. Semaphore: allow MAX 3 concurrent DB callers (DOWN + UP, REUSABLE forever)
 Semaphore dbLimit = new Semaphore(3, true);
-// callers acquire() -> use DB -> finally release();`,
+// Caller:
+// dbLimit.acquire();          // 3 -> 2 (blocks if 0 available)
+// try {
+//     runQuery();             // At most 3 threads here simultaneously
+// } finally {
+//     dbLimit.release();      // 2 -> 3 (slot returns for the next caller!)
+// }`,
     rubric: [
       'Contrasts event countdown vs concurrent access permits',
       'Contrasts down-only/one-shot vs down+up/reusable',

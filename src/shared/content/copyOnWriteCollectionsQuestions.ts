@@ -616,14 +616,19 @@ Set:  [A]
       '- **Poor write throughput:** Every write is `O(n)` under a single lock (`O(n²)` if inserting in a loop).',
       '- **Stale reads during iteration:** Snapshot iterators reflect the state at creation time, not real-time mutations.',
     ].join('\n'),
-    codeSnippet: `// Memory math for CopyOnWriteArrayList with 1,000,000 Object references (~4-8 MB per array):
-//   - 1 single list.add(x) allocates a brand-new ~4-8 MB array and copies 1,000,000 refs!
-//   - 1,000 adds/sec => ~4-8 GB/sec of garbage allocation -> brutal G1GC pauses!
+    codeSnippet: `// Memory & GC math for a large CopyOnWriteArrayList:
+// Suppose the list holds 1,000,000 Object references (~4-8 MB per backing array):
+//   1. Single list.add(x) allocates a BRAND-NEW ~4-8 MB array (temporarily 2x RAM!)
+//   2. Copies ALL 1,000,000 references with System.arraycopy() under the writer lock
+//   3. Discards the old ~4-8 MB array into garbage collection
+//   4. 1,000 writes/sec => ~4-8 GB/sec allocation rate -> severe G1GC pauses!
+//
+// Plus: any long-lived COWIterator holds the old array alive, blocking GC!
 //
 // Rule of thumb:
 //   - Keep CopyOnWrite collections SMALL (dozens to low hundreds of items)
-//   - Keep writes RARE (e.g., < 1% of operations)
-//   - Batch updates with addAll()/removeAll() whenever possible!`,
+//   - Keep writes RARE (< 1% of operations)
+//   - Always batch updates using addAll() / removeAll() instead of add() in a loop!`,
     rubric: [
       'Covers memory doubling/GC churn, O(n) write cost, and stale snapshot reads',
     ],
@@ -1044,9 +1049,21 @@ Consistent snapshot: [/api/v1 -> svc-a, /api/v2 -> svc-b]
       '`list.remove(x)` is **safe**, **but `iterator.remove()` ALWAYS throws `UnsupportedOperationException`** on `CopyOnWriteArrayList` / `CopyOnWriteArraySet`!',
     answerMarkdown: 'It throws **`UnsupportedOperationException`** because snapshot iterators do not support mutation.',
     codeSnippet: `CopyOnWriteArrayList<String> list = new CopyOnWriteArrayList<>(List.of("A", "B"));
+
+// SAFE: modifying via the LIST method during iteration (copies array; loop unaffected)
+for (String s : list) {
+    if ("B".equals(s)) list.remove("B");
+}
+System.out.println("After list.remove(): " + list); // [A]
+
+// UNSUPPORTED: modifying via the ITERATOR (COWIterator is strictly read-only!)
 Iterator<String> it = list.iterator();
 it.next();
-it.remove(); // Throws java.lang.UnsupportedOperationException!`,
+try {
+    it.remove(); // Throws java.lang.UnsupportedOperationException!
+} catch (UnsupportedOperationException ex) {
+    System.out.println("it.remove() threw UnsupportedOperationException!");
+}`,
     options: [
       { id: 'A', text: 'Removes the element safely from the backing array' },
       { id: 'B', text: 'Throws ConcurrentModificationException' },
@@ -1066,9 +1083,20 @@ it.remove(); // Throws java.lang.UnsupportedOperationException!`,
     mentalModel:
       '**`CopyOnWriteArraySet`** wraps a private **`CopyOnWriteArrayList`** and prevents duplicates via **`addIfAbsent()`** (so `contains()` and `add()` are `O(n)`!).',
     answerMarkdown: 'It is backed internally by **`CopyOnWriteArrayList`**.',
-    codeSnippet: `// Inside JDK CopyOnWriteArraySet:
-// private final CopyOnWriteArrayList<E> al;
-// public boolean add(E e) { return al.addIfAbsent(e); }`,
+    codeSnippet: `// Simplified mirror of JDK CopyOnWriteArraySet internals:
+//   public class CopyOnWriteArraySet<E> extends AbstractSet<E> {
+//       private final CopyOnWriteArrayList<E> al = new CopyOnWriteArrayList<>();
+//
+//       public boolean add(E e) {
+//           return al.addIfAbsent(e); // O(n) linear scan + O(n) array copy!
+//       }
+//       public boolean contains(Object o) {
+//           return al.contains(o);    // O(n) linear scan (NOT O(1) hashing!)
+//       }
+//   }
+//
+// Result: preserves insertion order, great for SMALL sets, slow for large sets!
+// For large thread-safe unique sets, use ConcurrentHashMap.newKeySet() (O(1)!).`,
     options: [
       { id: 'A', text: 'ConcurrentHashMap' },
       { id: 'B', text: 'CopyOnWriteArrayList' },
@@ -1088,8 +1116,19 @@ it.remove(); // Throws java.lang.UnsupportedOperationException!`,
     mentalModel:
       'Calling `add()` in a loop makes **10,000 separate full array copies (`O(n²)`)**! Calling **`addAll()`** acquires the lock once and makes **exactly 1 copy**!',
     answerMarkdown: '`add()` in a loop performs **10,000 full array copies (`O(n²)`)**, whereas `addAll()` copies the array **only once**.',
-    codeSnippet: `// 10,000 copies (O(n^2)): for (var x : batch) cowList.add(x);
-// 1 copy (O(n)):          cowList.addAll(batch);`,
+    codeSnippet: `List<Integer> batch = List.of(1, 2, 3, 4, 5); // Imagine 10,000 items!
+
+// SLOW (O(n^2) total work!): copies backing array on EVERY single iteration
+CopyOnWriteArrayList<Integer> slow = new CopyOnWriteArrayList<>();
+for (Integer x : batch) {
+    slow.add(x); // 10,000 locks + 10,000 full array copies!
+}
+
+// FAST (O(n) total work!): acquires lock ONCE and copies array ONCE!
+CopyOnWriteArrayList<Integer> fast = new CopyOnWriteArrayList<>();
+fast.addAll(batch); // 1 lock + 1 Arrays.copyOf()!
+
+System.out.println("Same contents: " + slow.equals(fast)); // true`,
     options: [
       { id: 'A', text: 'add() uses a slower hash function than addAll()' },
       { id: 'B', text: 'add() copies the entire array on every iteration (O(n²)), whereas addAll() copies once' },
@@ -1110,9 +1149,17 @@ it.remove(); // Throws java.lang.UnsupportedOperationException!`,
       '`it` captured a frozen reference to **`["A", "B"]`** when created. Adding `"C"` created a **new** array, so `it` only yields **`"A"` and `"B"`**!',
     answerMarkdown: 'It yields only **`"A"` and `"B"`** because it reads the immutable snapshot captured when `iterator()` was called.',
     codeSnippet: `CopyOnWriteArrayList<String> list = new CopyOnWriteArrayList<>(List.of("A", "B"));
-Iterator<String> it = list.iterator(); // Snapshot: ["A", "B"]
-list.add("C");                         // New array: ["A", "B", "C"]
-// it yields: "A", "B" (does NOT see "C"!)`,
+
+// Captures frozen reference to snapshot = ["A", "B"]:
+Iterator<String> it = list.iterator();
+
+// Creates a BRAND-NEW backing array ["A", "B", "C"]; old array untouched!
+list.add("C");
+
+// Active iterator STILL sees only ["A", "B"]!
+System.out.print("Iterator sees: ");
+while (it.hasNext()) System.out.print(it.next() + " "); // A B
+System.out.println("\nLive list is:  " + list);         // [A, B, C]`,
     options: [
       { id: 'A', text: '"A", "B", "C"' },
       { id: 'B', text: '"A", "B"' },

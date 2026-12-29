@@ -300,13 +300,17 @@ alreadyDone
       '- **Daemon threads:** JVM won’t wait for common pool tasks to finish when `main()` exits.',
       '- **Best practice:** Always pass a **dedicated custom `Executor`** (or Java 21 virtual thread executor) for **blocking I/O** tasks.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT custom executor: uses shared daemon ForkJoinPool.commonPool() (CPU-sized!)
-// Blocking HTTP/DB calls here starve parallel streams & other async work!
+    codeSnippet: `// WITHOUT custom executor: uses shared daemon ForkJoinPool.commonPool()!
+// Sizing = availableProcessors() - 1 (meant for CPU work, NOT blocking HTTP/DB I/O!).
 CompletableFuture<String> risky = CompletableFuture.supplyAsync(() -> callSlowHttpApi());
 
-// WITH custom I/O executor: isolated, sized for I/O, named threads!
-ExecutorService ioPool = Executors.newFixedThreadPool(32);
-CompletableFuture<String> safe = CompletableFuture.supplyAsync(() -> callSlowHttpApi(), ioPool);`,
+// WITH custom I/O executor: isolated pool, named threads, safe for blocking I/O!
+ExecutorService ioPool = Executors.newFixedThreadPool(
+    32,
+    r -> new Thread(r, "http-io-worker")
+);
+CompletableFuture<String> safe = CompletableFuture.supplyAsync(() -> callSlowHttpApi(), ioPool);
+// (On Java 21+, Executors.newVirtualThreadPerTaskExecutor() is even better for I/O!)`,
     rubric: [
       'Names ForkJoinPool.commonPool()',
       'Notes size = availableProcessors() - 1 and daemon thread behavior',
@@ -369,7 +373,10 @@ System.out.println(allResults.join());
     CompletableFuture.supplyAsync(() -> { sleep(200); return "AP-South"; }, ioPool)
 );
 
-System.out.println("Winner: " + fastest.join()); // Winner: EU-West (~80ms!)`,
+// Resolves in ~80ms with the FIRST completed future ("EU-West")!
+// Note: anyOf() is first-COMPLETION-wins (if a future fails first, anyOf fails too!),
+//       and it does NOT automatically cancel the slower losing futures!
+System.out.println("Winner: " + fastest.join()); // prints: Winner: EU-West`,
     rubric: [
       'Contrasts all vs first completion',
       'Contrasts CompletableFuture<Void> vs CompletableFuture<Object>',
@@ -390,7 +397,8 @@ System.out.println("Winner: " + fastest.join()); // Winner: EU-West (~80ms!)`,
       '- Never call `.get()`/`.join()` inside `thenApply()` — that wastes a worker thread!',
       '- Add **`orTimeout()`** and **`exceptionally()`** for production resilience.',
     ].join('\n'),
-    codeSnippet: `CompletableFuture<UserOrdersResponse> response = CompletableFuture
+    codeSnippet: `// Complete pipeline: supplyAsync -> thenCompose (dependent!) -> orTimeout -> fallback!
+CompletableFuture<UserOrdersResponse> response = CompletableFuture
     .supplyAsync(() -> userClient.getUser(userId), ioPool)
     .thenCompose(user ->
         CompletableFuture.supplyAsync(
@@ -398,7 +406,7 @@ System.out.println("Winner: " + fastest.join()); // Winner: EU-West (~80ms!)`,
             ioPool
         ).thenApply(orders -> new UserOrdersResponse(user, orders))
     )
-    .orTimeout(3, TimeUnit.SECONDS) // Java 9+: prevent hung pipelines
+    .orTimeout(3, TimeUnit.SECONDS) // Java 9+: never hang forever!
     .exceptionally(ex -> UserOrdersResponse.empty(userId, ex.getMessage()));`,
     rubric: [
       'Uses thenCompose instead of nested thenApply or blocking join()',
@@ -500,15 +508,16 @@ CompletableFuture<CheckoutView> checkoutF = CompletableFuture
       '- **Need a different thread/pool?** Use **`thenApplyAsync(fn, customExecutor)`**.',
     ].join('\n'),
     codeSnippet: `CompletableFuture.supplyAsync(() -> {
-    System.out.println("supplyAsync: " + Thread.currentThread().getName());
+    System.out.println("1. supplyAsync ran on: " + Thread.currentThread().getName());
     return 10;
 }, ioPool).thenApply(n -> {
-    System.out.println("thenApply:   " + Thread.currentThread().getName());
+    // Non-async thenApply() reuses the completing thread (zero handoff overhead!):
+    System.out.println("2. thenApply ran on:   " + Thread.currentThread().getName());
     return n * 2;
 }).join();
 // Expected output:
-// supplyAsync: pool-1-thread-1
-// thenApply:   pool-1-thread-1  (SAME thread — zero handoff overhead!)`,
+//   1. supplyAsync ran on: pool-1-thread-1
+//   2. thenApply ran on:   pool-1-thread-1  (SAME thread!)`,
     rubric: [
       'Confirms this is expected and intentional',
       'Explains performance benefit (no context switch/queue overhead)',

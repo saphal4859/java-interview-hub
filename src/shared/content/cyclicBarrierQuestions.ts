@@ -140,9 +140,19 @@ try {
       '- **Return value:** Arrival index (`parties - 1` = first thread, **`0` = last thread**).',
       '- **Exceptions:** `InterruptedException`, **`BrokenBarrierException`** (if barrier broke/reset while waiting), and **`TimeoutException`** (on timed `await(timeout, unit)`).',
     ].join('\n'),
-    codeSnippet: `int arrivalIndex = barrier.await(5, TimeUnit.SECONDS);
-if (arrivalIndex == 0) {
-    System.out.println("I was the LAST thread to arrive (triggered the release)!");
+    codeSnippet: `// await() BOTH announces arrival AND blocks until all peers reach the barrier!
+try {
+    int arrivalIndex = barrier.await(5, TimeUnit.SECONDS); // Always pass a timeout!
+    // Return value: parties - 1 for FIRST thread ... 0 for LAST thread!
+    if (arrivalIndex == 0) {
+        System.out.println("I was the LAST thread to arrive — I triggered the release!");
+    } else {
+        System.out.println("Arrived earlier with index=" + arrivalIndex);
+    }
+} catch (TimeoutException | BrokenBarrierException e) {
+    System.err.println("Barrier aborted or timed out — cannot proceed with round!");
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt();
 }`,
     rubric: [
       'Explains both arrival signaling and blocking wait',
@@ -164,10 +174,15 @@ if (arrivalIndex == 0) {
       '- **Failure edge case:** If the barrier action throws an exception, the barrier breaks and all waiting threads receive **`BrokenBarrierException`**.',
     ].join('\n'),
     codeSnippet: `CyclicBarrier barrier = new CyclicBarrier(3, () -> {
-    // Runs ONCE per cycle on the LAST thread to arrive, while the other 2 wait!
+    // Runs ONCE per cycle on the LAST thread to arrive,
+    // AFTER all 3 arrive and BEFORE any of the 3 are released!
     System.out.println("Barrier action ran on: " + Thread.currentThread().getName());
 });
-// Once action completes -> all 3 threads proceed & barrier resets for next round!`,
+
+// What happens when thread #3 calls barrier.await():
+//   1. Thread #3 runs the barrier action lambda above (T1 & T2 stay parked!)
+//   2. If action succeeds -> signalAll() wakes T1, T2, T3 & resets count = 3 (new Generation!)
+//   3. If action THROWS   -> barrier becomes BROKEN; T1 & T2 throw BrokenBarrierException!`,
     rubric: [
       'States barrier action runs on the last arriving thread before release',
       'States all waiting threads wake and barrier auto-resets',
@@ -187,12 +202,16 @@ if (arrivalIndex == 0) {
       '- The **same instance** coordinates repeated phases in a loop without re-creating the synchronizer.',
       '- **Contrast:** `CountDownLatch` is strictly **one-shot** and stays permanently open at `0`.',
     ].join('\n'),
-    codeSnippet: `CyclicBarrier phaseBarrier = new CyclicBarrier(3);
-// Reuse the EXACT same barrier across 5 iterations!
+    codeSnippet: `CyclicBarrier phaseBarrier = new CyclicBarrier(3, () ->
+    System.out.println("=== Round finished — resetting automatically! ===")
+);
+
+// Same CyclicBarrier instance reused across 5 consecutive rounds (no new objects!):
 for (int round = 1; round <= 5; round++) {
     processChunk(round);
-    phaseBarrier.await(); // Auto-resets after all 3 finish each round!
-}`,
+    phaseBarrier.await(5, TimeUnit.SECONDS); // Auto-resets count=3 after all 3 arrive!
+}
+// Contrast: CountDownLatch is ONE-SHOT and stays permanently open at 0!`,
     rubric: [
       'Explains automatic reset after all parties arrive',
       'Contrasts with one-shot CountDownLatch',
@@ -212,10 +231,15 @@ for (int round = 1; round <= 5; round++) {
       '- **Which thread:** Executed by the **last thread entering `await()`**.',
       '- **If it throws:** Marks the barrier **broken**, wakes waiting threads with `BrokenBarrierException`, and rethrows the exception in the last thread.',
     ].join('\n'),
-    codeSnippet: `int[] partialSums = new int[4];
-CyclicBarrier barrier = new CyclicBarrier(4, () -> {
-    int total = Arrays.stream(partialSums).sum(); // Safe! All 4 writers are parked!
-    System.out.println("Round total = " + total);
+    codeSnippet: `int workers = 4;
+int[] partialSums = new int[workers]; // Disjoint slots -> zero lock contention during work!
+
+CyclicBarrier barrier = new CyclicBarrier(workers, () -> {
+    // Race-free aggregation! All 4 writers are paused at barrier.await() right now!
+    int roundTotal = Arrays.stream(partialSums).sum();
+    System.out.println("Round total = " + roundTotal + " (computed by "
+            + Thread.currentThread().getName() + ")");
+    Arrays.fill(partialSums, 0); // Safe reset for the next round!
 });`,
     rubric: [
       'Defines optional Runnable executed once per cycle',
@@ -235,11 +259,15 @@ CyclicBarrier barrier = new CyclicBarrier(4, () -> {
       '- Calls `breakBarrier()` on the current generation → every **currently waiting thread** wakes up and throws **`BrokenBarrierException`**.',
       '- Then calls `nextGeneration()` → resets `count = parties` and marks the **new** generation as healthy (`isBroken() == false`) for future arrivals.',
     ].join('\n'),
-    codeSnippet: `// Thread 1 & 2 are waiting on barrier (parties = 3)...
-barrier.reset();
-// Result:
-// - Thread 1 & 2 immediately throw BrokenBarrierException!
-// - barrier.isBroken() is now FALSE (ready for a fresh group of 3 threads!)`,
+    codeSnippet: `// Suppose Thread 1 & Thread 2 are currently parked in barrier.await() (parties = 3):
+//   Current generation: [broken=false, count=1]
+
+barrier.reset(); // Explicitly resets the barrier!
+
+// Immediately:
+//   1. Old generation marked broken=true -> Thread 1 & 2 throw BrokenBarrierException!
+//   2. New generation allocated [broken=false, count=3]
+//   3. barrier.isBroken() now returns FALSE — ready for a fresh group of 3 threads!`,
     rubric: [
       'States waiting threads throw BrokenBarrierException',
       'States barrier resets into a clean new generation ready for reuse',
@@ -263,12 +291,14 @@ barrier.reset();
       '| **Failure mode** | **All-or-nothing** (`BrokenBarrierException`) | Other threads keep waiting unless timed out |',
       '| **Internals** | `ReentrantLock` + `Condition` | AQS (shared mode) |',
     ].join('\n'),
-    codeSnippet: `// CountDownLatch: main waits for 3 workers (one-shot)
-CountDownLatch latch = new CountDownLatch(3); // workers: countDown(), main: await()
+    codeSnippet: `// 1. CountDownLatch (ONE-SHOT): main waits for 3 worker events; workers DO NOT wait!
+CountDownLatch latch = new CountDownLatch(3);
+// Workers: latch.countDown(); (non-blocking!)
+// Main:    latch.await();     (waits ONCE until count == 0 forever!)
 
-// CyclicBarrier: 3 peer workers wait for EACH OTHER (reusable!)
+// 2. CyclicBarrier (REUSABLE): ALL 3 peers wait for EACH OTHER after every round!
 CyclicBarrier barrier = new CyclicBarrier(3, () -> System.out.println("Round done!"));
-// all 3 workers call barrier.await() at end of every round`,
+// All 3 workers: barrier.await(); (auto-resets for the next round!)`,
     rubric: [
       'Contrasts reusability, peer vs event model, API methods, barrier action, failure mode, and internals',
     ],
@@ -366,9 +396,9 @@ int[] partial = new int[workers];
 AtomicInteger phase = new AtomicInteger(1);
 
 CyclicBarrier barrier = new CyclicBarrier(workers, () -> {
-    int sum = Arrays.stream(partial).sum();
-    System.out.printf("Phase %d aggregated total = %d (on %s)%n",
-        phase.getAndIncrement(), sum, Thread.currentThread().getName());
+    int sum = Arrays.stream(partial).sum(); // Safe: all 4 workers are paused!
+    System.out.printf("Phase %d aggregated total = %d (ran on %s)%n",
+            phase.getAndIncrement(), sum, Thread.currentThread().getName());
     Arrays.fill(partial, 0); // Safe reset before next phase begins!
 });`,
     rubric: [

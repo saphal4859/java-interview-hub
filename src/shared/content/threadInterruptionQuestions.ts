@@ -694,12 +694,19 @@ private boolean callRemoteApi() { return false; }`,
       { id: 'D', text: 'Throws IllegalThreadStateException.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `Thread worker = new Thread(() -> { while (!Thread.currentThread().isInterrupted()) {} });
+    codeSnippet: `Thread worker = new Thread(() -> {
+    while (!Thread.currentThread().isInterrupted()) {
+        // running...
+    }
+});
 worker.start();
-worker.interrupt();
+worker.interrupt(); // Sets WORKER's interrupt flag to true
 
-boolean flag = worker.interrupted(); // TRAP! Compiles to Thread.interrupted() -> checks MAIN (false)!
-boolean real = worker.isInterrupted(); // RIGHT! Checks worker (true)!`,
+// TRAP: interrupted() is STATIC — calling worker.interrupted() checks & clears MAIN, NOT worker!
+boolean wrong = worker.interrupted(); // false (checked main!)
+boolean right = worker.isInterrupted(); // true (checked worker, did NOT clear!)
+System.out.printf("wrong=%s, right=%s%n", wrong, right);
+// Output: wrong=false, right=true`,
     rubric: ['Catches static Thread.interrupted() trap'],
     tags: ['MCQ', 'Thread.interrupted()', 'Trap'],
   }),
@@ -720,9 +727,19 @@ boolean real = worker.isInterrupted(); // RIGHT! Checks worker (true)!`,
       { id: 'D', text: 'Throws InterruptedException' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `Thread.currentThread().interrupt();
-System.out.println(Thread.interrupted() + ", " + Thread.interrupted());
-// Output: true, false`,
+    codeSnippet: `// Set interrupt flag on the CURRENT thread:
+Thread.currentThread().interrupt();
+
+// 1st call to Thread.interrupted():
+//   - Returns TRUE (flag was set)
+//   - Side effect: CLEARS the flag back to FALSE!
+boolean first = Thread.interrupted();
+
+// 2nd call to Thread.interrupted():
+//   - Flag is already cleared -> returns FALSE!
+boolean second = Thread.interrupted();
+
+System.out.println(first + ", " + second); // Output: true, false`,
     rubric: ['Understands Thread.interrupted() clears the flag'],
     tags: ['MCQ', 'Thread.interrupted()'],
   }),
@@ -743,11 +760,25 @@ System.out.println(Thread.interrupted() + ", " + Thread.interrupted());
       { id: 'D', text: 'Thread B throws IllegalMonitorStateException.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// NOT interruptible:
-synchronized (lock) { /* stays BLOCKED even if interrupted! */ }
+    codeSnippet: `// 1. Intrinsic synchronized lock entry -> NOT interruptible!
+//    If Thread B is BLOCKED waiting to enter synchronized(lock):
+//    calling threadB.interrupt() sets flag=true, BUT Thread B stays BLOCKED!
+synchronized (lock) {
+    // Only reached after Thread A releases lock
+}
 
-// Interruptible alternative:
-reentrantLock.lockInterruptibly(); // Immediately throws InterruptedException if interrupted!`,
+// 2. Explicit ReentrantLock.lockInterruptibly() -> INTERRUPTIBLE!
+ReentrantLock explicitLock = new ReentrantLock();
+try {
+    explicitLock.lockInterruptibly(); // Immediately throws InterruptedException if interrupted!
+    try {
+        doWork();
+    } finally {
+        explicitLock.unlock();
+    }
+} catch (InterruptedException e) {
+    Thread.currentThread().interrupt(); // Restore flag & abort cleanly!
+}`,
     rubric: ['Knows synchronized entry is not interruptible', 'Contrasts with ReentrantLock.lockInterruptibly()'],
     tags: ['MCQ', 'synchronized', 'BLOCKED', 'Trap'],
   }),
@@ -770,11 +801,18 @@ reentrantLock.lockInterruptibly(); // Immediately throws InterruptedException if
     correctAnswers: ['A'],
     codeSnippet: `Future<?> future = pool.submit(() -> {
     while (!Thread.currentThread().isInterrupted()) {
-        // do work...
+        // Cooperative loop checks interrupt flag
+        doStep();
     }
 });
-future.cancel(true);  // Calls interrupt() on the worker thread!
-// future.cancel(false); // Does NOT interrupt if already running!`,
+
+// Option A: mayInterruptIfRunning = true
+//   -> Cancels if queued, OR calls workerThread.interrupt() if ALREADY running!
+boolean cancelled1 = future.cancel(true);
+
+// Option B: mayInterruptIfRunning = false
+//   -> Cancels ONLY if still queued; if already running, lets it run to completion!
+boolean cancelled2 = future.cancel(false);`,
     rubric: ['Explains mayInterruptIfRunning parameter correctly'],
     tags: ['MCQ', 'Future.cancel()', 'ExecutorService'],
   }),

@@ -253,13 +253,25 @@ class VolatileBarriersDemo {
       '- **Also cannot combine `volatile` with `final`** (compile-time error — `volatile` implies mutable, `final` implies immutable reference).',
     ].join('\n'),
     codeSnippet: `class VolatileScopeDemo {
-    private volatile int instanceFlag = 0;        // OK: shared on Heap!
-    private static volatile boolean globalStop;   // OK: shared per Class!
+    // 1. Instance variable (shared on Heap) -> OK!
+    private volatile int instanceFlag = 0;
 
-    public void process() {
-        // volatile int localCounter = 0;         // COMPILE ERROR: modifier volatile not allowed here!
-        // private volatile final int bad = 1;    // COMPILE ERROR: illegal combination: volatile & final!
-        int localCounter = 0;                     // Private to this thread's Stack!
+    // 2. Static variable (shared per Class) -> OK!
+    private static volatile boolean globalStop = false;
+
+    public void process(int param) {
+        // 3. Local variable (private to this thread's Stack) -> COMPILE ERROR!
+        // volatile int localCounter = 0;
+        // Error: modifier volatile not allowed here
+
+        // 4. Combining volatile + final -> COMPILE ERROR!
+        // private volatile final int MAX = 10;
+        // Error: illegal combination of modifiers: final and volatile
+
+        int localCounter = param; // Safe: no other thread can ever see this stack frame!
+        if (!globalStop) {
+            instanceFlag = localCounter;
+        }
     }
 }`,
     rubric: ['Correctly answers Yes/Yes/No', 'Explains private Stack and volatile+final compile error'],
@@ -318,13 +330,21 @@ class ConfigService {
       '- Forbids JIT hoisting of `flag`.',
       '- Emits a memory barrier so Thread B’s write flushes to Main Memory and Thread A’s next loop iteration reads the fresh `false`!',
     ].join('\n'),
-    codeSnippet: `// What HotSpot JIT can turn a non-volatile loop into:
-// Source:   while (running) { count++; }
-// Compiled: if (running) { while (true) { count++; } }  <-- NEVER STOPS!
+    codeSnippet: `// WITHOUT volatile: HotSpot JIT sees Thread A never writes 'running' inside the loop
+// Source code:     while (running) { count++; }
+// JIT-optimized:   if (running) { while (true) { count++; } }  <-- INFINITE LOOP!
 
-// FIX: add volatile!
+// WITH volatile: JIT hoisting is FORBIDDEN + CPU memory barriers guarantee fresh reads!
 private volatile boolean running = true;
-// Now JIT is FORBIDDEN from hoisting — Thread A reads Main Memory & exits immediately when Thread B sets false!`,
+
+// Thread A:
+while (running) {
+    count++;
+}
+System.out.println("Exited cleanly!"); // Reached immediately after Thread B writes false!
+
+// Thread B:
+running = false; // Store-Release flushes update to Main Memory`,
     rubric: ['Identifies CPU caching and JIT hoisting', 'Explains volatile barrier fix'],
     tags: ['Scenario', 'volatile', 'JIT Hoisting'],
   }),
@@ -341,15 +361,22 @@ private volatile boolean running = true;
       '- **Why:** `count++` is a **read-modify-write** sequence (`READ → +1 → WRITE`). Two threads can read the same value, increment locally, and overwrite each other (**lost update**).',
       '- **Fix:** Replace `volatile int` with **`AtomicInteger`** (`incrementAndGet()`) or guard `count++` inside **`synchronized`**.',
     ].join('\n'),
-    codeSnippet: `// Trace of a LOST UPDATE on volatile int count = 10:
-// Thread A: READ count -> gets 10
-// Thread B: READ count -> gets 10  (volatile didn't prevent B from reading before A wrote!)
-// Thread A: computes 10 + 1 = 11 -> WRITE 11
-// Thread B: computes 10 + 1 = 11 -> WRITE 11  <-- Thread A's increment is LOST!
+    codeSnippet: `// Step-by-step trace of a LOST UPDATE on volatile int count = 10:
+// t=1  Thread A: READ count  -> gets 10 (fresh volatile read)
+// t=2  Thread B: READ count  -> gets 10 (A hasn't written yet!)
+// t=3  Thread A: ADD 1 (=11) -> WRITE 11
+// t=4  Thread B: ADD 1 (=11) -> WRITE 11  <-- Thread A's +1 is LOST!
+// Result: count is 11 instead of 12!
 
-// FIX:
+// FIX 1: AtomicInteger (lock-free hardware CAS)
 AtomicInteger count = new AtomicInteger(10);
-count.incrementAndGet(); // Atomic CAS -> guaranteed 12 after both threads run!`,
+int afterA = count.incrementAndGet(); // Atomic! 10 -> 11
+int afterB = count.incrementAndGet(); // Atomic! 11 -> 12 (guaranteed!)
+
+// FIX 2: synchronized (intrinsic monitor lock)
+synchronized (lock) {
+    plainCount++; // Mutual exclusion prevents interleaving
+}`,
     rubric: ['Answers No with step-by-step lost-update trace', 'Recommends AtomicInteger or synchronized'],
     tags: ['Scenario', 'volatile', 'Lost Update'],
   }),
@@ -370,18 +397,23 @@ count.incrementAndGet(); // Atomic CAS -> guaranteed 12 after both threads run!`
       '- **If multiple fields must update together:** Put them in an **immutable `record`** and hold it in a **`volatile` reference** (atomic snapshot swap!).',
       '- **When to choose `synchronized` instead:** If the update depends on the previous value or spans multiple mutable fields without an immutable wrapper.',
     ].join('\n'),
-    codeSnippet: `// Single writer, 1000s of concurrent readers -> volatile is blazing fast & lock-free!
+    codeSnippet: `// Single writer, 1000s of concurrent readers -> volatile is lock-free & blazing fast!
 class FeatureFlagHolder {
-    private volatile boolean newCheckoutEnabled = false; // Read 100k times/sec!
+    // Independent replacement by 1 admin thread; read 100k times/sec by worker threads
+    private volatile boolean newCheckoutEnabled = false;
 
     public boolean isEnabled() {
-        return newCheckoutEnabled; // ZERO locking, ZERO contention!
+        return newCheckoutEnabled; // Single volatile read — zero locks, zero contention!
     }
 
     public void setEnabled(boolean enabled) {
-        this.newCheckoutEnabled = enabled; // Single admin thread updates occasionally
+        this.newCheckoutEnabled = enabled; // Flushed to Main Memory via Store-Release
     }
-}`,
+}
+
+// Bonus: if multiple fields must update TOGETHER, swap an immutable record:
+// record Flags(boolean checkout, boolean promoBanner) {}
+// private volatile Flags current = new Flags(false, false);`,
     rubric: ['Picks volatile for single-writer/many-reader', 'Mentions immutable record swap for multi-field updates'],
     tags: ['Scenario', 'volatile', 'Performance'],
   }),
@@ -434,13 +466,16 @@ class FeatureFlagHolder {
       { id: 'D', text: 'Java forbids declaring arrays as volatile.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `volatile int[] scores = new int[5];
-scores = new int[10]; // VOLATILE write (reference changed)
-scores[0] = 99;       // PLAIN write (NO volatile visibility guarantee!)
+    codeSnippet: `// TRAP: volatile on an array protects ONLY the reference, NOT its elements!
+volatile int[] scores = new int[5];
+scores = new int[10]; // VOLATILE write (reference itself changed)
+scores[0] = 99;       // PLAIN write! NO visibility guarantee to other threads!
 
-// FIX for volatile array elements:
+// FIX: use AtomicIntegerArray for volatile/atomic element reads & writes:
 AtomicIntegerArray atomicScores = new AtomicIntegerArray(5);
-atomicScores.set(0, 99); // Guaranteed volatile + atomic!`,
+atomicScores.set(0, 99);                 // Guaranteed volatile write!
+int seen = atomicScores.get(0);          // Guaranteed volatile read -> 99!
+atomicScores.compareAndSet(0, 99, 100);  // Even supports lock-free CAS per element!`,
     rubric: ['Distinguishes volatile array reference vs non-volatile elements'],
     tags: ['MCQ', 'volatile', 'Arrays', 'Trap'],
   }),
@@ -461,8 +496,17 @@ atomicScores.set(0, 99); // Guaranteed volatile + atomic!`,
       { id: 'D', text: 'volatile is silently ignored by javac.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// private volatile final int MAX = 10; // COMPILE ERROR!
-private final int MAX = 10;             // Already safely visible under JMM final-field rules!`,
+    codeSnippet: `class VolatileFinalDemo {
+    // COMPILE ERROR: illegal combination of modifiers: final and volatile
+    // private volatile final int MAX_RETRIES = 10;
+
+    // Correct: final fields are already guaranteed safely published
+    // to all threads once the constructor finishes (JMM final-field freeze rule)!
+    private final int MAX_RETRIES = 10;
+
+    // Mutable across threads? Use volatile (NOT final):
+    private volatile int dynamicRetries = 10;
+}`,
     rubric: ['Knows volatile and final cannot be combined'],
     tags: ['MCQ', 'volatile', 'final'],
   }),
@@ -483,13 +527,17 @@ private final int MAX = 10;             // Already safely visible under JMM fina
       { id: 'D', text: 'It throws UnsupportedOperationException at runtime.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `// UNSAFE:
+    codeSnippet: `// UNSAFE: volatile protects ONLY the 'items' reference, NOT ArrayList internals!
 volatile List<String> items = new ArrayList<>();
-items.add("hello"); // Race condition inside ArrayList!
+items.add("hello"); // RACE CONDITION on elementData[] and size! Can lose items or throw!
 
-// SAFE:
-List<String> safeItems = new CopyOnWriteArrayList<>();
-safeItems.add("hello"); // Thread-safe!`,
+// SAFE Option 1: CopyOnWriteArrayList (thread-safe, great for read-heavy lists)
+List<String> safeList = new CopyOnWriteArrayList<>();
+safeList.add("hello"); // Copies array under lock; readers are lock-free!
+
+// SAFE Option 2: Swap an immutable snapshot reference atomically
+volatile List<String> snapshot = List.of("a", "b");
+snapshot = List.of("a", "b", "c"); // Atomic volatile reference swap — safe!`,
     rubric: ['Understands volatile does not synchronize mutable object internals'],
     tags: ['MCQ', 'volatile', 'Mutable Objects', 'Trap'],
   }),

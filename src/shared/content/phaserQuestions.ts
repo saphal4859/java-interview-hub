@@ -103,15 +103,25 @@ phaser.arriveAndDeregister();   // Main leaves -> terminates cleanly when all fi
       '  - **Unarrived (16 bits):** How many parties haven’t arrived yet this phase.',
       '- Waiters are stored in lock-free **Treiber stacks** (even/odd stacks avoid ABA/mixing across consecutive phases) and unparked when the phase advances.',
     ].join('\n'),
-    codeSnippet: `// Inspect Phaser's live internal counters at runtime:
+    codeSnippet: `// Inspect Phaser's live state (all packed into ONE 64-bit volatile long!):
 Phaser phaser = new Phaser(3);
-System.out.printf("phase=%d, registered=%d, arrived=%d, unarrived=%d, terminated=%s%n",
-    phaser.getPhase(),
-    phaser.getRegisteredParties(),
-    phaser.getArrivedParties(),
-    phaser.getUnarrivedParties(),
-    phaser.isTerminated());
-// Output: phase=0, registered=3, arrived=0, unarrived=3, terminated=false`,
+System.out.printf("Before: phase=%d, registered=%d, arrived=%d, unarrived=%d, terminated=%s%n",
+    phaser.getPhase(),             // 0
+    phaser.getRegisteredParties(), // 3
+    phaser.getArrivedParties(),    // 0
+    phaser.getUnarrivedParties(),  // 3
+    phaser.isTerminated());        // false
+
+phaser.arrive(); // 1st party arrives (non-blocking) -> unarrived drops 3 -> 2
+phaser.arrive(); // 2nd party arrives (non-blocking) -> unarrived drops 2 -> 1
+System.out.printf("Mid:    phase=%d, arrived=%d, unarrived=%d%n",
+    phaser.getPhase(), phaser.getArrivedParties(), phaser.getUnarrivedParties());
+// Output: Mid: phase=0, arrived=2, unarrived=1
+
+phaser.arrive(); // 3rd arrives -> unarrived hits 0 -> phase advances 0 -> 1, resets unarrived=3!
+System.out.printf("After:  phase=%d, arrived=%d, unarrived=%d%n",
+    phaser.getPhase(), phaser.getArrivedParties(), phaser.getUnarrivedParties());
+// Output: After: phase=1, arrived=0, unarrived=3`,
     rubric: [
       'Notes 64-bit volatile long state packing phase, parties, unarrived, and terminated flag',
       'Mentions CAS updates and Treiber stack waiters',
@@ -161,11 +171,19 @@ phaser.arrive(); // unarrived hits 0 -> phase 0 advances to phase 1!`,
       '- Future phases no longer wait for the deregistered thread.',
       '- If this call leaves **`registeredParties == 0`**, the `Phaser` **automatically terminates**.',
     ].join('\n'),
-    codeSnippet: `// Worker finishes after Phase 0 and exits gracefully:
+    codeSnippet: `Phaser phaser = new Phaser(3); // 3 parties: A, B, C
+
+// Worker C finishes early after Phase 0 and drops out cleanly:
 int arrivalPhase = phaser.arriveAndDeregister();
-// - Current phase unarrived count: -1 (may advance phase 0 right now!)
-// - Total registeredParties: -1 (phase 1 will NOT wait for this worker!)
-// - If registeredParties == 0 -> phaser.isTerminated() becomes TRUE!`,
+// 1. Current phase (0) unarrived: 3 -> 2 (non-blocking! C moves on right away)
+// 2. registeredParties for Phase 1+: 3 -> 2 (A and B will NOT wait for C!)
+System.out.println("C exited at phase " + arrivalPhase
+    + ", remaining parties=" + phaser.getRegisteredParties()); // 2
+
+// Later, when A and B also call arriveAndDeregister():
+// registeredParties drops 2 -> 1 -> 0
+// -> Default onAdvance() sees registeredParties == 0 -> terminates Phaser!
+System.out.println("After C only, terminated? " + phaser.isTerminated()); // false`,
     rubric: [
       'States it atomically arrives + decrements registeredParties without blocking',
       'Notes automatic termination when registeredParties reaches 0',
@@ -216,15 +234,23 @@ phaser.arriveAndAwaitAdvance();`,
       '- If `onAdvance()` returns **`false`**: `phase` increments by `1`, `unarrived` resets to `registeredParties`, and all waiting threads are unparked.',
       '- If `onAdvance()` returns **`true`** (default when `registeredParties == 0`): the `Phaser` **terminates permanently** (`isTerminated() == true`) and unparks all waiters.',
     ].join('\n'),
-    codeSnippet: `// Custom onAdvance: run exactly 3 phases (0, 1, 2), then auto-terminate!
+    codeSnippet: `// Custom onAdvance: run EXACTLY 3 phases (0, 1, 2), then auto-terminate!
 Phaser phaser = new Phaser(4) {
     @Override
     protected boolean onAdvance(int phase, int registeredParties) {
-        System.out.println("Completed phase " + phase + " with " + registeredParties + " parties");
-        // Return true to terminate after phase 2 OR if no parties remain:
+        System.out.println("Completed phase " + phase
+            + " with " + registeredParties + " registered parties");
+
+        // Return FALSE -> phase increments (0 -> 1 -> 2), unarrived resets, waiters wake up!
+        // Return TRUE  -> Phaser terminates permanently (isTerminated() == true)!
         return phase >= 2 || registeredParties == 0;
     }
-};`,
+};
+
+// Timeline for 4 parties looping while (!phaser.isTerminated()) { phaser.arriveAndAwaitAdvance(); }:
+// Phase 0 completes -> onAdvance(0, 4) returns false -> advances to phase 1
+// Phase 1 completes -> onAdvance(1, 4) returns false -> advances to phase 2
+// Phase 2 completes -> onAdvance(2, 4) returns true  -> TERMINATED! (getPhase() < 0)`,
     rubric: [
       'Explains onAdvance() hook and return boolean semantics',
       'Explains phase increment + unarrived reset + unpark waiters',
@@ -249,17 +275,19 @@ Phaser phaser = new Phaser(4) {
       '| **Scalability** | Supports **tree hierarchy** (parent/child) | Single `ReentrantLock` |',
       '| **Best for** | Dynamic multi-phase workflows | Simple fixed-group lockstep rounds |',
     ].join('\n'),
-    codeSnippet: `// Fixed 4 workers, want BrokenBarrierException if one fails -> CyclicBarrier
-CyclicBarrier cb = new CyclicBarrier(4, () -> merge());
+    codeSnippet: `// 1. CyclicBarrier: FIXED 4 workers, simpler API, throws BrokenBarrierException on error
+CyclicBarrier cb = new CyclicBarrier(4, () -> System.out.println("All 4 finished round!"));
+// Worker: cb.await(); // Always blocks; CANNOT add a 5th worker or drop out early!
 
-// Dynamic workers joining/leaving across 3 phases -> Phaser
+// 2. Phaser: DYNAMIC parties, non-blocking arrive(), custom termination via onAdvance()
 Phaser ph = new Phaser(1) {
     @Override
     protected boolean onAdvance(int phase, int parties) {
-        merge();
-        return phase >= 2 || parties == 0;
+        System.out.println("Phase " + phase + " merged (" + parties + " active)");
+        return phase >= 2 || parties == 0; // Terminate cleanly after 3 phases
     }
-};`,
+};
+// Can dynamically register() new workers OR let finished workers call arriveAndDeregister()!`,
     rubric: [
       'Contrasts dynamic vs fixed parties, onAdvance vs Runnable, non-blocking arrive, and broken state',
     ],
@@ -281,15 +309,24 @@ Phaser ph = new Phaser(1) {
       '| **Phase hook** | `onAdvance()` | None |',
       '| **Simplicity** | More flexible / richer API | Minimal & easiest for one-time gates |',
     ].join('\n'),
-    codeSnippet: `// CountDownLatch-style one-shot wait done with Phaser:
-Phaser latch = new Phaser(1); // Hold 1 until all workers registered!
-for (Runnable task : tasks) {
-    latch.register();
+    codeSnippet: `// Using Phaser to replicate a CountDownLatch-style one-shot wait
+// (Even better: works when the number of tasks isn't known up front!)
+Phaser doneGate = new Phaser(1); // Coordinator holds 1 slot while registering tasks
+
+for (Runnable task : dynamicTasks) {
+    doneGate.register();         // Register BEFORE submitting to pool (no race!)
     pool.execute(() -> {
-        try { task.run(); } finally { latch.arriveAndDeregister(); }
+        try {
+            task.run();
+        } finally {
+            doneGate.arriveAndDeregister(); // Decrement unarrived + leave
+        }
     });
 }
-latch.arriveAndAwaitAdvance(); // Waits until ALL tasks finish phase 0!`,
+
+// Coordinator arrives & waits until ALL registered tasks finish phase 0:
+doneGate.arriveAndAwaitAdvance();
+System.out.println("All " + dynamicTasks.size() + " tasks finished!");`,
     rubric: [
       'Contrasts reusability, dynamic count, phase numbering, and onAdvance()',
     ],

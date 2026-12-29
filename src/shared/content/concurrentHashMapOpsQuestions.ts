@@ -295,15 +295,22 @@ All colliding entries preserved: 2000
       '- Guards **`compute()`, `computeIfAbsent()`, `computeIfPresent()`, `merge()`** so the entire read-compute-write stays atomic for that key’s bucket.',
       '- **Why `synchronized` instead of `ReentrantLock`?** Zero extra lock-object memory per bucket (uses intrinsic monitor already in every `Node` header) and strong HotSpot JIT optimizations.',
     ].join('\n'),
-    codeSnippet: `// CRITICAL CONSEQUENCE of synchronized(bucketHead) in computeIfAbsent():
-// Because your lambda runs WHILE HOLDING THE BUCKET'S synchronized MONITOR:
+    codeSnippet: `// In Java 8+ ConcurrentHashMap, occupied bucket mutations run inside:
+//   synchronized (bucketHeadNode) { ... }
 //
-// 1. NEVER recursively mutate the SAME ConcurrentHashMap inside computeIfAbsent()!
-//    -> Throws IllegalStateException("Recursive update") OR deadlocks on another bucket!
-// 2. NEVER run slow blocking HTTP/DB I/O inside computeIfAbsent()!
-//    -> Blocks EVERY other thread whose key hashes to that SAME bucket!
+// Two critical traps when calling computeIfAbsent() / compute() / merge():
 //
-// Java 21 virtual threads note: synchronized(bucketHead) + blocking I/O also pins the carrier!`,
+// TRAP 1 — Recursive mutation of the SAME map inside the lambda:
+map.computeIfAbsent("k1", k -> {
+    // Throws IllegalStateException("Recursive update") if same bucket,
+    // OR risks AB/BA deadlock if "k2" locks another bucket!
+    return map.put("k2", "bad");
+});
+//
+// TRAP 2 — Slow blocking HTTP / DB I/O inside the lambda:
+//   While waiting 2s for HTTP, EVERY thread whose key hashes to that SAME bucket
+//   is BLOCKED (and on Java 21 virtual threads, pins the carrier thread!).
+//   -> Fetch data OUTSIDE the lambda, or cache CompletableFuture<V> instead!`,
     rubric: [
       'Explains synchronized(f) guards occupied bucket mutations & compute*/merge',
       'Explains memory advantage over ReentrantLock per bucket',
@@ -326,16 +333,20 @@ All colliding entries preserved: 2000
       '- If `table.length < 64`, it **doubles the table (resizes)** instead of treeifying.',
       '- **Untreeifies** back to a linked list at **≤ `6`** nodes (`UNTREEIFY_THRESHOLD`).',
     ].join('\n'),
-    codeSnippet: `// Constants inside JDK ConcurrentHashMap:
-//   static final int TREEIFY_THRESHOLD    = 8;  // List -> Red-Black Tree
-//   static final int UNTREEIFY_THRESHOLD  = 6;  // Red-Black Tree -> List (hysteresis!)
-//   static final int MIN_TREEIFY_CAPACITY = 64; // Resize instead if table < 64!
-//
-// Performance impact under heavy collisions (e.g., bad hashCode() or DoS attack):
-//   - Linked list (n=10,000 in 1 bucket): O(n)     -> ~10,000 comparisons per get()!
-//   - TreeBin RB-Tree (n=10,000):         O(log n) -> ~14 comparisons per get()!
-//
-// Note: If key implements Comparable<K>, TreeBin orders by compareTo() to break hash ties!`,
+    codeSnippet: `// Exact JDK thresholds inside ConcurrentHashMap (same as Java 8 HashMap):
+//   static final int TREEIFY_THRESHOLD    = 8;  // LinkedList -> Red-Black Tree (TreeBin)
+//   static final int UNTREEIFY_THRESHOLD  = 6;  // Red-Black Tree -> LinkedList (hysteresis!)
+//   static final int MIN_TREEIFY_CAPACITY = 64; // Resize table instead if capacity < 64!
+
+// Decision flow when inserting into a colliding bucket:
+//   bucketSize < 8                      -> append Node to linked list
+//   bucketSize >= 8 && tableLen < 64    -> DOUBLE table capacity (resize, do NOT treeify!)
+//   bucketSize >= 8 && tableLen >= 64   -> convert bucket to TreeBin (Red-Black Tree)!
+//   bucketSize drops <= 6 after deletes -> convert back to linked list
+
+// Lookup speedup under extreme hash collisions (e.g., 10,000 keys in 1 bucket):
+//   LinkedList: O(n)     -> ~10,000 steps
+//   TreeBin:    O(log n) -> ~14 steps`,
     rubric: [
       'States BOTH thresholds: bucket >= 8 AND table capacity >= 64',
       'Notes resize happens instead when capacity < 64',
@@ -866,9 +877,17 @@ A=800, B=700, total=1500
     mentalModel:
       'A bucket converts to a **`TreeBin` (Red-Black Tree)** when its node count reaches **≥ 8 (`TREEIFY_THRESHOLD`) AND `table.length >= 64` (`MIN_TREEIFY_CAPACITY`)**. If `table.length < 64`, it resizes instead!',
     answerMarkdown: 'When bucket size is **≥ 8 AND table capacity is ≥ 64**.',
-    codeSnippet: `// TREEIFY_THRESHOLD = 8
-// MIN_TREEIFY_CAPACITY = 64
-// UNTREEIFY_THRESHOLD = 6`,
+    codeSnippet: `// BOTH conditions must hold before a bucket becomes a TreeBin (Red-Black Tree):
+//   1. Bucket node count  >= TREEIFY_THRESHOLD    (8)
+//   2. Backing table size >= MIN_TREEIFY_CAPACITY (64)
+
+// Example:
+//   table.length == 16, bucket hits 8 nodes -> RESIZES table (16 -> 32)!
+//   table.length == 32, bucket hits 8 nodes -> RESIZES table (32 -> 64)!
+//   table.length == 64, bucket hits 8 nodes -> NOW converts bucket to TreeBin!
+
+// Untreeifies back to a linked list when bucket shrinks to <= UNTREEIFY_THRESHOLD (6).
+// Gap between 6 and 8 (hysteresis) prevents constant list <-> tree thrashing!`,
     options: [
       { id: 'A', text: 'As soon as a bucket reaches 4 nodes' },
       { id: 'B', text: 'When a bucket reaches >= 8 nodes regardless of table size' },
@@ -889,8 +908,18 @@ A=800, B=700, total=1500
       '**`map.merge(word, 1, Integer::sum)`** atomically inserts `1` if absent or adds `1` to the existing value under the bucket lock — zero lost updates!',
     answerMarkdown: '**`map.merge(word, 1, Integer::sum)`** performs an atomic read-modify-write increment.',
     codeSnippet: `ConcurrentHashMap<String, Integer> counts = new ConcurrentHashMap<>();
-counts.merge("java", 1, Integer::sum); // 1
-counts.merge("java", 1, Integer::sum); // 2 (atomic!)`,
+
+// WITHOUT atomicity (BROKEN — lost updates under concurrent threads!):
+// counts.put(word, counts.getOrDefault(word, 0) + 1);
+
+// WITH merge() (ATOMIC — runs under bucket lock, zero lost updates!):
+counts.merge("java", 1, Integer::sum); // Absent -> inserts 1
+counts.merge("java", 1, Integer::sum); // Present -> 1 + 1 = 2
+counts.merge("java", 3, Integer::sum); // Present -> 2 + 3 = 5
+
+System.out.println("java count = " + counts.get("java")); // 5
+// Bonus: for ultra-hot counters across 64 cores, store LongAdder values:
+// counts.computeIfAbsent(word, k -> new LongAdder()).increment();`,
     options: [
       { id: 'A', text: 'map.put(word, map.getOrDefault(word, 0) + 1)' },
       { id: 'B', text: 'map.merge(word, 1, Integer::sum)' },
@@ -910,10 +939,20 @@ counts.merge("java", 1, Integer::sum); // 2 (atomic!)`,
     mentalModel:
       'Recursive updates to the **same `ConcurrentHashMap`** inside `computeIfAbsent()` throw **`IllegalStateException("Recursive update")`** (same bucket) or risk **deadlock** (different bucket)!',
     answerMarkdown: 'It may throw **`IllegalStateException("Recursive update")`** or **deadlock**.',
-    codeSnippet: `map.computeIfAbsent("k1", k -> {
-    map.put("k2", "bad"); // May throw IllegalStateException("Recursive update") or deadlock!
-    return "val";
-});`,
+    codeSnippet: `ConcurrentHashMap<String, String> map = new ConcurrentHashMap<>();
+
+// WRONG: mutating the SAME ConcurrentHashMap inside computeIfAbsent():
+// Thread holds synchronized monitor on "k1"'s bucket while lambda runs!
+try {
+    map.computeIfAbsent("k1", k -> {
+        map.put("k2", "bad"); // IllegalStateException("Recursive update") OR deadlock!
+        return "val";
+    });
+} catch (IllegalStateException ex) {
+    System.out.println("Caught: " + ex.getMessage()); // "Recursive update"
+}
+
+// RIGHT: perform any secondary map mutations OUTSIDE the computeIfAbsent() lambda!`,
     options: [
       { id: 'A', text: 'It is explicitly guaranteed safe and lock-free' },
       { id: 'B', text: 'It may throw IllegalStateException("Recursive update") or deadlock' },
@@ -933,9 +972,18 @@ counts.merge("java", 1, Integer::sum); // 2 (atomic!)`,
     mentalModel:
       'Like `Map.put()`, **`putIfAbsent()` returns the *previous* value** — which is **`null`** when the key was absent! (`computeIfAbsent()` returns `"NEW"`.)',
     answerMarkdown: '`putIfAbsent()` returns **`null`** (the previous value) when inserting a brand-new key.',
-    codeSnippet: `ConcurrentHashMap<String, String> m = new ConcurrentHashMap<>();
-System.out.println(m.putIfAbsent("k", "NEW"));         // null!
-System.out.println(m.computeIfAbsent("k2", x -> "V2")); // "V2"!`,
+    codeSnippet: `ConcurrentHashMap<String, String> map = new ConcurrentHashMap<>();
+
+// 1. putIfAbsent(key, val): EAGER evaluation; returns PREVIOUS value!
+String r1 = map.putIfAbsent("k1", "NEW"); // Absent -> inserts "NEW", returns NULL!
+String r2 = map.putIfAbsent("k1", "ALT"); // Present -> keeps "NEW", returns "NEW"!
+
+// 2. computeIfAbsent(key, fn): LAZY evaluation; returns CURRENT (new or existing) value!
+String r3 = map.computeIfAbsent("k2", k -> "V2"); // Absent -> inserts "V2", returns "V2"!
+String r4 = map.computeIfAbsent("k2", k -> "XX"); // Present -> lambda NOT run, returns "V2"!
+
+System.out.printf("r1=%s, r2=%s, r3=%s, r4=%s%n", r1, r2, r3, r4);
+// Output: r1=null, r2=NEW, r3=V2, r4=V2`,
     options: [
       { id: 'A', text: '"NEW"' },
       { id: 'B', text: 'true' },

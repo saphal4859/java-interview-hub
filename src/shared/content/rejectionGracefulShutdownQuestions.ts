@@ -68,15 +68,20 @@ export const REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS: Question[] = [
       '  2. **Lifecycle:** Executor is no longer `RUNNING` (i.e., `shutdown()` or `shutdownNow()` was called).',
       '- **Why needed:** Protects memory/CPU from unbounded task buildup, enforces explicit backpressure, and keeps failures observable.',
     ].join('\n'),
-    codeSnippet: `// WITHOUT a bounded queue + rejection policy: silently grows until OOM!
+    codeSnippet: `// WITHOUT a bounded queue + rejection policy:
+// Unbounded LinkedBlockingQueue silently buffers millions of tasks -> OutOfMemoryError!
 ExecutorService unsafe = Executors.newFixedThreadPool(4);
 
-// WITH explicit bounded queue + rejection policy: fails predictably & protects JVM
+// WITH an explicit bounded queue + rejection policy:
+// Both capacity and overflow behavior are predictable and observable!
 ThreadPoolExecutor safe = new ThreadPoolExecutor(
-    4, 8, 60, TimeUnit.SECONDS,
-    new ArrayBlockingQueue<>(100),
-    new ThreadPoolExecutor.CallerRunsPolicy() // Explicit overflow behavior
-);`,
+    4,                                        // corePoolSize
+    8,                                        // maximumPoolSize
+    60, TimeUnit.SECONDS,                     // idle keepAliveTime for non-core threads
+    new ArrayBlockingQueue<>(100),            // bounded queue (max 100 waiting tasks)
+    new ThreadPoolExecutor.CallerRunsPolicy() // explicit overflow rule (backpressure)
+);
+// Triggers rejection when: (active == 8 AND queue == 100) OR executor is shutting down.`,
     rubric: [
       'Defines RejectedExecutionHandler purpose',
       'States both triggers: saturation AND shutdown state',
@@ -284,14 +289,21 @@ Future<String> f = pool.submit(() -> "important");
       '  - **Does NOT execute** queued tasks — removes and **returns them as `List<Runnable>`**.',
       '  - Returns immediately (still relies on cooperative interruption).',
     ].join('\n'),
-    codeSnippet: `// GRACEFUL: finishes 100 queued + 5 running tasks
+    codeSnippet: `// 1. GRACEFUL shutdown():
+//    - Rejects NEW submissions immediately
+//    - Finishes ALL currently running + queued tasks
 pool.shutdown();
-// New task submitted now -> RejectedExecutionException!
+// pool.execute(newTask); // -> RejectedExecutionException!
+boolean finished = pool.awaitTermination(30, TimeUnit.SECONDS);
 
-// FORCEFUL (after grace period expires):
-List<Runnable> neverStarted = pool.shutdownNow();
-System.out.println("Cancelled queued tasks: " + neverStarted.size());
-// Running tasks receive Thread.interrupt() -> must cooperate to exit promptly!`,
+// 2. FORCEFUL shutdownNow():
+//    - Rejects NEW submissions immediately
+//    - Calls Thread.interrupt() on running workers (cooperative, NOT a hard kill!)
+//    - Drains and RETURNS unstarted queued tasks so you can log/persist them
+if (!finished) {
+    List<Runnable> neverStarted = pool.shutdownNow();
+    System.err.println("Force-stopped; unstarted queued tasks: " + neverStarted.size());
+}`,
     rubric: [
       'Contrasts new tasks, running tasks, and queued tasks for both methods',
       'Notes shutdownNow() returns List<Runnable> of unstarted tasks',
@@ -345,16 +357,26 @@ try {
       '| **Queued (unstarted)** | Executed until empty | Removed & returned as `List<Runnable>` |',
       '| **Currently running** | Run to completion | Sent `Thread.interrupt()` |',
     ].join('\n'),
-    codeSnippet: `// Demonstrate exact difference with a 2-task queue:
-ExecutorService pool = Executors.newSingleThreadExecutor();
-pool.execute(() -> { sleep(300); System.out.println("Running task finished"); });
+    codeSnippet: `ExecutorService pool = Executors.newSingleThreadExecutor();
+pool.execute(() -> {
+    try {
+        Thread.sleep(300);
+        System.out.println("Running task finished");
+    } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        System.out.println("Running task interrupted!");
+    }
+});
 pool.execute(() -> System.out.println("Queued task executed"));
 
 // Option A: pool.shutdown();
-//   -> Prints BOTH: "Running task finished" AND "Queued task executed"
+//   -> Prints BOTH:
+//      "Running task finished"
+//      "Queued task executed"
 
 // Option B: List<Runnable> dropped = pool.shutdownNow();
-//   -> Interrupts running task; "Queued task executed" NEVER runs; dropped.size() == 1`,
+//   -> Prints: "Running task interrupted!"
+//   -> "Queued task executed" NEVER runs; dropped.size() == 1`,
     rubric: [
       'Clearly compares new, queued, and running tasks for both shutdown() and shutdownNow()',
       'Mentions List<Runnable> return value for queued tasks under shutdownNow()',
@@ -412,13 +434,24 @@ static void shutdownGracefully(ExecutorService pool, String name, long graceSeco
       '- **`DiscardPolicy`:** `T_new` is silently dropped.',
       '- **`DiscardOldestPolicy`:** Oldest queued task is evicted; `T_new` is re-submitted via `execute(T_new)`.',
     ].join('\n'),
-    codeSnippet: `// Suppose pool is saturated: active == maxPoolSize (2), queue == FULL [T_old, T_mid]
-// Now caller submits T_new:
+    codeSnippet: `// Suppose pool is COMPLETELY SATURATED:
+//   active workers == maxPoolSize (2)
+//   bounded queue  == FULL [T_old, T_mid]
+// Now a producer thread submits T_new:
 
-// 1. AbortPolicy         -> throws RejectedExecutionException; queue stays [T_old, T_mid]
-// 2. CallerRunsPolicy    -> caller thread runs T_new;           queue stays [T_old, T_mid]
-// 3. DiscardPolicy       -> T_new vanishes silently;            queue stays [T_old, T_mid]
-// 4. DiscardOldestPolicy -> T_old evicted, execute(T_new) runs; queue becomes [T_mid, T_new]`,
+// 1. AbortPolicy (default)
+//    -> Throws RejectedExecutionException; queue stays [T_old, T_mid]
+//
+// 2. CallerRunsPolicy
+//    -> Submitting thread runs T_new.run() itself; queue stays [T_old, T_mid]
+//    -> (If executor is already shut down, silently discards T_new!)
+//
+// 3. DiscardPolicy
+//    -> T_new is silently thrown away; NO exception; queue stays [T_old, T_mid]
+//
+// 4. DiscardOldestPolicy
+//    -> queue.poll() drops T_old, then retries execute(T_new)
+//    -> queue becomes [T_mid, T_new] (CAUTION: dropped Future.get() hangs forever!)`,
     rubric: [
       'Accurately states outcome for T_new and queue under all 4 policies',
     ],
@@ -440,16 +473,18 @@ static void shutdownGracefully(ExecutorService pool, String name, long graceSeco
     ].join('\n'),
     codeSnippet: `ThreadPoolExecutor ingestionPool = new ThreadPoolExecutor(
     4, 8, 60, TimeUnit.SECONDS,
-    new ArrayBlockingQueue<>(50),            // REQUIRED: bounded queue triggers policy!
-    new NamedThreadFactory("ingest", false),
-    new ThreadPoolExecutor.CallerRunsPolicy() // Producer helps execute when full -> backpressure!
+    new ArrayBlockingQueue<>(50),             // REQUIRED: bounded queue triggers policy!
+    Executors.defaultThreadFactory(),
+    new ThreadPoolExecutor.CallerRunsPolicy() // Overflow runs on producer -> backpressure!
 );
 
-// Fast producer loop reading from file/queue/stream:
-for (String record : source) {
+// Fast producer loop reading records:
+for (String record : incomingRecords) {
     ingestionPool.execute(() -> process(record));
-    // When all 8 workers are busy AND 50 queued, THIS producer thread runs process(record)
-    // directly -> automatically stops pulling more records until workers catch up!
+    // Once all 8 workers are busy AND 50 tasks are queued:
+    //   -> THIS producer thread executes process(record) synchronously!
+    //   -> While running it, the loop pauses -> automatic throttling, 0 dropped tasks!
+    // CAVEAT: Never do this on Netty/WebFlux event-loop threads!
 }`,
     rubric: [
       'Pairs CallerRunsPolicy with a bounded queue',

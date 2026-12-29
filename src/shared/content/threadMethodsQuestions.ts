@@ -678,9 +678,24 @@ if (slowWorker.isAlive()) {
       { id: 'D', text: 'It causes a compile-time error.' },
     ],
     correctAnswers: ['B'],
-    codeSnippet: `Thread worker = new Thread(() -> {});
+    codeSnippet: `Thread worker = new Thread(() -> {
+    try {
+        Thread.sleep(500);
+    } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+    }
+});
+
+// RIGHT: configure daemon flag BEFORE start() while state == NEW
+worker.setDaemon(true);
 worker.start();
-worker.setDaemon(true); // Throws java.lang.IllegalThreadStateException!`,
+
+// WRONG: calling setDaemon() after start() ALWAYS throws IllegalThreadStateException!
+try {
+    worker.setDaemon(false);
+} catch (IllegalThreadStateException ex) {
+    System.out.println("Cannot change daemon flag after start(): " + ex.getClass().getSimpleName());
+}`,
     rubric: ['Identifies IllegalThreadStateException'],
     tags: ['MCQ', 'Daemon Threads', 'Trap'],
   }),
@@ -701,8 +716,19 @@ worker.setDaemon(true); // Throws java.lang.IllegalThreadStateException!`,
       { id: 'D', text: 'The daemon thread automatically promotes itself to a user thread during finally.' },
     ],
     correctAnswers: ['C'],
-    codeSnippet: `// NEVER put critical DB flushes/writes in a daemon thread!
-// When the last user thread finishes, JVM kills daemons immediately — finally may NOT run.`,
+    codeSnippet: `// NEVER put critical DB flushes, transactions, or file writes in a daemon thread!
+Thread daemon = new Thread(() -> {
+    try {
+        writeAuditLogToDisk(); // Might be killed mid-write!
+    } finally {
+        // NOT guaranteed to execute when the last user thread exits!
+        closeDbConnection();
+    }
+});
+daemon.setDaemon(true);
+daemon.start();
+
+// As soon as main (last user thread) finishes, JVM shuts down immediately!`,
     rubric: ['Knows daemon finally blocks are not guaranteed on JVM exit'],
     tags: ['MCQ', 'Daemon Threads', 'finally'],
   }),
@@ -724,10 +750,18 @@ worker.setDaemon(true); // Throws java.lang.IllegalThreadStateException!`,
     ],
     correctAnswers: ['B'],
     codeSnippet: `public static void main(String[] args) throws InterruptedException {
-    System.out.println("Before self-join...");
-    Thread.currentThread().join(); // DEADLOCK FOREVER! Main waits for main to exit!
+    System.out.println("Before self-join — main state: " + Thread.currentThread().getState());
+
+    // SELF-DEADLOCK FOREVER!
+    // main enters WAITING waiting for main to reach TERMINATED — which can never happen!
+    // No exception is thrown; the JVM hangs indefinitely until killed externally.
+    Thread.currentThread().join();
+
     System.out.println("This line is NEVER reached!");
-}`,
+}
+// Output:
+// Before self-join — main state: RUNNABLE
+// (... hangs forever ...)`,
     rubric: ['Recognizes self-join deadlock trap'],
     tags: ['MCQ', 'join()', 'Deadlock', 'Trap'],
   }),
@@ -749,12 +783,19 @@ worker.setDaemon(true); // Throws java.lang.IllegalThreadStateException!`,
     ],
     correctAnswers: ['A'],
     codeSnippet: `public static void main(String[] args) throws InterruptedException {
-    Thread worker = new Thread(() -> System.out.println("Worker keeps running!"));
+    Thread worker = new Thread(() -> {
+        System.out.println("[Worker] Running freely without sleeping!");
+    }, "worker-1");
     worker.start();
 
-    worker.sleep(3000); // TRAP! Compiles to Thread.sleep(3000) -> sleeps MAIN, NOT worker!
-    System.out.println("Main just woke up after 3s!");
-}`,
+    // TRAP: sleep() is a STATIC method on Thread!
+    // Even written as worker.sleep(3000), javac compiles it to Thread.sleep(3000),
+    // which ALWAYS pauses the CURRENTLY executing thread (main), NOT worker!
+    worker.sleep(3000);
+
+    System.out.println("[Main] Just woke up after 3 seconds!");
+}
+// Best practice: always call Thread.sleep(...) on the class name, never on an instance.`,
     rubric: ['Identifies Thread.sleep() is static and always pauses current thread'],
     tags: ['MCQ', 'sleep()', 'Static Trap'],
   }),

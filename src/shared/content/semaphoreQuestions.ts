@@ -198,12 +198,24 @@ if (sem.tryAcquire(500, TimeUnit.MILLISECONDS)) {
       '- **Fair (`new Semaphore(n, true)`):** Permits granted strictly in **FIFO arrival order**. **Prevents starvation**, slightly **lower throughput** due to context switches.',
       '- **JDK gotcha:** No-arg **`tryAcquire()`** does **NOT** honor fairness! Use **`tryAcquire(0, TimeUnit.SECONDS)`** to respect FIFO ordering.',
     ].join('\n'),
-    codeSnippet: `Semaphore unfair = new Semaphore(3);        // Default: high throughput, barging allowed
-Semaphore fair   = new Semaphore(3, true);  // FIFO order: prevents starvation
+    codeSnippet: `// Unfair (default): newly arriving thread may BARGE ahead of sleeping waiters
+// -> Higher throughput, but waiters can starve under heavy contention
+Semaphore unfair = new Semaphore(2);        // same as new Semaphore(2, false)
 
-// Subtle fairness trap:
-boolean barged = fair.tryAcquire();                  // IGNORES FIFO fairness!
-boolean strict = fair.tryAcquire(0, TimeUnit.SECONDS); // HONORS FIFO fairness!`,
+// Fair: strictly FIFO order (checks !hasQueuedPredecessors())
+// -> Prevents starvation, slightly lower throughput due to extra context switches
+Semaphore fair = new Semaphore(2, true);
+
+// CLASSIC JDK TRAP — no-arg tryAcquire() IGNORES fairness even on a fair semaphore!
+boolean barged = fair.tryAcquire();                    // Can jump the queue!
+boolean strict = fair.tryAcquire(0, TimeUnit.SECONDS); // HONORS FIFO fairness!
+if (strict) {
+    try {
+        doWork();
+    } finally {
+        fair.release();
+    }
+}`,
     rubric: [
       'Contrasts barging/throughput vs FIFO/anti-starvation',
       'Notes default is unfair (false)',
@@ -223,12 +235,24 @@ boolean strict = fair.tryAcquire(0, TimeUnit.SECONDS); // HONORS FIFO fairness!`
       '- **Key pitfall:** Unlike a textbook binary semaphore (clamped to `0` or `1`), Java’s `Semaphore(1)` **can exceed 1** if `release()` is called more times than `acquire()` — silently breaking mutual exclusion!',
       '- **Recommendation:** Use **`ReentrantLock`** or **`synchronized`** for true mutual exclusion; use `Semaphore` for permit counting and cross-thread signaling.',
     ].join('\n'),
-    codeSnippet: `Semaphore binary = new Semaphore(1);
-System.out.println("Initial: " + binary.availablePermits()); // 1
+    codeSnippet: `// Java has NO BinarySemaphore class — you create one with Semaphore(1):
+Semaphore binary = new Semaphore(1);
+System.out.println("Initial permits: " + binary.availablePermits()); // 1
 
-// Bug: extra release() silently breaks binary invariant!
+// Normal usage: 1 -> 0 -> 1
+binary.acquire();
+try {
+    System.out.println("Inside critical section, left=" + binary.availablePermits()); // 0
+} finally {
+    binary.release();
+}
+
+// PITFALL: Java does NOT cap Semaphore(1) at 1!
+// An accidental extra release() silently breaks mutual exclusion:
 binary.release();
-System.out.println("After extra release: " + binary.availablePermits()); // 2! Now 2 threads can enter!`,
+System.out.println("After extra release: " + binary.availablePermits()); // 2!
+// Now TWO threads can enter the critical section simultaneously!
+// -> Use synchronized or ReentrantLock for strict mutual exclusion.`,
     rubric: [
       'Clarifies Semaphore(1) is how Java creates a binary semaphore',
       'Calls out unbounded permit growth on extra release()',
@@ -281,18 +305,24 @@ waiter.start(); notifier.start();`,
       '- On **virtual threads (Java 21)**, waiting on `acquire()` **unmounts** cleanly without pinning the carrier.',
       '- Wakes up when: (1) another thread calls `release()` and grants it a permit, or (2) the thread is **interrupted** (`InterruptedException`).',
     ].join('\n'),
-    codeSnippet: `Semaphore sem = new Semaphore(0);
-Thread t = new Thread(() -> {
+    codeSnippet: `Semaphore sem = new Semaphore(0); // 0 permits available!
+
+Thread waiter = new Thread(() -> {
     try {
-        sem.acquire(); // Enters WAITING state!
+        System.out.println("Waiter calling acquire()...");
+        sem.acquire(); // Enters WAITING state (zero CPU spin; unmounts if virtual thread!)
+        System.out.println("Waiter acquired permit!");
     } catch (InterruptedException e) {
-        System.out.println("Woken by interrupt (no permit taken)");
+        // Woken by interrupt() — NO permit was taken, so do NOT call release()!
+        Thread.currentThread().interrupt();
+        System.out.println("Waiter interrupted while waiting");
     }
-});
-t.start();
-sleep(50);
-System.out.println("State while blocked: " + t.getState()); // WAITING
-t.interrupt();`,
+}, "waiter");
+
+waiter.start();
+Thread.sleep(50);
+System.out.println("State while blocked: " + waiter.getState()); // WAITING
+waiter.interrupt(); // Wakes waiter with InterruptedException`,
     rubric: [
       'States thread enters WAITING state (no busy-wait)',
       'Explains wake-up via release() or InterruptedException',
@@ -312,12 +342,20 @@ t.interrupt();`,
     ].join('\n'),
     codeSnippet: `Semaphore sem = new Semaphore(5);
 
-System.out.println("Snapshot: " + sem.availablePermits()); // 5 (unchanged)
-System.out.println("Still:    " + sem.availablePermits()); // 5
+// 1. availablePermits(): READ-ONLY snapshot (does NOT modify count)
+System.out.println("Snapshot 1: " + sem.availablePermits()); // 5
+System.out.println("Snapshot 2: " + sem.availablePermits()); // 5 (still 5!)
 
-int taken = sem.drainPermits(); // Atomically consumes all 5!
-System.out.println("Drained:  " + taken);                  // 5
-System.out.println("Left:     " + sem.availablePermits()); // 0`,
+// WARNING: check-then-act race condition!
+// if (sem.availablePermits() > 0) { sem.acquire(); } // Another thread may steal it between lines!
+
+// 2. drainPermits(): ATOMICALLY consumes ALL currently available permits -> sets to 0
+int drained = sem.drainPermits();
+System.out.println("Drained: " + drained);                 // 5
+System.out.println("Left:    " + sem.availablePermits());  // 0
+
+// Non-blocking: calling again when 0 simply returns 0
+System.out.println("Second drain: " + sem.drainPermits()); // 0`,
     rubric: [
       'Contrasts read-only snapshot vs atomic consumption to 0',
       'Warns against check-then-act race with availablePermits()',
@@ -433,12 +471,27 @@ try {
       '- **2 threads** block in the **`WAITING`** state (zero CPU spin) until permits are released.',
       '- Each `release()` wakes **1 waiting thread** (FIFO if `fair = true`).',
     ].join('\n'),
-    codeSnippet: `Semaphore sem = new Semaphore(3, true);
-// Start 5 threads calling sem.acquire():
-// t=0ms:  3 threads RUNNING (active=3, queued=2, availablePermits=0)
-// t=200ms: 1st finishes -> release() -> 4th thread wakes & runs (active=3, queued=1)
-// t=200ms: 2nd finishes -> release() -> 5th thread wakes & runs (active=3, queued=0)
-// All 5 complete cleanly; final availablePermits == 3`,
+    codeSnippet: `Semaphore sem = new Semaphore(3, true); // 3 permits, FIFO order
+
+// Launch 5 threads all calling sem.acquire() at the same time:
+for (int i = 1; i <= 5; i++) {
+    int id = i;
+    new Thread(() -> {
+        try {
+            sem.acquire(); // First 3 pass immediately; last 2 park in WAITING
+            System.out.println("T" + id + " running (left=" + sem.availablePermits() + ")");
+            Thread.sleep(200);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            sem.release(); // Wakes 1 queued thread (T4, then T5)
+        }
+    }).start();
+}
+// Timeline:
+// t=0ms:   T1, T2, T3 RUNNING  | T4, T5 WAITING (availablePermits=0)
+// t=200ms: T1 releases -> T4 wakes; T2 releases -> T5 wakes
+// t=400ms: All 5 finished      | availablePermits=3`,
     rubric: [
       'States 3 proceed immediately and 2 block in WAITING',
       'Explains release() wakes waiting threads one by one',
@@ -459,16 +512,23 @@ try {
       '  - `Semaphore(1)` is **NOT reentrant**, has **no owner**, and can silently exceed `1` permit if over-released.',
       '  - `Semaphore(1)` adds interruptibility, `tryAcquire(timeout)`, fairness, and cross-thread release.',
     ].join('\n'),
-    codeSnippet: `// Semaphore(1) mutual exclusion:
+    codeSnippet: `// Option A: Mutual exclusion using Semaphore(1)
+// Works, BUT NOT reentrant, NO owner check, and extra release() silently allows 2 threads!
 private final Semaphore mutex = new Semaphore(1, true);
 
-public void updateBalance() throws InterruptedException {
-    mutex.acquire(); // NOTE: NOT reentrant! Don't call another method that acquires mutex!
+public void updateWithSemaphore() throws InterruptedException {
+    mutex.acquire(); // OUTSIDE try — if interrupted, we never got a permit!
     try {
-        // Critical section: only 1 thread at a time
+        // Only 1 thread at a time (DO NOT call another method that acquires mutex -> self-deadlock!)
+        mutateSharedState();
     } finally {
         mutex.release();
     }
+}
+
+// Option B: Preferred for pure mutual exclusion (reentrant + owner-checked + auto-unlock!)
+public synchronized void updateWithSynchronized() {
+    mutateSharedState();
 }`,
     rubric: [
       'Shows correct Semaphore(1) + try/finally implementation',

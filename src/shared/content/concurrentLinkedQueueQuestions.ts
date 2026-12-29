@@ -852,10 +852,20 @@ LTQ got: Fast-Event
     mentalModel:
       'No! Maintaining a single global counter would cause heavy contention. **`size()` traverses every node from head to tail**, making it **`O(n)`** and only approximate during concurrent updates!',
     answerMarkdown: '`size()` is **`O(n)`** because it traverses the linked list. Use **`isEmpty()` (`O(1)`)** to check emptiness.',
-    codeSnippet: `// Prefer O(1) isEmpty() instead of O(n) size() == 0:
-if (!clq.isEmpty()) {
-    process(clq.poll());
-}`,
+    codeSnippet: `ConcurrentLinkedQueue<String> queue = new ConcurrentLinkedQueue<>();
+queue.offer("evt-1");
+queue.offer("evt-2");
+
+// SLOW: O(n) — traverses EVERY node from head to tail (and NOT atomic under concurrency!)
+if (queue.size() == 0) {
+    System.out.println("Don't do this in hot loops!");
+}
+
+// FAST: O(1) — simply checks whether first() == null!
+if (!queue.isEmpty()) {
+    System.out.println("Next item: " + queue.poll()); // evt-1
+}
+// Tip: maintain a separate LongAdder if you need O(1) approximate size metrics.`,
     options: [
       { id: 'A', text: 'O(1) using an AtomicInteger counter' },
       { id: 'B', text: 'O(log n)' },
@@ -875,12 +885,20 @@ if (!clq.isEmpty()) {
     mentalModel:
       '`ConcurrentLinkedQueue` iterators are **weakly consistent** — they **never throw `ConcurrentModificationException`**, reflect elements present at/after creation, and proceed safely without locking!',
     answerMarkdown: 'No exception is thrown; the iterator is **weakly consistent** and safely traverses elements without locking.',
-    codeSnippet: `ConcurrentLinkedQueue<String> q = new ConcurrentLinkedQueue<>();
-q.offer("A"); q.offer("B");
-for (String s : q) {
-    q.offer("C"); // Safe! Weakly consistent — NO ConcurrentModificationException!
-    System.out.println(s);
-}`,
+    codeSnippet: `ConcurrentLinkedQueue<String> queue = new ConcurrentLinkedQueue<>();
+queue.offer("A");
+queue.offer("B");
+
+// Weakly consistent iterator:
+//  - NEVER throws ConcurrentModificationException!
+//  - May or may not reflect elements added/removed after iterator creation.
+for (String item : queue) {
+    if ("A".equals(item)) {
+        queue.offer("C"); // Safe concurrent modification during iteration!
+    }
+    System.out.println("Saw: " + item);
+}
+System.out.println("Final queue: " + queue); // [A, B, C]`,
     options: [
       { id: 'A', text: 'Throws ConcurrentModificationException immediately' },
       { id: 'B', text: 'Blocks Thread B until iteration completes' },
@@ -900,9 +918,18 @@ for (String s : q) {
     mentalModel:
       'Consumers claim elements via `CAS(node.item, item, null)`. Therefore, **`node.item == null`** is the internal sentinel meaning the node has **already been dequeued (logically deleted)**!',
     answerMarkdown: 'It marks a node whose element has **already been logically deleted / dequeued** via CAS.',
-    codeSnippet: `// poll() logic:
-// if (item != null && node.casItem(item, null)) -> this consumer won the element!
-// Seeing item == null tells other consumers/iterators to skip this dead node.`,
+    codeSnippet: `// Inside ConcurrentLinkedQueue.poll():
+// Consumers race to claim the first node whose item != null via atomic CAS:
+//
+//   if (item != null && p.casItem(item, null)) {
+//       // THIS consumer exclusively won 'item'! (Guaranteed exactly-once delivery)
+//       return item;
+//   }
+//
+// Therefore, node.item == null is the internal tombstone meaning:
+//   "This node has ALREADY been dequeued (logically deleted)!"
+//
+// That's why storing real null elements is impossible -> offer(null) throws NullPointerException!`,
     options: [
       { id: 'A', text: 'A user explicitly inserted a null value' },
       { id: 'B', text: 'The queue has reached maximum capacity' },
@@ -922,8 +949,20 @@ for (String s : q) {
     mentalModel:
       'To halve global CAS contention, `ConcurrentLinkedQueue` allows **`tail` (and `head`) to lag behind the actual end** by a hop or two — updating `tail` only lazily when needed!',
     answerMarkdown: '`tail` is **allowed to lag behind** the true last node and is updated lazily to reduce CAS contention.',
-    codeSnippet: `// After 1st offer: head -> [dummy] -> [A], tail still points at [dummy] (1 hop behind!)
-// After 2nd offer: tail CAS-advances to [B], cutting global CAS writes in half!`,
+    codeSnippet: `// Lagging tail optimization inside ConcurrentLinkedQueue (halves global CAS writes!):
+//
+// Start:
+//   head -> [dummy(null)] <- tail
+//
+// After offer("A") (only 1 hop from tail -> DO NOT CAS tail yet!):
+//   head -> [dummy(null)] -> ["A"]
+//             ^
+//            tail  (intentionally lags 1 node behind!)
+//
+// After offer("B") (2 hops from tail -> NOW CAS-advance tail to "B"!):
+//   head -> [dummy(null)] -> ["A"] -> ["B"] <- tail
+//
+// Invariant: the true tail (next == null) is always reachable by walking from tail.`,
     options: [
       { id: 'A', text: 'tail ALWAYS points to the exact last node after every offer()' },
       { id: 'B', text: 'tail is allowed to lag behind the true last node and is updated lazily' },
