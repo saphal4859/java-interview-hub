@@ -4,6 +4,7 @@ import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1
 import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2.js';
 import { COMPARABLE_COMPARATOR_QUESTIONS } from './content/comparableComparatorQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
+import { DEFAULT_STATIC_INTERFACE_QUESTIONS } from './content/defaultStaticInterfaceQuestions.js';
 import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
 import { FAIL_FAST_FAIL_SAFE_QUESTIONS } from './content/failFastFailSafeQuestions.js';
 import { FILTER_REDUCE_COLLECT_QUESTIONS } from './content/filterReduceCollectQuestions.js';
@@ -60,5 +61,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...FILTER_REDUCE_COLLECT_QUESTIONS,
   ...OPTIONAL_QUESTIONS,
   ...METHOD_REFERENCE_QUESTIONS,
+  ...DEFAULT_STATIC_INTERFACE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
