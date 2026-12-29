@@ -6,6 +6,7 @@ import { COMPARABLE_COMPARATOR_QUESTIONS } from './content/comparableComparatorQ
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
 import { FAIL_FAST_FAIL_SAFE_QUESTIONS } from './content/failFastFailSafeQuestions.js';
+import { FUNCTIONAL_INTERFACE_QUESTIONS } from './content/functionalInterfaceQuestions.js';
 import { HASHMAP_COLLISION_QUESTIONS } from './content/hashMapCollisionQuestions.js';
 import { HASHMAP_INTERNAL_QUESTIONS } from './content/hashMapInternalQuestions.js';
 import { HASHSET_INTERNAL_QUESTIONS } from './content/hashSetInternalQuestions.js';
@@ -48,5 +49,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...QUEUE_DEQUE_PART1,
   ...QUEUE_DEQUE_PART2,
   ...LAMBDA_QUESTIONS,
+  ...FUNCTIONAL_INTERFACE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
