@@ -23,6 +23,7 @@ import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { JMM_HAPPENS_BEFORE_QUESTIONS } from './content/jmmHappensBeforeQuestions.js';
 import { JVM_ARCHITECTURE_QUESTIONS } from './content/jvmArchitectureQuestions.js';
 import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
+import { LOCK_INTERFACE_QUESTIONS } from './content/lockInterfaceQuestions.js';
 import { LONG_ADDER_QUESTIONS } from './content/longAdderQuestions.js';
 import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
 import { METHOD_REFERENCE_QUESTIONS } from './content/methodReferenceQuestions.js';
@@ -104,5 +105,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...SYNCHRONIZED_METHOD_BLOCK_QUESTIONS,
   ...OBJECT_VS_CLASS_LOCK_QUESTIONS,
   ...MONITOR_INTERNALS_QUESTIONS,
+  ...LOCK_INTERFACE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
