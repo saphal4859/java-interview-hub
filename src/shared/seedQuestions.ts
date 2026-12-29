@@ -11,6 +11,7 @@ import { HASHMAP_INTERNAL_QUESTIONS } from './content/hashMapInternalQuestions.j
 import { HASHSET_INTERNAL_QUESTIONS } from './content/hashSetInternalQuestions.js';
 import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
+import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
@@ -46,5 +47,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...FAIL_FAST_FAIL_SAFE_QUESTIONS,
   ...QUEUE_DEQUE_PART1,
   ...QUEUE_DEQUE_PART2,
+  ...LAMBDA_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
