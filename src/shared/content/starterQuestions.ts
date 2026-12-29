@@ -8,45 +8,6 @@ const TS = '2026-12-29T05:30:00.000Z';
  */
 export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
   {
-    questionId: 'CJ-FND-004',
-    conceptId: 'core-java.java-fundamentals.string-stringbuilder-and-stringbuffer',
-    trackId: 'core-java',
-    groupName: 'Java fundamentals',
-    difficulty: 'EASY',
-    questionType: 'OPEN_ENDED',
-    question: 'Compare `String`, `StringBuilder`, and `StringBuffer` — and explain the String Pool.',
-    hint: 'Hit mutability, thread safety, loop performance, and why literals share Heap memory.',
-    mentalModel:
-      'Think of `String` as a sealed envelope (immutable and safely shared in the String Pool), `StringBuilder` as a fast single-threaded scratchpad, and `StringBuffer` as the same scratchpad with a lock on every write.',
-    answerMarkdown: [
-      '- **`String`:** Immutable. Literals live in the **String Pool** (on the Heap since Java 7) so `"java"` written twice shares one object — which also makes `hashCode()` safe to cache in `HashMap`.',
-      '- **`StringBuilder`:** Mutable, **not thread-safe**, best choice when building strings inside a loop.',
-      '- **`StringBuffer`:** Mutable, **thread-safe** (`synchronized` methods), slightly slower; rarely needed today.',
-    ].join('\n'),
-    codeSnippet: `String a = "java";
-String b = "java";
-String c = new String("java");
-System.out.println(a == b);      // true  (same String Pool reference)
-System.out.println(a == c);      // false (new Heap object)
-System.out.println(a.equals(c)); // true  (same text)`,
-    codeLang: 'java',
-    followUps: [
-      {
-        q: 'Why was `String` designed to be immutable in Java?',
-        a: 'String Pool memory sharing, thread safety, cached `hashCode()` for fast map lookups, and security (file paths, URLs, and SQL strings can’t mutate after validation).',
-      },
-    ],
-    rubric: ['Compares mutability & thread safety across all 3', 'Explains String Pool + == vs equals()'],
-    options: [],
-    correctAnswers: [],
-    designStages: [],
-    tags: ['String', 'Memory'],
-    sourceBatch: 'CJ-FND-CORE-V2',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
-  {
     questionId: 'CJ-FND-005',
     conceptId: 'core-java.java-fundamentals.immutable-classes',
     trackId: 'core-java',
