@@ -4,6 +4,7 @@ import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1
 import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2.js';
 import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
 import { HASHMAP_INTERNAL_QUESTIONS } from './content/hashMapInternalQuestions.js';
+import { HASHSET_INTERNAL_QUESTIONS } from './content/hashSetInternalQuestions.js';
 import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
@@ -30,5 +31,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...COLLECTIONS_FRAMEWORK_PART2,
   ...ARRAYLIST_LINKEDLIST_QUESTIONS,
   ...HASHMAP_INTERNAL_QUESTIONS,
+  ...HASHSET_INTERNAL_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
