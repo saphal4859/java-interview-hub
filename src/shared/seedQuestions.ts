@@ -14,6 +14,7 @@ import { EXECUTOR_SERVICE_QUESTIONS } from './content/executorServiceQuestions.j
 import { FAIL_FAST_FAIL_SAFE_QUESTIONS } from './content/failFastFailSafeQuestions.js';
 import { FILTER_REDUCE_COLLECT_QUESTIONS } from './content/filterReduceCollectQuestions.js';
 import { FUNCTIONAL_INTERFACE_QUESTIONS } from './content/functionalInterfaceQuestions.js';
+import { FUTURE_LIMITATIONS_QUESTIONS } from './content/futureLimitationsQuestions.js';
 import { G1_GC_QUESTIONS } from './content/g1GcQuestions.js';
 import { GARBAGE_COLLECTION_QUESTIONS } from './content/garbageCollectionQuestions.js';
 import { HASHMAP_COLLISION_QUESTIONS } from './content/hashMapCollisionQuestions.js';
@@ -122,5 +123,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...LIVELOCK_STARVATION_QUESTIONS,
   ...EXECUTOR_SERVICE_QUESTIONS,
   ...RUNNABLE_CALLABLE_QUESTIONS,
+  ...FUTURE_LIMITATIONS_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
