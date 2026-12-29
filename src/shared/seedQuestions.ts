@@ -27,6 +27,7 @@ import { LONG_ADDER_QUESTIONS } from './content/longAdderQuestions.js';
 import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
 import { METHOD_REFERENCE_QUESTIONS } from './content/methodReferenceQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
+import { OBJECT_VS_CLASS_LOCK_QUESTIONS } from './content/objectVsClassLockQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { OPTIONAL_QUESTIONS } from './content/optionalQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
@@ -100,5 +101,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...LONG_ADDER_QUESTIONS,
   ...THREAD_LOCAL_QUESTIONS,
   ...SYNCHRONIZED_METHOD_BLOCK_QUESTIONS,
+  ...OBJECT_VS_CLASS_LOCK_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
