@@ -14,6 +14,8 @@ import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
+import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
+import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
@@ -42,5 +44,7 @@ export const SEED_QUESTIONS: Question[] = [
   ...COMPARABLE_COMPARATOR_QUESTIONS,
   ...TREEMAP_HASHMAP_QUESTIONS,
   ...FAIL_FAST_FAIL_SAFE_QUESTIONS,
+  ...QUEUE_DEQUE_PART1,
+  ...QUEUE_DEQUE_PART2,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
