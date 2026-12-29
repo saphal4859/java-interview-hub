@@ -1,5 +1,6 @@
 import { ARRAYLIST_LINKEDLIST_QUESTIONS } from './content/arrayListLinkedListQuestions.js';
 import { CHECKED_UNCHECKED_QUESTIONS } from './content/checkedUncheckedQuestions.js';
+import { CLASSLOADER_QUESTIONS } from './content/classLoaderQuestions.js';
 import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1.js';
 import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2.js';
 import { COMPARABLE_COMPARATOR_QUESTIONS } from './content/comparableComparatorQuestions.js';
@@ -68,5 +69,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...DATE_TIME_API_QUESTIONS,
   ...JVM_ARCHITECTURE_QUESTIONS,
   ...HEAP_VS_STACK_QUESTIONS,
+  ...CLASSLOADER_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
