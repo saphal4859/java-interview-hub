@@ -1,5 +1,6 @@
 import { ARRAYLIST_LINKEDLIST_QUESTIONS } from './content/arrayListLinkedListQuestions.js';
 import { ATOMIC_CLASSES_QUESTIONS } from './content/atomicClassesQuestions.js';
+import { BLOCKING_QUEUE_ARRAY_QUESTIONS } from './content/blockingQueueArrayQuestions.js';
 import { CHECKED_UNCHECKED_QUESTIONS } from './content/checkedUncheckedQuestions.js';
 import { CLASSLOADER_QUESTIONS } from './content/classLoaderQuestions.js';
 import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1.js';
@@ -144,5 +145,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...CYCLIC_BARRIER_QUESTIONS,
   ...PHASER_QUESTIONS,
   ...SYNCHRONIZERS_COMPARISON_QUESTIONS,
+  ...BLOCKING_QUEUE_ARRAY_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
