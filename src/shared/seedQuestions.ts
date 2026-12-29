@@ -42,6 +42,7 @@ import { THREAD_LIFECYCLE_QUESTIONS } from './content/threadLifecycleQuestions.j
 import { THREAD_METHODS_QUESTIONS } from './content/threadMethodsQuestions.js';
 import { THREAD_WAIT_NOTIFY_QUESTIONS } from './content/threadWaitNotifyQuestions.js';
 import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
+import { VOLATILE_KEYWORD_QUESTIONS } from './content/volatileKeywordQuestions.js';
 import { WRAPPER_QUESTIONS } from './content/wrapperQuestions.js';
 import type { Question } from './types.js';
 
@@ -90,5 +91,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...PRODUCER_CONSUMER_QUESTIONS,
   ...SPURIOUS_WAKEUPS_QUESTIONS,
   ...JMM_HAPPENS_BEFORE_QUESTIONS,
+  ...VOLATILE_KEYWORD_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
