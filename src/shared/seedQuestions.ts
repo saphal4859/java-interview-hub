@@ -8,6 +8,7 @@ import { COMPARABLE_COMPARATOR_QUESTIONS } from './content/comparableComparatorQ
 import { COMPLETABLE_FUTURE_ERRORS_QUESTIONS } from './content/completableFutureErrorsQuestions.js';
 import { COMPLETABLE_FUTURE_PIPELINES_QUESTIONS } from './content/completableFuturePipelinesQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
+import { COUNT_DOWN_LATCH_QUESTIONS } from './content/countDownLatchQuestions.js';
 import { DATE_TIME_API_QUESTIONS } from './content/dateTimeApiQuestions.js';
 import { DEADLOCK_QUESTIONS } from './content/deadlockQuestions.js';
 import { DEFAULT_STATIC_INTERFACE_QUESTIONS } from './content/defaultStaticInterfaceQuestions.js';
@@ -136,5 +137,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...COMPLETABLE_FUTURE_ERRORS_QUESTIONS,
   ...VIRTUAL_THREADS_QUESTIONS,
   ...SEMAPHORE_QUESTIONS,
+  ...COUNT_DOWN_LATCH_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
