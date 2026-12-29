@@ -9,6 +9,7 @@ import { COMPLETABLE_FUTURE_ERRORS_QUESTIONS } from './content/completableFuture
 import { COMPLETABLE_FUTURE_PIPELINES_QUESTIONS } from './content/completableFuturePipelinesQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { COUNT_DOWN_LATCH_QUESTIONS } from './content/countDownLatchQuestions.js';
+import { CYCLIC_BARRIER_QUESTIONS } from './content/cyclicBarrierQuestions.js';
 import { DATE_TIME_API_QUESTIONS } from './content/dateTimeApiQuestions.js';
 import { DEADLOCK_QUESTIONS } from './content/deadlockQuestions.js';
 import { DEFAULT_STATIC_INTERFACE_QUESTIONS } from './content/defaultStaticInterfaceQuestions.js';
@@ -138,5 +139,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...VIRTUAL_THREADS_QUESTIONS,
   ...SEMAPHORE_QUESTIONS,
   ...COUNT_DOWN_LATCH_QUESTIONS,
+  ...CYCLIC_BARRIER_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
