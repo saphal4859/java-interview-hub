@@ -35,6 +35,7 @@ import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
 import { THREAD_CREATION_QUESTIONS } from './content/threadCreationQuestions.js';
 import { THREAD_LIFECYCLE_QUESTIONS } from './content/threadLifecycleQuestions.js';
+import { THREAD_METHODS_QUESTIONS } from './content/threadMethodsQuestions.js';
 import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
 import { WRAPPER_QUESTIONS } from './content/wrapperQuestions.js';
 import type { Question } from './types.js';
@@ -78,5 +79,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...G1_GC_QUESTIONS,
   ...THREAD_CREATION_QUESTIONS,
   ...THREAD_LIFECYCLE_QUESTIONS,
+  ...THREAD_METHODS_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
