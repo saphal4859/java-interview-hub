@@ -41,44 +41,6 @@ export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
   },
   // One starter deep card per remaining track
   {
-    questionId: 'CJ-COL-001',
-    conceptId: 'core-java.collections.hashmap-internal-implementation',
-    trackId: 'core-java',
-    groupName: 'Collections',
-    difficulty: 'MEDIUM',
-    questionType: 'OPEN_ENDED',
-    question: 'How does `HashMap` work internally in Java 8+ (collisions, treeification, resizing)?',
-    hint: 'Cover capacity 16, load factor 0.75, bit spreading, and both treeify thresholds (8 & 64).',
-    mentalModel:
-      'Think of `HashMap` as a power-of-2 array of buckets. It spreads your key’s hash bits to pick a bucket; if too many keys collide in one bucket, Java 8 upgrades that linked list into a Red-Black Tree for `O(log n)` lookup instead of `O(n)`.',
-    answerMarkdown: [
-      '- Starts at capacity `16` with load factor `0.75` (resizes at `12` entries by doubling capacity).',
-      '- Computes `(h = key.hashCode()) ^ (h >>> 16)` and picks bucket index with `(n - 1) & hash`.',
-      '- **Treeification:** Converts a bucket to a Red-Black Tree when **bucket size ≥ 8 AND table capacity ≥ 64** (shrinks back at `6`).',
-    ].join('\n'),
-    codeSnippet: `static final int hash(Object key) {
-    int h;
-    return (key == null) ? 0 : (h = key.hashCode()) ^ (h >>> 16);
-}
-int index = (n - 1) & hash;`,
-    codeLang: 'java',
-    followUps: [
-      {
-        q: 'Why must capacity be a power of 2?',
-        a: 'So `(n - 1) & hash` works as a fast bitwise modulo with uniform bucket distribution.',
-      },
-    ],
-    rubric: ['Power-of-2 array + 0.75 load factor', 'Both treeify thresholds (8 & 64)'],
-    options: [],
-    correctAnswers: [],
-    designStages: [],
-    tags: ['HashMap', 'Collections'],
-    sourceBatch: 'STARTER-SAMPLE',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
-  {
     questionId: 'SB-JPA-001',
     conceptId: 'spring.spring-data-jpa-hibernate.n-1-problem',
     trackId: 'spring',
