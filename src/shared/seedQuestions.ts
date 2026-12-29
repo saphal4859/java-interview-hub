@@ -13,6 +13,7 @@ import { HASHSET_INTERNAL_QUESTIONS } from './content/hashSetInternalQuestions.j
 import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
+import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
@@ -52,5 +53,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...LAMBDA_QUESTIONS,
   ...FUNCTIONAL_INTERFACE_QUESTIONS,
   ...STREAM_API_QUESTIONS,
+  ...MAP_FLATMAP_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
