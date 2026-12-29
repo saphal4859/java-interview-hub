@@ -6,6 +6,7 @@ import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
+import { WRAPPER_QUESTIONS } from './content/wrapperQuestions.js';
 import type { Question } from './types.js';
 
 export const SEED_QUESTIONS: Question[] = [
@@ -16,5 +17,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...IMMUTABLE_QUESTIONS,
   ...EQUALS_HASHCODE_QUESTIONS,
   ...OBJECT_CLASS_QUESTIONS,
+  ...WRAPPER_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];

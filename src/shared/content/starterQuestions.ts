@@ -8,38 +8,6 @@ const TS = '2026-12-29T05:30:00.000Z';
  */
 export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
   {
-    questionId: 'CJ-FND-008',
-    conceptId: 'core-java.java-fundamentals.wrapper-classes-and-autoboxing',
-    trackId: 'core-java',
-    groupName: 'Java fundamentals',
-    difficulty: 'EASY',
-    questionType: 'SINGLE_CHOICE',
-    question: 'What does `Integer a = 127, b = 127, c = 128, d = 128; System.out.println((a == b) + " " + (c == d));` print?',
-    hint: 'Remember `Integer.valueOf()` caches `-128..127`.',
-    mentalModel:
-      'It prints **`true false`**. Autoboxing uses `Integer.valueOf()`, which caches values from `-128` to `127` so `a` and `b` share the exact same object, whereas `128` allocates two separate objects. Always compare wrappers with `.equals()`.',
-    answerMarkdown: 'Also watch for hidden `NullPointerException` when unboxing a `null` wrapper from a database row!',
-    codeSnippet: `Integer a = 127, b = 127; // Cached (-128..127)
-Integer c = 128, d = 128; // New objects on Heap
-System.out.println((a == b) + " " + (c == d)); // true false`,
-    codeLang: 'java',
-    followUps: [],
-    rubric: ['Knows -128..127 IntegerCache', 'Uses .equals() for wrappers'],
-    options: [
-      { id: 'A', text: 'true true' },
-      { id: 'B', text: 'false false' },
-      { id: 'C', text: 'true false' },
-      { id: 'D', text: 'false true' },
-    ],
-    correctAnswers: ['C'],
-    designStages: [],
-    tags: ['Autoboxing', 'Gotcha'],
-    sourceBatch: 'CJ-FND-CORE-V2',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
-  {
     questionId: 'CJ-FND-009',
     conceptId: 'core-java.java-fundamentals.exception-handling',
     trackId: 'core-java',
