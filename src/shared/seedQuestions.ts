@@ -19,6 +19,7 @@ import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
+import { STREAM_API_QUESTIONS } from './content/streamApiQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
 import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
@@ -50,5 +51,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...QUEUE_DEQUE_PART2,
   ...LAMBDA_QUESTIONS,
   ...FUNCTIONAL_INTERFACE_QUESTIONS,
+  ...STREAM_API_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
