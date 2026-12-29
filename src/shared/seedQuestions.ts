@@ -8,6 +8,7 @@ import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2
 import { COMPARABLE_COMPARATOR_QUESTIONS } from './content/comparableComparatorQuestions.js';
 import { COMPLETABLE_FUTURE_ERRORS_QUESTIONS } from './content/completableFutureErrorsQuestions.js';
 import { COMPLETABLE_FUTURE_PIPELINES_QUESTIONS } from './content/completableFuturePipelinesQuestions.js';
+import { CONCURRENT_HASHMAP_OPS_QUESTIONS } from './content/concurrentHashMapOpsQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { CONCURRENT_LINKED_QUEUE_QUESTIONS } from './content/concurrentLinkedQueueQuestions.js';
 import { COUNT_DOWN_LATCH_QUESTIONS } from './content/countDownLatchQuestions.js';
@@ -150,5 +151,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...BLOCKING_QUEUE_ARRAY_QUESTIONS,
   ...SYNCHRONOUS_LINKED_QUEUE_QUESTIONS,
   ...CONCURRENT_LINKED_QUEUE_QUESTIONS,
+  ...CONCURRENT_HASHMAP_OPS_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
