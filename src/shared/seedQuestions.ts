@@ -26,6 +26,7 @@ import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
 import { LONG_ADDER_QUESTIONS } from './content/longAdderQuestions.js';
 import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
 import { METHOD_REFERENCE_QUESTIONS } from './content/methodReferenceQuestions.js';
+import { MONITOR_INTERNALS_QUESTIONS } from './content/monitorInternalsQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OBJECT_VS_CLASS_LOCK_QUESTIONS } from './content/objectVsClassLockQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
@@ -102,5 +103,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...THREAD_LOCAL_QUESTIONS,
   ...SYNCHRONIZED_METHOD_BLOCK_QUESTIONS,
   ...OBJECT_VS_CLASS_LOCK_QUESTIONS,
+  ...MONITOR_INTERNALS_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
