@@ -11,6 +11,7 @@ import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js'
 import { FAIL_FAST_FAIL_SAFE_QUESTIONS } from './content/failFastFailSafeQuestions.js';
 import { FILTER_REDUCE_COLLECT_QUESTIONS } from './content/filterReduceCollectQuestions.js';
 import { FUNCTIONAL_INTERFACE_QUESTIONS } from './content/functionalInterfaceQuestions.js';
+import { G1_GC_QUESTIONS } from './content/g1GcQuestions.js';
 import { GARBAGE_COLLECTION_QUESTIONS } from './content/garbageCollectionQuestions.js';
 import { HASHMAP_COLLISION_QUESTIONS } from './content/hashMapCollisionQuestions.js';
 import { HASHMAP_INTERNAL_QUESTIONS } from './content/hashMapInternalQuestions.js';
@@ -72,5 +73,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...HEAP_VS_STACK_QUESTIONS,
   ...CLASSLOADER_QUESTIONS,
   ...GARBAGE_COLLECTION_QUESTIONS,
+  ...G1_GC_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
