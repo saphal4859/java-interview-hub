@@ -62,6 +62,7 @@ import { THREAD_METHODS_QUESTIONS } from './content/threadMethodsQuestions.js';
 import { THREAD_POOL_EXECUTOR_QUESTIONS } from './content/threadPoolExecutorQuestions.js';
 import { THREAD_WAIT_NOTIFY_QUESTIONS } from './content/threadWaitNotifyQuestions.js';
 import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
+import { VIRTUAL_THREADS_QUESTIONS } from './content/virtualThreadsQuestions.js';
 import { VOLATILE_KEYWORD_QUESTIONS } from './content/volatileKeywordQuestions.js';
 import { WRAPPER_QUESTIONS } from './content/wrapperQuestions.js';
 import type { Question } from './types.js';
@@ -132,5 +133,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS,
   ...COMPLETABLE_FUTURE_PIPELINES_QUESTIONS,
   ...COMPLETABLE_FUTURE_ERRORS_QUESTIONS,
+  ...VIRTUAL_THREADS_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
