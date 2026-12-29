@@ -281,8 +281,8 @@ export function ManagePage() {
           Idempotently creates the 6 fresh tabs (<code className="font-mono">Tracks</code>,{' '}
           <code className="font-mono">Concepts</code>, <code className="font-mono">Questions</code>,{' '}
           <code className="font-mono">Progress</code>, <code className="font-mono">Notes</code>,{' '}
-          <code className="font-mono">Sessions</code>) with frozen headers and seeds the 8 tracks &amp; 252
-          concepts when empty. Existing tabs and rows are never deleted.
+          <code className="font-mono">Sessions</code>) with frozen headers and seeds the{' '}
+          {tracks.length} tracks &amp; {concepts.length} concepts when empty. Existing tabs and rows are never deleted.
         </p>
         <label className="flex items-center gap-2 text-xs text-[var(--text)] cursor-pointer">
           <input

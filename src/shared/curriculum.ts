@@ -69,25 +69,124 @@ const RAW_CURRICULUM: RawTrack[] = [
         ],
       },
       {
-        name: 'Advanced Java and JVM',
+        name: 'JVM & Garbage Collection',
         defaultMode: 'STUDY',
         items: [
-          'Multithreading',
-          'Thread lifecycle',
-          'Synchronization',
-          'volatile keyword',
-          'Atomic classes',
-          'ExecutorService',
-          'Callable vs Runnable',
-          'CompletableFuture',
-          'Thread pools',
-          'Locks and deadlocks',
-          'Java Memory Model',
-          'Garbage Collection',
           'JVM architecture',
           'Heap vs Stack',
           'ClassLoaders',
+          'Garbage Collection',
           'G1 Garbage Collector',
+        ],
+      },
+    ],
+  },
+  {
+    trackId: 'concurrency',
+    shortName: 'Concurrency',
+    title: 'Java Concurrency & Multithreading',
+    subtitle: 'Master threads, monitors, locks, executors, synchronizers, and concurrent collections.',
+    priority: 'HIGHEST',
+    sortOrder: 2,
+    groups: [
+      {
+        name: 'Threads & Lifecycle',
+        defaultMode: 'STUDY',
+        items: [
+          'Thread creation: Thread class vs Runnable',
+          'Thread lifecycle and states',
+          'start() vs run(), join(), sleep(), and daemon threads',
+          'Thread interruption and cooperative cancellation',
+        ],
+      },
+      {
+        name: 'Thread Communication',
+        defaultMode: 'STUDY',
+        items: [
+          'yield(), wait(), notify(), and notifyAll()',
+          'Producer-Consumer pattern with wait() and notifyAll()',
+          'Spurious wakeups and wait() vs sleep()',
+        ],
+      },
+      {
+        name: 'Visibility & Atomicity',
+        defaultMode: 'STUDY',
+        items: [
+          'Java Memory Model and happens-before',
+          'volatile keyword',
+          'Atomic classes (AtomicInteger, AtomicReference, CAS)',
+          'LongAdder vs AtomicLong',
+          'ThreadLocal and memory leak prevention',
+        ],
+      },
+      {
+        name: 'synchronized & Monitors',
+        defaultMode: 'STUDY',
+        items: [
+          'synchronized method vs synchronized block',
+          'Object lock vs Class lock',
+          'Intrinsic locks, monitor internals, and reentrancy',
+        ],
+      },
+      {
+        name: 'Explicit Locks',
+        defaultMode: 'STUDY',
+        items: [
+          'Lock interface and tryLock()',
+          'ReentrantLock and fairness',
+          'ReadWriteLock and ReentrantReadWriteLock',
+          'StampedLock and optimistic reads',
+          'synchronized vs ReentrantLock',
+        ],
+      },
+      {
+        name: 'Deadlocks & Safety Issues',
+        defaultMode: 'STUDY',
+        items: [
+          'Deadlock conditions, detection, and prevention',
+          'Livelock, starvation, and race conditions',
+        ],
+      },
+      {
+        name: 'Executor Framework',
+        defaultMode: 'STUDY',
+        items: [
+          'ExecutorService and thread pools',
+          'Runnable vs Callable and execute() vs submit()',
+          'Future and Future.get() limitations',
+          'ThreadPoolExecutor internals and sizing',
+          'Rejection policies and graceful shutdown',
+        ],
+      },
+      {
+        name: 'Async & Virtual Threads',
+        defaultMode: 'STUDY',
+        items: [
+          'CompletableFuture and async pipelines',
+          'CompletableFuture error handling and timeouts',
+          'Java 21 Virtual Threads (Project Loom)',
+        ],
+      },
+      {
+        name: 'Synchronizers',
+        defaultMode: 'STUDY',
+        items: [
+          'Semaphore',
+          'CountDownLatch',
+          'CyclicBarrier',
+          'Phaser',
+          'CountDownLatch vs CyclicBarrier vs Semaphore vs Phaser',
+        ],
+      },
+      {
+        name: 'Concurrent Queues & Collections',
+        defaultMode: 'STUDY',
+        items: [
+          'BlockingQueue and ArrayBlockingQueue',
+          'SynchronousQueue and LinkedBlockingQueue',
+          'ConcurrentLinkedQueue',
+          'ConcurrentHashMap internals and atomic ops',
+          'CopyOnWriteArrayList and CopyOnWriteArraySet',
         ],
       },
     ],
@@ -98,7 +197,7 @@ const RAW_CURRICULUM: RawTrack[] = [
     title: 'Spring Boot & Framework',
     subtitle: 'Understand what the framework does behind the annotations.',
     priority: 'HIGHEST',
-    sortOrder: 2,
+    sortOrder: 3,
     groups: [
       {
         name: 'Spring Core',
@@ -178,7 +277,7 @@ const RAW_CURRICULUM: RawTrack[] = [
     title: 'Microservices Architecture',
     subtitle: 'Design reliable systems across service boundaries.',
     priority: 'HIGHEST',
-    sortOrder: 3,
+    sortOrder: 4,
     groups: [
       {
         name: 'Architecture and communication',
@@ -236,7 +335,7 @@ const RAW_CURRICULUM: RawTrack[] = [
     title: 'Apache Kafka',
     subtitle: 'Learn the architecture behind producers, consumers, and delivery guarantees.',
     priority: 'HIGH',
-    sortOrder: 4,
+    sortOrder: 5,
     pipeline: {
       source: 'Order Service',
       topic: 'Kafka · Order Topic',
@@ -287,7 +386,7 @@ const RAW_CURRICULUM: RawTrack[] = [
     title: 'Redis & Caching',
     subtitle: 'Know which caching pattern fits, and where Redis is the wrong tool.',
     priority: 'HIGH',
-    sortOrder: 5,
+    sortOrder: 6,
     groups: [
       {
         name: 'Data and caching patterns',
@@ -331,7 +430,7 @@ const RAW_CURRICULUM: RawTrack[] = [
     title: 'SQL & Database Concepts',
     subtitle: 'Go deep on PostgreSQL, query behavior, and database internals.',
     priority: 'HIGHEST',
-    sortOrder: 6,
+    sortOrder: 7,
     highlight: 'Focus on PostgreSQL for hands-on practice.',
     groups: [
       {
@@ -379,7 +478,7 @@ const RAW_CURRICULUM: RawTrack[] = [
     title: 'Data Structures & Algorithms',
     subtitle: 'Practise patterns and explain how your solution improves.',
     priority: 'HIGHEST',
-    sortOrder: 7,
+    sortOrder: 8,
     highlight:
       'You have already covered Two Sum, Contains Duplicate, Valid Anagram, Group Anagrams, and Top K Frequent Elements. Next: Product of Array Except Self.',
     groups: [
@@ -420,7 +519,7 @@ const RAW_CURRICULUM: RawTrack[] = [
     title: 'System Design · HLD & LLD',
     subtitle: 'Practise architecture decisions and object-oriented design.',
     priority: 'HIGHEST',
-    sortOrder: 8,
+    sortOrder: 9,
     groups: [
       {
         name: 'High-Level Design fundamentals',

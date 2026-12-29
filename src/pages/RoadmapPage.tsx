@@ -168,7 +168,7 @@ export function RoadmapPage() {
             Master Java, Spring Boot &amp; Microservices step by step.
           </h1>
           <p className="text-sm text-[var(--muted)] max-w-2xl leading-relaxed">
-            Eight structured tracks with active recall, layered study notes, SM-2 spaced repetition,
+            {tracks.length} structured tracks with active recall, layered study notes, SM-2 spaced repetition,
             and timed HLD/LLD mock rounds — synced with your Google Sheet.
           </p>
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -264,11 +264,11 @@ export function RoadmapPage() {
         </div>
       </section>
 
-      {/* 8-Track Horizontal Jump Rail */}
+      {/* Track Horizontal Jump Rail */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-            8 Learning Tracks
+            {tracks.length} Learning Tracks
           </div>
           <button
             type="button"

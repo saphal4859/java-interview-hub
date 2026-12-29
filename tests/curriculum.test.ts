@@ -17,10 +17,11 @@ describe('slug helpers', () => {
 });
 
 describe('curriculum manifest', () => {
-  it('contains the exact 8 tracks in order', () => {
-    expect(SEED_TRACKS).toHaveLength(8);
+  it('contains the exact 9 tracks in order', () => {
+    expect(SEED_TRACKS).toHaveLength(9);
     expect(SEED_TRACKS.map((t) => t.trackId)).toEqual([
       'core-java',
+      'concurrency',
       'spring',
       'microservices',
       'kafka',
@@ -31,14 +32,15 @@ describe('curriculum manifest', () => {
     ]);
   });
 
-  it('contains all 252 concepts with exact per-track counts', () => {
-    expect(SEED_CONCEPTS).toHaveLength(252);
+  it('contains all 281 concepts with exact per-track counts', () => {
+    expect(SEED_CONCEPTS).toHaveLength(281);
     const counts = SEED_CONCEPTS.reduce<Record<string, number>>((acc, c) => {
       acc[c.trackId] = (acc[c.trackId] ?? 0) + 1;
       return acc;
     }, {});
     expect(counts).toEqual({
-      'core-java': 46,
+      'core-java': 35,
+      concurrency: 40,
       spring: 46,
       microservices: 30,
       kafka: 24,
@@ -51,7 +53,7 @@ describe('curriculum manifest', () => {
 
   it('assigns strictly unique slug conceptIds matching track.group.item format', () => {
     const ids = SEED_CONCEPTS.map((c) => c.conceptId);
-    expect(new Set(ids).size).toBe(252);
+    expect(new Set(ids).size).toBe(281);
     for (const id of ids) {
       expect(id).toMatch(/^[a-z0-9-]+(\.[a-z0-9-]+){2}$/);
     }
@@ -65,7 +67,7 @@ describe('curriculum manifest', () => {
     expect(modeCounts).toEqual({
       DESIGN: 22,
       DSA: 17,
-      STUDY: 213,
+      STUDY: 242,
     });
     const dsaAll = SEED_CONCEPTS.filter((c) => c.trackId === 'dsa');
     expect(dsaAll.every((c) => c.defaultMode === 'DSA')).toBe(true);
