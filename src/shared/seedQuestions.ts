@@ -37,6 +37,7 @@ import { THREAD_CREATION_QUESTIONS } from './content/threadCreationQuestions.js'
 import { THREAD_INTERRUPTION_QUESTIONS } from './content/threadInterruptionQuestions.js';
 import { THREAD_LIFECYCLE_QUESTIONS } from './content/threadLifecycleQuestions.js';
 import { THREAD_METHODS_QUESTIONS } from './content/threadMethodsQuestions.js';
+import { THREAD_WAIT_NOTIFY_QUESTIONS } from './content/threadWaitNotifyQuestions.js';
 import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
 import { WRAPPER_QUESTIONS } from './content/wrapperQuestions.js';
 import type { Question } from './types.js';
@@ -82,5 +83,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...THREAD_LIFECYCLE_QUESTIONS,
   ...THREAD_METHODS_QUESTIONS,
   ...THREAD_INTERRUPTION_QUESTIONS,
+  ...THREAD_WAIT_NOTIFY_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
