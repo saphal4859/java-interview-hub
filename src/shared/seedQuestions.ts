@@ -11,6 +11,7 @@ import { COMPLETABLE_FUTURE_PIPELINES_QUESTIONS } from './content/completableFut
 import { CONCURRENT_HASHMAP_OPS_QUESTIONS } from './content/concurrentHashMapOpsQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { CONCURRENT_LINKED_QUEUE_QUESTIONS } from './content/concurrentLinkedQueueQuestions.js';
+import { COPY_ON_WRITE_COLLECTIONS_QUESTIONS } from './content/copyOnWriteCollectionsQuestions.js';
 import { COUNT_DOWN_LATCH_QUESTIONS } from './content/countDownLatchQuestions.js';
 import { CYCLIC_BARRIER_QUESTIONS } from './content/cyclicBarrierQuestions.js';
 import { DATE_TIME_API_QUESTIONS } from './content/dateTimeApiQuestions.js';
@@ -152,5 +153,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...SYNCHRONOUS_LINKED_QUEUE_QUESTIONS,
   ...CONCURRENT_LINKED_QUEUE_QUESTIONS,
   ...CONCURRENT_HASHMAP_OPS_QUESTIONS,
+  ...COPY_ON_WRITE_COLLECTIONS_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
