@@ -57,10 +57,10 @@ describe('QuestionInputSchema', () => {
 });
 
 describe('SEED_QUESTIONS integrity', () => {
-  it('contains all 591 curated questions referencing real tracks and concepts', () => {
+  it('contains all 610 curated questions referencing real tracks and concepts', () => {
     const trackIds = new Set(SEED_TRACKS.map((t) => t.trackId));
     const conceptIds = new Set(SEED_CONCEPTS.map((c) => c.conceptId));
-    expect(SEED_QUESTIONS).toHaveLength(591);
+    expect(SEED_QUESTIONS).toHaveLength(610);
     const ids = new Set<string>();
     for (const q of SEED_QUESTIONS) {
       expect(ids.has(q.questionId)).toBe(false);

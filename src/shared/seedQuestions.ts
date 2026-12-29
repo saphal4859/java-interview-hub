@@ -17,6 +17,7 @@ import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
 import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
+import { OPTIONAL_QUESTIONS } from './content/optionalQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
@@ -56,5 +57,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...STREAM_API_QUESTIONS,
   ...MAP_FLATMAP_QUESTIONS,
   ...FILTER_REDUCE_COLLECT_QUESTIONS,
+  ...OPTIONAL_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
