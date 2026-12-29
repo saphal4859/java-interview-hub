@@ -58,6 +58,7 @@ import { STREAM_API_QUESTIONS } from './content/streamApiQuestions.js';
 import { SYNCHRONIZED_METHOD_BLOCK_QUESTIONS } from './content/synchronizedMethodBlockQuestions.js';
 import { SYNCHRONIZED_VS_REENTRANT_LOCK_QUESTIONS } from './content/synchronizedVsReentrantLockQuestions.js';
 import { SYNCHRONIZERS_COMPARISON_QUESTIONS } from './content/synchronizersComparisonQuestions.js';
+import { SYNCHRONOUS_LINKED_QUEUE_QUESTIONS } from './content/synchronousLinkedQueueQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
 import { THREAD_CREATION_QUESTIONS } from './content/threadCreationQuestions.js';
@@ -146,5 +147,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...PHASER_QUESTIONS,
   ...SYNCHRONIZERS_COMPARISON_QUESTIONS,
   ...BLOCKING_QUEUE_ARRAY_QUESTIONS,
+  ...SYNCHRONOUS_LINKED_QUEUE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
