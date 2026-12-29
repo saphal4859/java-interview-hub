@@ -1,4 +1,6 @@
 import { CHECKED_UNCHECKED_QUESTIONS } from './content/checkedUncheckedQuestions.js';
+import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1.js';
+import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2.js';
 import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
 import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
@@ -22,5 +24,7 @@ export const SEED_QUESTIONS: Question[] = [
   ...WRAPPER_QUESTIONS,
   ...EXCEPTION_QUESTIONS,
   ...CHECKED_UNCHECKED_QUESTIONS,
+  ...COLLECTIONS_FRAMEWORK_PART1,
+  ...COLLECTIONS_FRAMEWORK_PART2,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];

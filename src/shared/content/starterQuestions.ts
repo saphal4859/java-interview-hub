@@ -39,38 +39,6 @@ export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
     createdAt: TS,
     updatedAt: TS,
   },
-  {
-    questionId: 'CJ-FND-012',
-    conceptId: 'core-java.java-fundamentals.java-collections-framework',
-    trackId: 'core-java',
-    groupName: 'Java fundamentals',
-    difficulty: 'EASY',
-    questionType: 'OPEN_ENDED',
-    question: 'Sketch the Java Collections Framework hierarchy and explain why `Map` doesn’t extend `Collection`.',
-    hint: 'Single-element containers vs key→value pairs.',
-    mentalModel:
-      '`Collection` holds single elements (`List`, `Set`, `Queue`/`Deque`), whereas `Map` holds key-value pairs — so methods like `add(E)` don’t fit. Instead, `Map` exposes collection views via `keySet()`, `values()`, and `entrySet()`.',
-    answerMarkdown: [
-      '- **`List<E>`:** Ordered, allows duplicates (`ArrayList`, `LinkedList`).',
-      '- **`Set<E>`:** Unique elements (`HashSet`, `LinkedHashSet`, `TreeSet`).',
-      '- **`Queue<E>` / `Deque<E>`:** FIFO / stack / priority (`ArrayDeque`, `PriorityQueue`).',
-      '- **`Map<K, V>` (separate):** Key-value pairs (`HashMap`, `LinkedHashMap`, `TreeMap`, `ConcurrentHashMap`).',
-    ].join('\n'),
-    codeSnippet: `Set<String> keys = map.keySet();
-Collection<Order> vals = map.values();
-Set<Map.Entry<String, Order>> entries = map.entrySet();`,
-    codeLang: 'java',
-    followUps: [],
-    rubric: ['Lists List/Set/Queue vs Map', 'Explains why Map sits outside Collection'],
-    options: [],
-    correctAnswers: [],
-    designStages: [],
-    tags: ['Collections', 'Fundamentals'],
-    sourceBatch: 'CJ-FND-CORE-V2',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
   // One starter deep card per remaining track
   {
     questionId: 'CJ-COL-001',
