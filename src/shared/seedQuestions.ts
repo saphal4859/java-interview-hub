@@ -7,6 +7,7 @@ import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2
 import { COMPARABLE_COMPARATOR_QUESTIONS } from './content/comparableComparatorQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { DATE_TIME_API_QUESTIONS } from './content/dateTimeApiQuestions.js';
+import { DEADLOCK_QUESTIONS } from './content/deadlockQuestions.js';
 import { DEFAULT_STATIC_INTERFACE_QUESTIONS } from './content/defaultStaticInterfaceQuestions.js';
 import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
 import { FAIL_FAST_FAIL_SAFE_QUESTIONS } from './content/failFastFailSafeQuestions.js';
@@ -114,5 +115,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...READ_WRITE_LOCK_QUESTIONS,
   ...STAMPED_LOCK_QUESTIONS,
   ...SYNCHRONIZED_VS_REENTRANT_LOCK_QUESTIONS,
+  ...DEADLOCK_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
