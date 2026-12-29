@@ -34,6 +34,7 @@ import { STREAM_API_QUESTIONS } from './content/streamApiQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
 import { THREAD_CREATION_QUESTIONS } from './content/threadCreationQuestions.js';
+import { THREAD_INTERRUPTION_QUESTIONS } from './content/threadInterruptionQuestions.js';
 import { THREAD_LIFECYCLE_QUESTIONS } from './content/threadLifecycleQuestions.js';
 import { THREAD_METHODS_QUESTIONS } from './content/threadMethodsQuestions.js';
 import { TREEMAP_HASHMAP_QUESTIONS } from './content/treeMapHashMapQuestions.js';
@@ -80,5 +81,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...THREAD_CREATION_QUESTIONS,
   ...THREAD_LIFECYCLE_QUESTIONS,
   ...THREAD_METHODS_QUESTIONS,
+  ...THREAD_INTERRUPTION_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
