@@ -36,6 +36,7 @@ import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { PRODUCER_CONSUMER_QUESTIONS } from './content/producerConsumerQuestions.js';
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
+import { REENTRANT_LOCK_FAIRNESS_QUESTIONS } from './content/reentrantLockFairnessQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { SPURIOUS_WAKEUPS_QUESTIONS } from './content/spuriousWakeupsQuestions.js';
 import { STREAM_API_QUESTIONS } from './content/streamApiQuestions.js';
@@ -106,5 +107,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...OBJECT_VS_CLASS_LOCK_QUESTIONS,
   ...MONITOR_INTERNALS_QUESTIONS,
   ...LOCK_INTERFACE_QUESTIONS,
+  ...REENTRANT_LOCK_FAIRNESS_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
