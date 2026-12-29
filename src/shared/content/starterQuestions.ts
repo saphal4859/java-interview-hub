@@ -8,38 +8,6 @@ const TS = '2026-12-29T05:30:00.000Z';
  */
 export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
   {
-    questionId: 'CJ-FND-009',
-    conceptId: 'core-java.java-fundamentals.exception-handling',
-    trackId: 'core-java',
-    groupName: 'Java fundamentals',
-    difficulty: 'MEDIUM',
-    questionType: 'OPEN_ENDED',
-    question: 'Explain Java’s exception hierarchy and how `try-with-resources` protects your primary exception.',
-    hint: 'Cover `Error` vs `Exception`, `AutoCloseable`, and suppressed exceptions.',
-    mentalModel:
-      '`Throwable` splits into `Error` (serious JVM trouble you shouldn’t catch) and `Exception` (recoverable app issues). `try-with-resources` closes resources automatically in reverse order and preserves your main exception if `close()` also throws.',
-    answerMarkdown: [
-      '- **`try-with-resources`:** Works with any `AutoCloseable` — attaches secondary close failures via `getSuppressed()` instead of hiding the real error.',
-      '- **Never `return` inside `finally`:** It silently swallows exceptions thrown inside `try`!',
-      '- **Spring Boot tip:** Map domain exceptions centrally using `@RestControllerAdvice`.',
-    ].join('\n'),
-    codeSnippet: `try (var conn = dataSource.getConnection();
-     var ps = conn.prepareStatement("SELECT 1")) {
-    ps.executeQuery();
-} // Closes ps first, then conn`,
-    codeLang: 'java',
-    followUps: [],
-    rubric: ['Separates Error vs Exception', 'Mentions AutoCloseable & suppressed exceptions'],
-    options: [],
-    correctAnswers: [],
-    designStages: [],
-    tags: ['Exceptions', 'Fundamentals'],
-    sourceBatch: 'CJ-FND-CORE-V2',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
-  {
     questionId: 'CJ-FND-010',
     conceptId: 'core-java.java-fundamentals.checked-vs-unchecked-exceptions',
     trackId: 'core-java',

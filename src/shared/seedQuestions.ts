@@ -1,4 +1,5 @@
 import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
+import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
@@ -18,5 +19,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...EQUALS_HASHCODE_QUESTIONS,
   ...OBJECT_CLASS_QUESTIONS,
   ...WRAPPER_QUESTIONS,
+  ...EXCEPTION_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
