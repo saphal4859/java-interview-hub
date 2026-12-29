@@ -15,6 +15,7 @@ import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
 import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
+import { METHOD_REFERENCE_QUESTIONS } from './content/methodReferenceQuestions.js';
 import { OBJECT_CLASS_QUESTIONS } from './content/objectClassQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { OPTIONAL_QUESTIONS } from './content/optionalQuestions.js';
@@ -58,5 +59,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...MAP_FLATMAP_QUESTIONS,
   ...FILTER_REDUCE_COLLECT_QUESTIONS,
   ...OPTIONAL_QUESTIONS,
+  ...METHOD_REFERENCE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
