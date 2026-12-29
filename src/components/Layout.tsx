@@ -132,7 +132,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         {/* Mobile & tablet scrollable nav */}
         <nav
-          className="lg:hidden flex items-center gap-1 overflow-x-auto thin-scroll px-3 pb-2 whitespace-nowrap"
+          className="lg:hidden flex items-center gap-1 overflow-x-auto thin-scroll px-3 pb-2 whitespace-nowrap [-webkit-overflow-scrolling:touch]"
           aria-label="Mobile navigation"
         >
           {navItems.map(({ to, label, icon: Icon, end, badge }) => (

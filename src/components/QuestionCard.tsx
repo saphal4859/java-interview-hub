@@ -131,9 +131,9 @@ export function QuestionCard({
       }`}
     >
       {/* Question Header */}
-      <div className="p-5 sm:p-6 pb-4 space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
+      <div className="p-4 sm:p-6 pb-3.5 sm:pb-4 space-y-3">
+        <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
             <span className="mt-0.5 w-7 h-7 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] flex items-center justify-center font-mono text-xs font-semibold text-[var(--muted)] shrink-0">
               {String(index + 1).padStart(2, '0')}
             </span>
@@ -159,7 +159,7 @@ export function QuestionCard({
                 )}
                 <span className="font-mono text-[var(--placeholder)]">{question.questionId}</span>
               </div>
-              <h2 className="text-base sm:text-[17px] font-semibold leading-snug text-[var(--text)]">
+              <h2 className="text-[15px] sm:text-[17px] font-semibold leading-snug text-[var(--text)] break-words">
                 {question.question}
               </h2>
             </div>
@@ -299,7 +299,7 @@ export function QuestionCard({
 
       {/* Editorial Open Answer Body */}
       {revealed && (
-        <div className="px-5 sm:px-6 pb-5 sm:pl-16 space-y-4">
+        <div className="px-4 sm:px-6 pb-4 sm:pb-5 sm:pl-16 space-y-4 min-w-0">
           {/* Spoken Interview Pitch */}
           {question.mentalModel && (
             <div className="rounded-xl border-l-4 border-[var(--primary)] bg-[var(--primary-soft)]/70 px-4 py-3 space-y-1">
@@ -399,12 +399,12 @@ export function QuestionCard({
       )}
 
       {/* Footer Action Bar: Notes Toggle + Compact SM-2 Rating */}
-      <div className="px-5 sm:px-6 sm:pl-16 py-3 border-t border-[var(--border-subtle)] bg-[var(--bg)]/50 rounded-b-2xl flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
+      <div className="px-4 sm:px-6 sm:pl-16 py-3 border-t border-[var(--border-subtle)] bg-[var(--bg)]/50 rounded-b-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center justify-between sm:justify-start gap-2">
           <button
             type="button"
             onClick={() => setNotesOpen((v) => !v)}
-            className={`focus-ring inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition ${
+            className={`focus-ring inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-lg border text-xs transition ${
               notesOpen || note?.contentMarkdown
                 ? 'border-[var(--primary)]/50 bg-[var(--primary-soft)] text-[var(--primary)] font-medium'
                 : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--text)]'
@@ -422,18 +422,29 @@ export function QuestionCard({
               Hide answer
             </button>
           )}
+          {progress && progress.status !== 'NEW' && (
+            <button
+              type="button"
+              onClick={onResetSchedule}
+              aria-label="Reset SM-2 schedule"
+              title="Reset schedule to New"
+              className="focus-ring sm:hidden p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--danger)] transition"
+            >
+              <RotateCcw size={13} />
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1.5">
           {QUICK_RATINGS.map((r) => (
             <button
               key={r.key}
               type="button"
               onClick={() => onRate(r.key)}
-              className={`focus-ring px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[11px] font-medium text-[var(--muted)] transition ${r.cls}`}
+              className={`focus-ring px-2 py-1.5 sm:py-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[11px] font-medium text-[var(--muted)] transition text-center whitespace-nowrap ${r.cls}`}
               title={`Schedule next review in ${intervals[r.key]}`}
             >
-              {r.label} <span className="font-mono opacity-70">{intervals[r.key]}</span>
+              {r.label} <span className="font-mono opacity-70 hidden sm:inline">{intervals[r.key]}</span>
             </button>
           ))}
           {progress && progress.status !== 'NEW' && (
@@ -442,7 +453,7 @@ export function QuestionCard({
               onClick={onResetSchedule}
               aria-label="Reset SM-2 schedule"
               title="Reset schedule to New"
-              className="focus-ring p-1 rounded-lg text-[var(--muted)] hover:text-[var(--danger)] transition"
+              className="focus-ring hidden sm:inline-flex p-1 rounded-lg text-[var(--muted)] hover:text-[var(--danger)] transition"
             >
               <RotateCcw size={12} />
             </button>

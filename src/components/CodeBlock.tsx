@@ -51,7 +51,7 @@ export function CodeBlock({ code, lang = 'java' }: { code: string; lang?: CodeLa
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
-      <pre className="p-3.5 overflow-x-auto thin-scroll text-xs leading-relaxed m-0">
+      <pre className="p-3 sm:p-3.5 overflow-x-auto thin-scroll text-[11px] sm:text-xs leading-relaxed m-0 [-webkit-overflow-scrolling:touch]">
         <code dangerouslySetInnerHTML={{ __html: highlighted }} />
       </pre>
     </div>

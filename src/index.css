@@ -72,6 +72,8 @@ body {
   color: var(--text);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
 }
 
 code,
@@ -183,13 +185,40 @@ pre,
   padding: 0.1rem 0.35rem;
   border-radius: 5px;
   color: var(--primary);
+  overflow-wrap: anywhere;
+}
+
+.md-prose pre {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  margin: 0.75rem 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.md-prose pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--text);
+  overflow-wrap: normal;
+  white-space: pre;
 }
 
 .md-prose table {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-collapse: collapse;
   margin: 0.75rem 0;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
 .md-prose th,
@@ -197,6 +226,8 @@ pre,
   border: 1px solid var(--border);
   padding: 0.45rem 0.65rem;
   text-align: left;
+  white-space: normal;
+  min-width: 110px;
 }
 
 .md-prose th {

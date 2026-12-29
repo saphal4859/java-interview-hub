@@ -232,7 +232,7 @@ export function StudyPage() {
         </div>
       </div>
 
-      <div className="space-y-4 overflow-y-auto thin-scroll pr-1 max-h-[70vh]">
+      <div className="space-y-4 overflow-y-auto thin-scroll pr-1 flex-1 lg:max-h-[70vh] [-webkit-overflow-scrolling:touch]">
         {filteredSidebarGroups.map(([groupName, items]) => (
           <div key={groupName} className="space-y-1">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)] px-1.5">
@@ -388,7 +388,7 @@ export function StudyPage() {
 
                 {/* Concept Status + Stats */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-subtle)]">
-                  <div className="flex items-center gap-1.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="text-[var(--muted)] mr-1">Topic status:</span>
                     {(['TODO', 'LEARNING', 'MASTERED'] as ConceptStatus[]).map((st) => {
                       const active = conceptStatus === st;
@@ -573,12 +573,13 @@ export function StudyPage() {
                   type="button"
                   disabled={conceptIndex <= 0}
                   onClick={() => conceptIndex > 0 && goToConcept(trackConcepts[conceptIndex - 1])}
-                  className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium disabled:opacity-40 hover:border-[var(--primary)] transition"
+                  className="focus-ring inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium disabled:opacity-40 hover:border-[var(--primary)] transition shrink-0"
                 >
                   <ArrowLeft size={14} />
-                  Previous Topic
+                  <span className="sm:hidden">Prev</span>
+                  <span className="hidden sm:inline">Previous Topic</span>
                 </button>
-                <span className="text-xs font-mono text-[var(--muted)]">
+                <span className="text-xs font-mono text-[var(--muted)] tabular-nums">
                   {conceptIndex >= 0 ? `${conceptIndex + 1} / ${trackConcepts.length}` : ''}
                 </span>
                 <button
@@ -589,9 +590,10 @@ export function StudyPage() {
                     conceptIndex < trackConcepts.length - 1 &&
                     goToConcept(trackConcepts[conceptIndex + 1])
                   }
-                  className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium disabled:opacity-40 hover:border-[var(--primary)] transition"
+                  className="focus-ring inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium disabled:opacity-40 hover:border-[var(--primary)] transition shrink-0"
                 >
-                  Next Topic
+                  <span className="sm:hidden">Next</span>
+                  <span className="hidden sm:inline">Next Topic</span>
                   <ArrowRight size={14} />
                 </button>
               </div>
