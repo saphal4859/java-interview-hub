@@ -15,6 +15,7 @@ import { HASHMAP_INTERNAL_QUESTIONS } from './content/hashMapInternalQuestions.j
 import { HASHSET_INTERNAL_QUESTIONS } from './content/hashSetInternalQuestions.js';
 import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
+import { JVM_ARCHITECTURE_QUESTIONS } from './content/jvmArchitectureQuestions.js';
 import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
 import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
 import { METHOD_REFERENCE_QUESTIONS } from './content/methodReferenceQuestions.js';
@@ -64,5 +65,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...METHOD_REFERENCE_QUESTIONS,
   ...DEFAULT_STATIC_INTERFACE_QUESTIONS,
   ...DATE_TIME_API_QUESTIONS,
+  ...JVM_ARCHITECTURE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
