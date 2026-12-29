@@ -70,6 +70,7 @@ import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
 import { READ_WRITE_LOCK_QUESTIONS } from './content/readWriteLockQuestions.js';
 import { REENTRANT_LOCK_FAIRNESS_QUESTIONS } from './content/reentrantLockFairnessQuestions.js';
 import { REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS } from './content/rejectionGracefulShutdownQuestions.js';
+import { REST_API_DEVELOPMENT_QUESTIONS } from './content/restApiDevelopmentQuestions.js';
 import { RUNNABLE_CALLABLE_QUESTIONS } from './content/runnableCallableQuestions.js';
 import { SEMAPHORE_QUESTIONS } from './content/semaphoreQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
@@ -200,5 +201,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...ACTUATOR_QUESTIONS,
   ...CUSTOM_EXCEPTION_HANDLING_QUESTIONS,
   ...VALIDATION_QUESTIONS,
+  ...REST_API_DEVELOPMENT_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
