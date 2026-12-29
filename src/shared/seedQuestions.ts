@@ -1,7 +1,12 @@
+import { APPLICATION_CONTEXT_VS_BEAN_FACTORY_QUESTIONS } from './content/applicationContextBeanFactoryQuestions.js';
 import { ARRAYLIST_LINKEDLIST_QUESTIONS } from './content/arrayListLinkedListQuestions.js';
 import { ATOMIC_CLASSES_QUESTIONS } from './content/atomicClassesQuestions.js';
+import { AUTOWIRED_QUESTIONS } from './content/autowiredQuestions.js';
+import { BEAN_LIFECYCLE_QUESTIONS } from './content/beanLifecycleQuestions.js';
+import { BEAN_SCOPES_QUESTIONS } from './content/beanScopesQuestions.js';
 import { BLOCKING_QUEUE_ARRAY_QUESTIONS } from './content/blockingQueueArrayQuestions.js';
 import { CHECKED_UNCHECKED_QUESTIONS } from './content/checkedUncheckedQuestions.js';
+import { CIRCULAR_DEPENDENCIES_QUESTIONS } from './content/circularDependenciesQuestions.js';
 import { CLASSLOADER_QUESTIONS } from './content/classLoaderQuestions.js';
 import { COLLECTIONS_FRAMEWORK_PART1 } from './content/collectionsFrameworkPart1.js';
 import { COLLECTIONS_FRAMEWORK_PART2 } from './content/collectionsFrameworkPart2.js';
@@ -11,6 +16,8 @@ import { COMPLETABLE_FUTURE_PIPELINES_QUESTIONS } from './content/completableFut
 import { CONCURRENT_HASHMAP_OPS_QUESTIONS } from './content/concurrentHashMapOpsQuestions.js';
 import { CONCURRENT_HASHMAP_QUESTIONS } from './content/concurrentHashMapQuestions.js';
 import { CONCURRENT_LINKED_QUEUE_QUESTIONS } from './content/concurrentLinkedQueueQuestions.js';
+import { CONFIGURATION_BEAN_QUESTIONS } from './content/configurationBeanQuestions.js';
+import { CONSTRUCTOR_INJECTION_QUESTIONS } from './content/constructorInjectionQuestions.js';
 import { COPY_ON_WRITE_COLLECTIONS_QUESTIONS } from './content/copyOnWriteCollectionsQuestions.js';
 import { COUNT_DOWN_LATCH_QUESTIONS } from './content/countDownLatchQuestions.js';
 import { CYCLIC_BARRIER_QUESTIONS } from './content/cyclicBarrierQuestions.js';
@@ -21,6 +28,7 @@ import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js'
 import { EXECUTOR_SERVICE_QUESTIONS } from './content/executorServiceQuestions.js';
 import { FAIL_FAST_FAIL_SAFE_QUESTIONS } from './content/failFastFailSafeQuestions.js';
 import { FILTER_REDUCE_COLLECT_QUESTIONS } from './content/filterReduceCollectQuestions.js';
+import { FILTERS_INTERCEPTORS_AOP_QUESTIONS } from './content/filtersInterceptorsAopQuestions.js';
 import { FUNCTIONAL_INTERFACE_QUESTIONS } from './content/functionalInterfaceQuestions.js';
 import { FUTURE_LIMITATIONS_QUESTIONS } from './content/futureLimitationsQuestions.js';
 import { G1_GC_QUESTIONS } from './content/g1GcQuestions.js';
@@ -31,6 +39,7 @@ import { HASHSET_INTERNAL_QUESTIONS } from './content/hashSetInternalQuestions.j
 import { HEAP_VS_STACK_QUESTIONS } from './content/heapVsStackQuestions.js';
 import { EXCEPTION_QUESTIONS } from './content/exceptionQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
+import { IOC_DEPENDENCY_INJECTION_QUESTIONS } from './content/iocDependencyInjectionQuestions.js';
 import { JMM_HAPPENS_BEFORE_QUESTIONS } from './content/jmmHappensBeforeQuestions.js';
 import { JVM_ARCHITECTURE_QUESTIONS } from './content/jvmArchitectureQuestions.js';
 import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
@@ -47,6 +56,8 @@ import { OPTIONAL_QUESTIONS } from './content/optionalQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
 import { PHASER_QUESTIONS } from './content/phaserQuestions.js';
 import { PRODUCER_CONSUMER_QUESTIONS } from './content/producerConsumerQuestions.js';
+import { PROXIES_QUESTIONS } from './content/proxiesQuestions.js';
+import { QUALIFIER_VS_PRIMARY_QUESTIONS } from './content/qualifierPrimaryQuestions.js';
 import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
 import { READ_WRITE_LOCK_QUESTIONS } from './content/readWriteLockQuestions.js';
@@ -55,8 +66,10 @@ import { REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS } from './content/rejectionGracef
 import { RUNNABLE_CALLABLE_QUESTIONS } from './content/runnableCallableQuestions.js';
 import { SEMAPHORE_QUESTIONS } from './content/semaphoreQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
+import { SPRING_AOP_QUESTIONS } from './content/springAopQuestions.js';
 import { SPURIOUS_WAKEUPS_QUESTIONS } from './content/spuriousWakeupsQuestions.js';
 import { STAMPED_LOCK_QUESTIONS } from './content/stampedLockQuestions.js';
+import { STEREOTYPE_ANNOTATIONS_QUESTIONS } from './content/stereotypeAnnotationsQuestions.js';
 import { STREAM_API_QUESTIONS } from './content/streamApiQuestions.js';
 import { SYNCHRONIZED_METHOD_BLOCK_QUESTIONS } from './content/synchronizedMethodBlockQuestions.js';
 import { SYNCHRONIZED_VS_REENTRANT_LOCK_QUESTIONS } from './content/synchronizedVsReentrantLockQuestions.js';
@@ -154,5 +167,18 @@ export const SEED_QUESTIONS: Question[] = [
   ...CONCURRENT_LINKED_QUEUE_QUESTIONS,
   ...CONCURRENT_HASHMAP_OPS_QUESTIONS,
   ...COPY_ON_WRITE_COLLECTIONS_QUESTIONS,
+  ...IOC_DEPENDENCY_INJECTION_QUESTIONS,
+  ...BEAN_LIFECYCLE_QUESTIONS,
+  ...BEAN_SCOPES_QUESTIONS,
+  ...APPLICATION_CONTEXT_VS_BEAN_FACTORY_QUESTIONS,
+  ...STEREOTYPE_ANNOTATIONS_QUESTIONS,
+  ...AUTOWIRED_QUESTIONS,
+  ...QUALIFIER_VS_PRIMARY_QUESTIONS,
+  ...CONSTRUCTOR_INJECTION_QUESTIONS,
+  ...CONFIGURATION_BEAN_QUESTIONS,
+  ...CIRCULAR_DEPENDENCIES_QUESTIONS,
+  ...SPRING_AOP_QUESTIONS,
+  ...PROXIES_QUESTIONS,
+  ...FILTERS_INTERCEPTORS_AOP_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
