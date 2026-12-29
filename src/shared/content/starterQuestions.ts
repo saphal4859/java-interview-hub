@@ -8,48 +8,6 @@ const TS = '2026-12-29T05:30:00.000Z';
  */
 export const STARTER_AND_FUNDAMENTAL_QUESTIONS: Question[] = [
   {
-    questionId: 'CJ-FND-006',
-    conceptId: 'core-java.java-fundamentals.equals-and-hashcode',
-    trackId: 'core-java',
-    groupName: 'Java fundamentals',
-    difficulty: 'MEDIUM',
-    questionType: 'OPEN_ENDED',
-    question: 'Explain the `equals()` and `hashCode()` contract and what breaks if you override only one.',
-    hint: '`hashCode()` picks the bucket; `equals()` confirms the exact match inside it.',
-    mentalModel:
-      '`hashCode()` picks the bucket street, and `equals()` knocks on the right door. If two equal objects have different hash codes, a `HashMap` looks on the wrong street and says "not found"!',
-    answerMarkdown: [
-      '- **Contract:** If `a.equals(b)` is `true`, then `a.hashCode() == b.hashCode()` **must** be `true` (the reverse isn’t required — collisions are legal).',
-      '- **Override `equals()` only:** Equal keys land in different buckets → `map.get(key2)` returns `null` and `HashSet` stores duplicates.',
-      '- **Override `hashCode()` only:** Both keys land in the same bucket, then `equals()` falls back to `==` → still returns `false`.',
-    ].join('\n'),
-    codeSnippet: `@Override
-public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof UserKey other)) return false;
-    return Objects.equals(tenantId, other.tenantId)
-        && Objects.equals(userId, other.userId);
-}
-@Override
-public int hashCode() { return Objects.hash(tenantId, userId); }`,
-    codeLang: 'java',
-    followUps: [
-      {
-        q: 'Why is putting a mutable field in `hashCode()` risky?',
-        a: 'If you mutate it after inserting the key into a `HashMap`, the object stays in the old bucket and becomes unreachable via `get()`.',
-      },
-    ],
-    rubric: ['States one-way contract', 'Explains exact HashMap failure when only one is overridden'],
-    options: [],
-    correctAnswers: [],
-    designStages: [],
-    tags: ['HashMap', 'Contract'],
-    sourceBatch: 'CJ-FND-CORE-V2',
-    status: 'ACTIVE',
-    createdAt: TS,
-    updatedAt: TS,
-  },
-  {
     questionId: 'CJ-FND-007',
     conceptId: 'core-java.java-fundamentals.object-class-methods',
     trackId: 'core-java',

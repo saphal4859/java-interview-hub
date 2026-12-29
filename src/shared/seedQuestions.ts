@@ -1,3 +1,4 @@
+import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
 import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { OOP_QUESTIONS } from './content/oopQuestions.js';
 import { PBV_QUESTIONS } from './content/pbvQuestions.js';
@@ -12,5 +13,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...PBV_QUESTIONS,
   ...STRING_QUESTIONS,
   ...IMMUTABLE_QUESTIONS,
+  ...EQUALS_HASHCODE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
