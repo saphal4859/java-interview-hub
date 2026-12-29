@@ -43,6 +43,7 @@ import { SPURIOUS_WAKEUPS_QUESTIONS } from './content/spuriousWakeupsQuestions.j
 import { STAMPED_LOCK_QUESTIONS } from './content/stampedLockQuestions.js';
 import { STREAM_API_QUESTIONS } from './content/streamApiQuestions.js';
 import { SYNCHRONIZED_METHOD_BLOCK_QUESTIONS } from './content/synchronizedMethodBlockQuestions.js';
+import { SYNCHRONIZED_VS_REENTRANT_LOCK_QUESTIONS } from './content/synchronizedVsReentrantLockQuestions.js';
 import { STARTER_AND_FUNDAMENTAL_QUESTIONS } from './content/starterQuestions.js';
 import { STRING_QUESTIONS } from './content/stringQuestions.js';
 import { THREAD_CREATION_QUESTIONS } from './content/threadCreationQuestions.js';
@@ -112,5 +113,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...REENTRANT_LOCK_FAIRNESS_QUESTIONS,
   ...READ_WRITE_LOCK_QUESTIONS,
   ...STAMPED_LOCK_QUESTIONS,
+  ...SYNCHRONIZED_VS_REENTRANT_LOCK_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
