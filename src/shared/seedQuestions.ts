@@ -10,6 +10,7 @@ import { DATE_TIME_API_QUESTIONS } from './content/dateTimeApiQuestions.js';
 import { DEADLOCK_QUESTIONS } from './content/deadlockQuestions.js';
 import { DEFAULT_STATIC_INTERFACE_QUESTIONS } from './content/defaultStaticInterfaceQuestions.js';
 import { EQUALS_HASHCODE_QUESTIONS } from './content/equalsHashCodeQuestions.js';
+import { EXECUTOR_SERVICE_QUESTIONS } from './content/executorServiceQuestions.js';
 import { FAIL_FAST_FAIL_SAFE_QUESTIONS } from './content/failFastFailSafeQuestions.js';
 import { FILTER_REDUCE_COLLECT_QUESTIONS } from './content/filterReduceCollectQuestions.js';
 import { FUNCTIONAL_INTERFACE_QUESTIONS } from './content/functionalInterfaceQuestions.js';
@@ -118,5 +119,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...SYNCHRONIZED_VS_REENTRANT_LOCK_QUESTIONS,
   ...DEADLOCK_QUESTIONS,
   ...LIVELOCK_STARVATION_QUESTIONS,
+  ...EXECUTOR_SERVICE_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
