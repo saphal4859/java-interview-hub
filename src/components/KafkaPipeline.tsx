@@ -17,7 +17,7 @@ export function KafkaPipeline({ pipeline }: { pipeline: PipelineDiagram }) {
         </div>
         <ArrowRight size={15} className="text-[var(--muted)] self-center rotate-90 sm:rotate-0 shrink-0" />
         <div className="flex flex-wrap gap-2 flex-1">
-          {pipeline.consumers.map((consumer) => (
+          {(Array.isArray(pipeline.consumers) ? pipeline.consumers : []).map((consumer) => (
             <span
               key={consumer}
               className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs font-medium"

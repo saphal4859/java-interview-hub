@@ -1,5 +1,5 @@
-import { makeConceptId } from './slug';
-import type { Concept, DefaultMode, Track } from './types';
+import { makeConceptId } from './slug.js';
+import type { Concept, DefaultMode, Track } from './types.js';
 
 interface RawGroup {
   name: string;

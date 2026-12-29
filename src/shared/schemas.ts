@@ -62,12 +62,32 @@ export const QuestionInputSchema = z
           message: 'MCQ questions require at least 2 options',
         });
       }
+      const optionIds = new Set<string>();
+      for (const opt of val.options) {
+        if (optionIds.has(opt.id)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['options'],
+            message: `Duplicate option id "${opt.id}"`,
+          });
+        }
+        optionIds.add(opt.id);
+      }
       if (val.correctAnswers.length < 1) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['correctAnswers'],
           message: 'MCQ questions require at least 1 correct answer id',
         });
+      }
+      for (const ans of val.correctAnswers) {
+        if (optionIds.size > 0 && !optionIds.has(ans)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['correctAnswers'],
+            message: `Correct answer "${ans}" does not match any option id`,
+          });
+        }
       }
     }
   });

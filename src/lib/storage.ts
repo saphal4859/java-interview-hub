@@ -54,13 +54,13 @@ export function subtractOutbox(current: OutboxQueue, flushed: OutboxQueue): Outb
   const progress: Record<string, ProgressRow> = {};
   for (const [k, v] of Object.entries(current.progress)) {
     const f = flushed.progress[k];
-    if (!f || v.updatedAt !== f.updatedAt) progress[k] = v;
+    if (!f || v !== f) progress[k] = v;
   }
 
   const notes: Record<string, NoteRow> = {};
   for (const [k, v] of Object.entries(current.notes)) {
     const f = flushed.notes[k];
-    if (!f || v.updatedAt !== f.updatedAt) notes[k] = v;
+    if (!f || v !== f) notes[k] = v;
   }
 
   const flushedSessionIds = new Set(flushed.sessions.map((s) => s.sessionId));

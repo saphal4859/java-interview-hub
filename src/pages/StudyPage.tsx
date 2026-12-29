@@ -13,7 +13,7 @@ import {
   Timer,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QuestionAccordion } from '../components/QuestionAccordion';
 import { Sm2RatingBar } from '../components/Sm2RatingBar';
@@ -165,15 +165,40 @@ export function StudyPage() {
   const activeNote = activeKey ? notesMap[activeKey] : undefined;
 
   const [draftNote, setDraftNote] = useState(activeNote?.contentMarkdown ?? '');
+  const noteFocusedRef = useRef(false);
+  const noteTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
+    if (noteTimerRef.current) {
+      window.clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = null;
+    }
     setDraftNote(activeNote?.contentMarkdown ?? '');
     setQuizCollapsed(false);
   }, [activeKey]);
 
+  // Sync external updates (e.g., from remote sync or Mock Mode "Append to My Notes") when textarea isn't focused
+  useEffect(() => {
+    if (!noteFocusedRef.current && activeNote?.contentMarkdown !== undefined) {
+      setDraftNote(activeNote.contentMarkdown);
+    }
+  }, [activeNote?.updatedAt]);
+
+  useEffect(() => {
+    return () => {
+      if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
+    };
+  }, []);
+
   const handleNoteChange = (val: string) => {
     setDraftNote(val);
     if (!activeKey) return;
-    saveNote(activeKey, activeType, val);
+    if (noteTimerRef.current) window.clearTimeout(noteTimerRef.current);
+    const keySnapshot = activeKey;
+    const typeSnapshot = activeType;
+    noteTimerRef.current = window.setTimeout(() => {
+      saveNote(keySnapshot, typeSnapshot, val);
+    }, 350);
   };
 
   const toggleChecklist = (idx: number) => {
@@ -615,6 +640,17 @@ export function StudyPage() {
               rows={6}
               value={draftNote}
               onChange={(e) => handleNoteChange(e.target.value)}
+              onFocus={() => {
+                noteFocusedRef.current = true;
+              }}
+              onBlur={() => {
+                noteFocusedRef.current = false;
+                if (noteTimerRef.current && activeKey) {
+                  window.clearTimeout(noteTimerRef.current);
+                  noteTimerRef.current = null;
+                  saveNote(activeKey, activeType, draftNote);
+                }
+              }}
               placeholder="Summarize this answer in 2-4 sentences the way you'd say it live…"
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-xs text-[var(--text)] placeholder:text-[var(--placeholder)] leading-relaxed focus-ring resize-y"
             />

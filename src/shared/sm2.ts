@@ -1,4 +1,4 @@
-import type { ProgressRow, QuestionStatus, Rating } from './types';
+import type { ProgressRow, QuestionStatus, Rating } from './types.js';
 
 export const DEFAULT_EASE_FACTOR = 2.5;
 export const MIN_EASE_FACTOR = 1.3;

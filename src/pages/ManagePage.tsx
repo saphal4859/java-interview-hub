@@ -108,7 +108,8 @@ export function ManagePage() {
       const errors: ImportResult['errors'] = [];
       let valid = 0;
       const trackIds = new Set(tracks.map((t) => t.trackId));
-      const conceptIds = new Set(concepts.map((c) => c.conceptId));
+      const conceptTrackMap = new Map(concepts.map((c) => [c.conceptId, c.trackId]));
+      const seenBatch = new Set<string>();
       arr.forEach((item, index) => {
         const res = QuestionInputSchema.safeParse(item);
         if (!res.success) {
@@ -122,10 +123,26 @@ export function ManagePage() {
           errors.push({ index, questionId: res.data.questionId, message: `Unknown trackId "${res.data.trackId}"` });
           return;
         }
-        if (res.data.conceptId && !conceptIds.has(res.data.conceptId)) {
-          errors.push({ index, questionId: res.data.questionId, message: `Unknown conceptId "${res.data.conceptId}"` });
+        if (res.data.conceptId) {
+          const expectedTrack = conceptTrackMap.get(res.data.conceptId);
+          if (!expectedTrack) {
+            errors.push({ index, questionId: res.data.questionId, message: `Unknown conceptId "${res.data.conceptId}"` });
+            return;
+          }
+          if (expectedTrack !== res.data.trackId) {
+            errors.push({
+              index,
+              questionId: res.data.questionId,
+              message: `conceptId "${res.data.conceptId}" belongs to track "${expectedTrack}", not "${res.data.trackId}"`,
+            });
+            return;
+          }
+        }
+        if (seenBatch.has(res.data.questionId)) {
+          errors.push({ index, questionId: res.data.questionId, message: 'Duplicate questionId in batch' });
           return;
         }
+        seenBatch.add(res.data.questionId);
         valid += 1;
       });
       setImportRes({ valid, errors, inserted: dryRun ? valid : 0, updated: 0, skipped: 0 });

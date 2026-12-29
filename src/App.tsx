@@ -9,7 +9,15 @@ import { ManagePage } from './pages/ManagePage';
 import { useApp } from './store/AppContext';
 
 export default function App() {
-  const { authRequired, isAuthenticated, isPreviewMode } = useApp();
+  const { authRequired, isAuthenticated, isPreviewMode, authChecked } = useApp();
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--muted)] text-xs">
+        Checking workspace…
+      </div>
+    );
+  }
 
   if (!isPreviewMode && authRequired && !isAuthenticated) {
     return <UnlockScreen />;

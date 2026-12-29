@@ -1,4 +1,4 @@
-import type { Concept, DesignStage, Question } from './types';
+import type { Concept, DesignStage, Question } from './types.js';
 
 export const DEFAULT_DESIGN_STAGES: DesignStage[] = [
   {

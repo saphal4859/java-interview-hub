@@ -30,19 +30,27 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function fetchHealth(): Promise<HealthResponse> {
+export type HealthResult =
+  | { kind: 'ok'; data: HealthResponse }
+  | { kind: 'preview' }
+  | { kind: 'error'; message: string };
+
+export async function fetchHealth(): Promise<HealthResult> {
   try {
     const res = await fetch('/api/health', { credentials: 'same-origin' });
-    if (!res.ok) {
-      return { configured: false, authRequired: false, authenticated: true, version: 'local' };
-    }
     const contentType = res.headers.get('content-type') ?? '';
-    if (!contentType.includes('application/json')) {
-      return { configured: false, authRequired: false, authenticated: true, version: 'local' };
+    // In plain Vite dev without /api backend, SPA fallback returns 404 or HTML
+    if (res.status === 404 || (res.ok && !contentType.includes('application/json'))) {
+      return { kind: 'preview' };
     }
-    return (await res.json()) as HealthResponse;
-  } catch {
-    return { configured: false, authRequired: false, authenticated: true, version: 'local' };
+    if (!res.ok) {
+      return { kind: 'error', message: `Health check failed (${res.status})` };
+    }
+    const data = (await res.json()) as HealthResponse;
+    if (!data.configured) return { kind: 'preview' };
+    return { kind: 'ok', data };
+  } catch (err) {
+    return { kind: 'error', message: err instanceof Error ? err.message : 'Network error' };
   }
 }
 

@@ -22,7 +22,7 @@ import {
 import { SEED_CONCEPTS, SEED_TRACKS } from '../shared/curriculum';
 import { SEED_QUESTIONS } from '../shared/seedQuestions';
 import { computeStats, pickNewerRecord } from '../shared/sheetsCodec';
-import { DEFAULT_EASE_FACTOR, resetSchedule, reviewCard } from '../shared/sm2';
+import { isQuestionDue, DEFAULT_EASE_FACTOR, resetSchedule, reviewCard } from '../shared/sm2';
 import type {
   BootstrapPayload,
   Concept,
@@ -34,6 +34,7 @@ import type {
   Question,
   Rating,
   SessionRow,
+  StudyMode,
   SyncPayload,
   Track,
 } from '../shared/types';
@@ -54,6 +55,7 @@ interface AppContextValue {
   lastError: string | null;
   authRequired: boolean;
   isAuthenticated: boolean;
+  authChecked: boolean;
   isPreviewMode: boolean;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
@@ -63,6 +65,7 @@ interface AppContextValue {
     rating: Rating,
     durationSec?: number,
     notesSnapshot?: string,
+    mode?: StudyMode,
   ) => void;
   resetQuestionSchedule: (questionId: string) => void;
   toggleBookmark: (itemKey: string, itemType: ItemType) => void;
@@ -143,17 +146,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [outbox, setOutbox] = useState<OutboxQueue>(initialOutbox);
   const outboxRef = useRef<OutboxQueue>(initialOutbox);
+  const progressRef = useRef<Record<string, ProgressRow>>(progressMap);
+  const notesRef = useRef<Record<string, NoteRow>>(notesMap);
+  progressRef.current = progressMap;
+  notesRef.current = notesMap;
+
+  const [serverStats, setServerStats] = useState<DashboardStats | null>(initialCache.stats ?? null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('loading');
   const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
   const [authRequired, setAuthRequired] = useState<boolean>(false);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(initialCache.syncedAt ?? null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
 
   const flushTimerRef = useRef<number | null>(null);
   const isPreviewRef = useRef<boolean>(false);
-  const isFlushingRef = useRef<boolean>(false);
+  const flushPromiseRef = useRef<Promise<void> | null>(null);
 
   // Apply theme class to document root
   useEffect(() => {
@@ -180,39 +190,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, [tracks, concepts, questions, progressMap, notesMap, recentSessions, lastSyncedAt]);
 
-  const flushOutbox = useCallback(async (keepalive = false) => {
-    if (isPreviewRef.current || isFlushingRef.current) return;
+  const flushOutbox = useCallback(async (keepalive = false): Promise<void> => {
+    if (isPreviewRef.current) return;
+    if (flushPromiseRef.current) {
+      await flushPromiseRef.current;
+      if (countOutboxItems(outboxRef.current) > 0 && !keepalive) {
+        await flushOutbox(false);
+      }
+      return;
+    }
+
     const snapshot = outboxRef.current;
     if (countOutboxItems(snapshot) === 0) return;
 
-    isFlushingRef.current = true;
-    setSyncStatus('syncing');
-    setLastError(null);
-    try {
-      const payload: SyncPayload = {
-        progress: Object.values(snapshot.progress),
-        notes: Object.values(snapshot.notes),
-        sessions: snapshot.sessions,
-      };
-      const res = await postSync(payload, keepalive);
-      const remaining = subtractOutbox(outboxRef.current, snapshot);
-      outboxRef.current = remaining;
-      setOutbox(remaining);
-      saveOutbox(remaining);
-      setLastSyncedAt(res.syncedAt);
-      setSyncStatus(countOutboxItems(remaining) > 0 ? 'syncing' : 'synced');
-    } catch (err) {
-      if (err instanceof UnauthorizedError) {
-        setAuthRequired(true);
-        setIsAuthenticated(false);
-        setSyncStatus('error');
-      } else {
-        setLastError(err instanceof Error ? err.message : 'Sync failed');
-        setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+    const run = (async () => {
+      setSyncStatus('syncing');
+      setLastError(null);
+      try {
+        const payload: SyncPayload = {
+          progress: Object.values(snapshot.progress),
+          notes: Object.values(snapshot.notes),
+          sessions: snapshot.sessions,
+        };
+        const res = await postSync(payload, keepalive);
+        const remaining = subtractOutbox(outboxRef.current, snapshot);
+        outboxRef.current = remaining;
+        setOutbox(remaining);
+        saveOutbox(remaining);
+        setLastSyncedAt(res.syncedAt);
+        if (countOutboxItems(remaining) > 0) {
+          if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+          flushTimerRef.current = window.setTimeout(() => {
+            void flushOutbox(false);
+          }, 500);
+          setSyncStatus('syncing');
+        } else {
+          setSyncStatus('synced');
+        }
+      } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          setAuthRequired(true);
+          setIsAuthenticated(false);
+          setSyncStatus('error');
+        } else {
+          setLastError(err instanceof Error ? err.message : 'Sync failed');
+          setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+        }
+      } finally {
+        flushPromiseRef.current = null;
       }
-    } finally {
-      isFlushingRef.current = false;
-    }
+    })();
+
+    flushPromiseRef.current = run;
+    await run;
   }, []);
 
   const scheduleFlush = useCallback(
@@ -235,16 +265,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSyncStatus('loading');
     setLastError(null);
     try {
-      const health = await fetchHealth();
-      setAuthRequired(health.authRequired);
-      setIsAuthenticated(health.authenticated);
-
-      if (!health.configured) {
+      const healthResult = await fetchHealth();
+      if (healthResult.kind === 'preview') {
         isPreviewRef.current = true;
         setIsPreviewMode(true);
+        setAuthRequired(false);
+        setIsAuthenticated(true);
+        setAuthChecked(true);
         setSyncStatus('preview');
         return;
       }
+      if (healthResult.kind === 'error') {
+        isPreviewRef.current = false;
+        setIsPreviewMode(false);
+        setAuthChecked(true);
+        setLastError(healthResult.message);
+        setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+        return;
+      }
+
+      const health = healthResult.data;
+      setAuthRequired(health.authRequired);
+      setIsAuthenticated(health.authenticated);
+      setAuthChecked(true);
 
       isPreviewRef.current = false;
       setIsPreviewMode(false);
@@ -263,12 +306,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setTracks(data.tracks.length > 0 ? data.tracks : SEED_TRACKS);
       setConcepts(data.concepts.length > 0 ? data.concepts : SEED_CONCEPTS);
       setQuestions(data.questions);
+      setServerStats(data.stats);
 
       setProgressMap(() => {
         const merged = arrayToMap(data.progress);
         for (const [k, v] of Object.entries(outboxRef.current.progress)) {
           if (pickNewerRecord(merged[k], v) === 'APPLY') merged[k] = v;
         }
+        progressRef.current = merged;
         return merged;
       });
       setNotesMap(() => {
@@ -276,6 +321,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         for (const [k, v] of Object.entries(outboxRef.current.notes)) {
           if (pickNewerRecord(merged[k], v) === 'APPLY') merged[k] = v;
         }
+        notesRef.current = merged;
         return merged;
       });
       setRecentSessions(() => {
@@ -290,6 +336,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLastSyncedAt(data.syncedAt);
       setSyncStatus('synced');
     } catch (err) {
+      setAuthChecked(true);
       if (err instanceof UnauthorizedError) {
         setAuthRequired(true);
         setIsAuthenticated(false);
@@ -333,7 +380,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setConceptStatus = useCallback(
     (conceptId: string, status: ConceptStatus) => {
       const now = new Date().toISOString();
-      const existing = progressMap[conceptId];
+      const existing = progressRef.current[conceptId];
       const next: ProgressRow = {
         itemKey: conceptId,
         itemType: 'CONCEPT',
@@ -347,20 +394,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         bookmarked: existing?.bookmarked ?? false,
         updatedAt: now,
       };
-      setProgressMap((m) => ({ ...m, [conceptId]: next }));
+      progressRef.current = { ...progressRef.current, [conceptId]: next };
+      setProgressMap(progressRef.current);
       scheduleFlush({ progress: [next] });
     },
-    [progressMap, scheduleFlush],
+    [scheduleFlush],
   );
 
   const rateQuestion = useCallback(
-    (questionId: string, rating: Rating, durationSec = 0, notesSnapshot = '') => {
+    (
+      questionId: string,
+      rating: Rating,
+      durationSec = 0,
+      notesSnapshot = '',
+      mode: StudyMode = 'RECALL',
+    ) => {
       const now = new Date().toISOString();
-      const next = reviewCard(progressMap[questionId], questionId, rating, now);
+      const next = reviewCard(progressRef.current[questionId], questionId, rating, now);
       const session: SessionRow = {
         sessionId: makeUuid(),
         itemKey: questionId,
-        mode: notesSnapshot ? 'MOCK' : 'RECALL',
+        mode,
         rating,
         durationSec,
         selectedAnswers: [],
@@ -368,27 +422,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notesSnapshot,
         createdAt: now,
       };
-      setProgressMap((m) => ({ ...m, [questionId]: next }));
+      progressRef.current = { ...progressRef.current, [questionId]: next };
+      setProgressMap(progressRef.current);
       setRecentSessions((list) => [session, ...list].slice(0, 50));
       scheduleFlush({ progress: [next], sessions: [session] });
     },
-    [progressMap, scheduleFlush],
+    [scheduleFlush],
   );
 
   const resetQuestionSchedule = useCallback(
     (questionId: string) => {
-      const existing = progressMap[questionId];
+      const existing = progressRef.current[questionId];
       const next = resetSchedule(questionId, existing?.bookmarked ?? false, new Date().toISOString());
-      setProgressMap((m) => ({ ...m, [questionId]: next }));
+      progressRef.current = { ...progressRef.current, [questionId]: next };
+      setProgressMap(progressRef.current);
       scheduleFlush({ progress: [next] });
     },
-    [progressMap, scheduleFlush],
+    [scheduleFlush],
   );
 
   const toggleBookmark = useCallback(
     (itemKey: string, itemType: ItemType) => {
       const now = new Date().toISOString();
-      const existing = progressMap[itemKey];
+      const existing = progressRef.current[itemKey];
       const next: ProgressRow = existing
         ? { ...existing, bookmarked: !existing.bookmarked, updatedAt: now }
         : {
@@ -404,16 +460,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             bookmarked: true,
             updatedAt: now,
           };
-      setProgressMap((m) => ({ ...m, [itemKey]: next }));
+      progressRef.current = { ...progressRef.current, [itemKey]: next };
+      setProgressMap(progressRef.current);
       scheduleFlush({ progress: [next] });
     },
-    [progressMap, scheduleFlush],
+    [scheduleFlush],
   );
 
   const saveNote = useCallback(
     (itemKey: string, itemType: ItemType, contentMarkdown: string, checklist?: number[]) => {
       const now = new Date().toISOString();
-      const existing = notesMap[itemKey];
+      const existing = notesRef.current[itemKey];
       const next: NoteRow = {
         itemKey,
         itemType,
@@ -421,21 +478,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         checklist: checklist ?? existing?.checklist ?? [],
         updatedAt: now,
       };
-      setNotesMap((m) => ({ ...m, [itemKey]: next }));
+      notesRef.current = { ...notesRef.current, [itemKey]: next };
+      setNotesMap(notesRef.current);
       scheduleFlush({ notes: [next] });
     },
-    [notesMap, scheduleFlush],
+    [scheduleFlush],
   );
 
   const appendToNote = useCallback(
     (itemKey: string, itemType: ItemType, text: string) => {
       const trimmed = text.trim();
       if (!trimmed) return;
-      const existing = notesMap[itemKey]?.contentMarkdown ?? '';
+      const existing = notesRef.current[itemKey]?.contentMarkdown ?? '';
       const combined = existing.trim() ? `${existing.trim()}\n\n---\n${trimmed}` : trimmed;
       saveNote(itemKey, itemType, combined);
     },
-    [notesMap, saveNote],
+    [saveNote],
   );
 
   const logSession = useCallback(
@@ -453,14 +511,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const syncNow = useCallback(
     async (fresh = true) => {
-      if (isPreviewRef.current) {
-        setSyncStatus('preview');
-        return;
-      }
-      await flushOutbox(false);
       await loadRemoteBootstrap(fresh);
     },
-    [flushOutbox, loadRemoteBootstrap],
+    [loadRemoteBootstrap],
   );
 
   const unlock = useCallback(
@@ -494,10 +547,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   }, [progressMap, notesMap, recentSessions]);
 
-  const stats = useMemo(
-    () => computeStats(recentSessions, progressMap, questions),
-    [recentSessions, progressMap, questions],
-  );
+  const stats = useMemo<DashboardStats>(() => {
+    const dueCount = questions
+      .filter((q) => q.status === 'ACTIVE')
+      .filter((q) => isQuestionDue(progressMap[q.questionId])).length;
+    if (!isPreviewMode && serverStats) {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const pendingToday = outbox.sessions.filter((s) => s.createdAt.slice(0, 10) === todayKey).length;
+      return {
+        ...serverStats,
+        todayCount: Math.max(serverStats.todayCount + pendingToday, recentSessions.filter((s) => s.createdAt.slice(0, 10) === todayKey).length),
+        streak: serverStats.streak === 0 && pendingToday > 0 ? 1 : serverStats.streak,
+        dueCount,
+      };
+    }
+    return computeStats(recentSessions, progressMap, questions);
+  }, [isPreviewMode, serverStats, outbox.sessions, recentSessions, progressMap, questions]);
 
   const value: AppContextValue = {
     tracks,
@@ -513,6 +578,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     lastError,
     authRequired,
     isAuthenticated,
+    authChecked,
     isPreviewMode,
     theme,
     toggleTheme,

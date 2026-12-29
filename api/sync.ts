@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { SyncPayloadSchema } from '../src/shared/schemas';
+import { SyncPayloadSchema } from '../src/shared/schemas.js';
 import {
   parseNoteRow,
   parseProgressRow,
@@ -7,11 +7,12 @@ import {
   serializeNoteRow,
   serializeProgressRow,
   serializeSessionRow,
-} from '../src/shared/sheetsCodec';
-import type { NoteRow, ProgressRow } from '../src/shared/types';
-import { isRequestAuthorized } from './_lib/auth';
-import { getEnvConfig } from './_lib/env';
-import { SheetsClient, type ValueRangeUpdate } from './_lib/sheetsClient';
+} from '../src/shared/sheetsCodec.js';
+import type { NoteRow, ProgressRow } from '../src/shared/types.js';
+import { isRequestAuthorized } from './_lib/auth.js';
+import { getEnvConfig } from './_lib/env.js';
+import { SheetsClient, type ValueRangeUpdate } from './_lib/sheetsClient.js';
+import { coalesceSyncRows, filterNewSessions } from './_lib/syncHelpers.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -32,7 +33,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const client = new SheetsClient(config);
-    const { progress = [], notes = [], sessions = [] } = parsed.data;
+    const progress = coalesceSyncRows(parsed.data.progress ?? []);
+    const notes = coalesceSyncRows(parsed.data.notes ?? []);
+    const sessions = parsed.data.sessions ?? [];
     const skippedStale = { progress: [] as string[], notes: [] as string[] };
     const applied = { progress: 0, notes: 0, sessions: 0 };
 
@@ -102,8 +105,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (sessions.length > 0) {
-      await client.appendValues('Sessions!A:I', sessions.map(serializeSessionRow));
-      applied.sessions = sessions.length;
+      const [existingSessionIdsRaw] = await client.batchGetValues(['Sessions!A2:A']);
+      const existingSessionIds = new Set(
+        existingSessionIdsRaw.map((r) => String(r[0] ?? '').trim()).filter(Boolean),
+      );
+      const uniqueSessions = filterNewSessions(sessions, existingSessionIds);
+      if (uniqueSessions.length > 0) {
+        await client.appendValues('Sessions!A:I', uniqueSessions.map(serializeSessionRow));
+      }
+      applied.sessions = uniqueSessions.length;
     }
 
     return res.status(200).json({

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { isRequestAuthorized } from './_lib/auth';
-import { getEnvConfig } from './_lib/env';
+import { isRequestAuthorized } from './_lib/auth.js';
+import { getEnvConfig } from './_lib/env.js';
 
 export default function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') {

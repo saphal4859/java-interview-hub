@@ -127,10 +127,11 @@ export function MockPage() {
   const [showCurveball, setShowCurveball] = useState(false);
   const [showAnswer, setShowAnswer] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [roundSaved, setRoundSaved] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
 
-  // Reset round state when switching prompt
+  // Reset round state only when switching prompt (not when changing timer preset)
   useEffect(() => {
     setRunning(false);
     setRemainingSec(presetSec);
@@ -139,8 +140,9 @@ export function MockPage() {
     setShowCurveball(false);
     setShowAnswer(false);
     setScratchpad('');
+    setRoundSaved(false);
     setStatusMsg(null);
-  }, [activePrompt?.id, presetSec]);
+  }, [activePrompt?.id]);
 
   useEffect(() => {
     if (!running) {
@@ -189,6 +191,7 @@ export function MockPage() {
       isCorrect: null,
       notesSnapshot: scratchpad.trim(),
     });
+    setRoundSaved(true);
     flash(`Round saved to session history (${formatClock(elapsed)}).`);
   };
 
@@ -205,7 +208,14 @@ export function MockPage() {
   const handleRate = (rating: Rating) => {
     if (!activePrompt?.question) return;
     const elapsed = Math.max(0, presetSec - remainingSec);
-    rateQuestion(activePrompt.question.questionId, rating, elapsed, scratchpad.trim());
+    rateQuestion(
+      activePrompt.question.questionId,
+      rating,
+      elapsed,
+      roundSaved ? '' : scratchpad.trim(),
+      'MOCK',
+    );
+    setRoundSaved(true);
     setRunning(false);
     flash(`Logged mock rating (${rating.toLowerCase()}) and updated SM-2 schedule.`);
   };
@@ -237,7 +247,11 @@ export function MockPage() {
               <button
                 key={p.seconds}
                 type="button"
-                onClick={() => setPresetSec(p.seconds)}
+                onClick={() => {
+                  setRunning(false);
+                  setPresetSec(p.seconds);
+                  setRemainingSec(p.seconds);
+                }}
                 className={`focus-ring px-2 py-1 rounded-md font-mono transition ${
                   presetSec === p.seconds
                     ? 'bg-[var(--primary)] text-[var(--primary-fg)] font-semibold'
@@ -261,7 +275,14 @@ export function MockPage() {
 
           <button
             type="button"
-            onClick={() => setRunning((r) => !r)}
+            onClick={() => {
+              if (remainingSec === 0) {
+                setRemainingSec(presetSec);
+                setRunning(true);
+              } else {
+                setRunning((r) => !r);
+              }
+            }}
             className="focus-ring inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold hover:opacity-90"
           >
             {running ? <Pause size={13} /> : <Play size={13} />}

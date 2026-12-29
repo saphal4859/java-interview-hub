@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { VercelRequest } from '@vercel/node';
-import { getEnvConfig } from './env';
+import { getEnvConfig } from './env.js';
 
 export const COOKIE_NAME = 'jih_session';
 const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -48,7 +48,12 @@ export function parseCookies(header: string | undefined): Record<string, string>
     if (idx === -1) continue;
     const key = pair.slice(0, idx).trim();
     const val = pair.slice(idx + 1).trim();
-    if (key) result[key] = decodeURIComponent(val);
+    if (!key) continue;
+    try {
+      result[key] = decodeURIComponent(val);
+    } catch {
+      result[key] = val;
+    }
   }
   return result;
 }

@@ -1,16 +1,23 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { SEED_CONCEPTS, SEED_TRACKS } from '../src/shared/curriculum';
-import { SEED_QUESTIONS } from '../src/shared/seedQuestions';
+import { z } from 'zod';
+import { SEED_CONCEPTS, SEED_TRACKS } from '../src/shared/curriculum.js';
+import { SEED_QUESTIONS } from '../src/shared/seedQuestions.js';
 import {
   SHEET_HEADERS,
   SHEET_TABS,
   serializeConceptRow,
   serializeQuestionRow,
   serializeTrackRow,
-} from '../src/shared/sheetsCodec';
-import { isRequestAuthorized } from './_lib/auth';
-import { getEnvConfig } from './_lib/env';
-import { SheetsClient } from './_lib/sheetsClient';
+} from '../src/shared/sheetsCodec.js';
+import { isRequestAuthorized } from './_lib/auth.js';
+import { getEnvConfig } from './_lib/env.js';
+import { SheetsClient } from './_lib/sheetsClient.js';
+
+const SetupBodySchema = z
+  .object({
+    includeStarterSamples: z.boolean().optional().default(false),
+  })
+  .optional();
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -34,18 +41,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await client.batchCreateSheets(missingTitles);
     }
 
-    // Write headers only on tabs that are empty in row 1
+    // Write headers only on tabs that are empty in row 1, and ensure row 1 is frozen
     const headerRanges = SHEET_TABS.map((t) => `${t}!A1:V1`);
     const currentHeaders = await client.batchGetValues(headerRanges);
-    const headerUpdates = SHEET_TABS.map((tab, idx) => ({ tab, row: currentHeaders[idx] ?? [] }))
-      .filter(({ row }) => row.length === 0 || (row[0] ?? []).length === 0)
-      .map(({ tab }) => ({
-        range: `${tab}!A1`,
-        values: [[...SHEET_HEADERS[tab]]],
-      }));
+    const tabsNeedingHeaders = SHEET_TABS.map((tab, idx) => ({ tab, row: currentHeaders[idx] ?? [] }))
+      .filter(({ row }) => row.length === 0 || (row[0] ?? []).length === 0);
+    const headerUpdates = tabsNeedingHeaders.map(({ tab }) => ({
+      range: `${tab}!A1`,
+      values: [[...SHEET_HEADERS[tab]]],
+    }));
 
     if (headerUpdates.length > 0) {
       await client.batchUpdateValues(headerUpdates);
+      const sheetIdByTitle = new Map(existingSheets.map((s) => [s.title, s.sheetId]));
+      const preExistingIds = tabsNeedingHeaders
+        .map(({ tab }) => sheetIdByTitle.get(tab))
+        .filter((id): id is number => typeof id === 'number');
+      if (preExistingIds.length > 0) {
+        await client.freezeHeaderRows(preExistingIds);
+      }
     }
 
     // Seed Tracks / Concepts / optional starter Questions only when empty
@@ -65,7 +79,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       seeded.concepts = SEED_CONCEPTS.length;
     }
 
-    const includeStarterSamples = Boolean((req.body as { includeStarterSamples?: boolean } | undefined)?.includeStarterSamples);
+    const parsedBody = SetupBodySchema.safeParse(req.body);
+    const includeStarterSamples = parsedBody.success ? Boolean(parsedBody.data?.includeStarterSamples) : false;
     if (includeStarterSamples && (questionsCheck ?? []).length === 0) {
       await client.appendValues('Questions!A:V', SEED_QUESTIONS.map(serializeQuestionRow));
       seeded.questions = SEED_QUESTIONS.length;

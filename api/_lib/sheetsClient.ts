@@ -1,5 +1,5 @@
 import { JWT } from 'google-auth-library';
-import type { EnvConfig } from './env';
+import type { EnvConfig } from './env.js';
 
 const SHEETS_SCOPE = ['https://www.googleapis.com/auth/spreadsheets'];
 
@@ -81,6 +81,21 @@ export class SheetsClient {
     return (data.replies ?? [])
       .map((r) => r.addSheet?.properties)
       .filter((p): p is { sheetId: number; title: string } => p?.sheetId !== undefined && Boolean(p.title));
+  }
+
+  async freezeHeaderRows(sheetIds: number[]): Promise<void> {
+    if (sheetIds.length === 0) return;
+    await this.request(':batchUpdate', {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: sheetIds.map((sheetId) => ({
+          updateSheetProperties: {
+            properties: { sheetId, gridProperties: { frozenRowCount: 1 } },
+            fields: 'gridProperties.frozenRowCount',
+          },
+        })),
+      }),
+    });
   }
 
   async batchGetValues(ranges: string[]): Promise<string[][][]> {

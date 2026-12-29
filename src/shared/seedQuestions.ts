@@ -1,4 +1,4 @@
-import type { Question } from './types';
+import type { Question } from './types.js';
 
 const TS = '2026-12-29T00:00:00.000Z';
 

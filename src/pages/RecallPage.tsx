@@ -73,7 +73,16 @@ export function RecallPage() {
     [activeQuestions, trackFilter, groupFilter, diffFilter, scope, progressMap, trackMap],
   );
 
-  // Rebuild queue when filters change
+  const questionIdFingerprint = useMemo(
+    () =>
+      activeQuestions
+        .map((q) => q.questionId)
+        .sort()
+        .join('|'),
+    [activeQuestions],
+  );
+
+  // Rebuild queue when filters or the actual set of question IDs change
   useEffect(() => {
     setQueueIds(buildQueue());
     setWeakIds([]);
@@ -82,7 +91,7 @@ export function RecallPage() {
     setShowHint(false);
     setAttemptText('');
     setCardStartedAt(Date.now());
-  }, [trackFilter, groupFilter, diffFilter, scope, activeQuestions.length]);
+  }, [trackFilter, groupFilter, diffFilter, scope, questionIdFingerprint]);
 
   const currentQuestion = useMemo(() => {
     const id = queueIds[0];

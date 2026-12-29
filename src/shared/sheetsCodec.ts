@@ -1,4 +1,4 @@
-import { isQuestionDue } from './sm2';
+import { isQuestionDue } from './sm2.js';
 import type {
   CodeLang,
   Concept,
@@ -22,7 +22,7 @@ import type {
   SessionRow,
   StudyMode,
   Track,
-} from './types';
+} from './types.js';
 
 export const SHEET_TABS = [
   'Tracks',
@@ -149,7 +149,16 @@ export function parseTrackRow(row: unknown[]): Track | null {
   const trackId = str(row[0]).trim();
   if (!trackId) return null;
   const highlight = str(row[6]);
-  const pipeline = safeJsonParse<PipelineDiagram | undefined>(str(row[7]), undefined);
+  const rawPipeline = safeJsonParse<unknown>(str(row[7]), undefined);
+  const pipeline =
+    rawPipeline &&
+    typeof rawPipeline === 'object' &&
+    typeof (rawPipeline as PipelineDiagram).source === 'string' &&
+    typeof (rawPipeline as PipelineDiagram).topic === 'string' &&
+    Array.isArray((rawPipeline as PipelineDiagram).consumers) &&
+    (rawPipeline as PipelineDiagram).consumers.every((c: unknown) => typeof c === 'string')
+      ? (rawPipeline as PipelineDiagram)
+      : undefined;
   return {
     trackId,
     shortName: str(row[1]),
@@ -158,7 +167,7 @@ export function parseTrackRow(row: unknown[]): Track | null {
     priority: (str(row[4]).toUpperCase() === 'HIGH' ? 'HIGH' : 'HIGHEST') as Priority,
     sortOrder: num(row[5], 0),
     ...(highlight ? { highlight } : {}),
-    ...(pipeline && pipeline.source ? { pipeline } : {}),
+    ...(pipeline ? { pipeline } : {}),
     status: (str(row[8]).toUpperCase() || 'ACTIVE') as RecordStatus,
   };
 }

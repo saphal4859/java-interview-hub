@@ -1,10 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { ImportPayloadSchema, QuestionInputSchema } from '../../src/shared/schemas';
-import { parseQuestionRow, serializeQuestionRow } from '../../src/shared/sheetsCodec';
-import type { ImportErrorItem, Question } from '../../src/shared/types';
-import { isRequestAuthorized } from '../_lib/auth';
-import { getEnvConfig } from '../_lib/env';
-import { SheetsClient, type ValueRangeUpdate } from '../_lib/sheetsClient';
+import { ImportPayloadSchema, QuestionInputSchema } from '../../src/shared/schemas.js';
+import { parseQuestionRow, serializeQuestionRow } from '../../src/shared/sheetsCodec.js';
+import type { ImportErrorItem, Question } from '../../src/shared/types.js';
+import { isRequestAuthorized } from '../_lib/auth.js';
+import { getEnvConfig } from '../_lib/env.js';
+import { SheetsClient, type ValueRangeUpdate } from '../_lib/sheetsClient.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -27,12 +27,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const client = new SheetsClient(config);
     const [tracksRaw, conceptsRaw, questionsRaw] = await client.batchGetValues([
       'Tracks!A2:A',
-      'Concepts!A2:A',
+      'Concepts!A2:B',
       'Questions!A2:V',
     ]);
 
     const validTrackIds = new Set(tracksRaw.map((r) => String(r[0] ?? '').trim()).filter(Boolean));
-    const validConceptIds = new Set(conceptsRaw.map((r) => String(r[0] ?? '').trim()).filter(Boolean));
+    const conceptTrackMap = new Map<string, string>();
+    for (const r of conceptsRaw) {
+      const cId = String(r[0] ?? '').trim();
+      const tId = String(r[1] ?? '').trim();
+      if (cId) conceptTrackMap.set(cId, tId);
+    }
     const existingById = new Map<string, { rowNum: number; record: Question }>();
     questionsRaw.forEach((raw, idx) => {
       const q = parseQuestionRow(raw);
@@ -60,9 +65,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         errors.push({ index, questionId: item.questionId, message: `Unknown trackId "${item.trackId}"` });
         return;
       }
-      if (item.conceptId && !validConceptIds.has(item.conceptId)) {
-        errors.push({ index, questionId: item.questionId, message: `Unknown conceptId "${item.conceptId}"` });
-        return;
+      if (item.conceptId) {
+        const expectedTrack = conceptTrackMap.get(item.conceptId);
+        if (!expectedTrack) {
+          errors.push({ index, questionId: item.questionId, message: `Unknown conceptId "${item.conceptId}"` });
+          return;
+        }
+        if (expectedTrack !== item.trackId) {
+          errors.push({
+            index,
+            questionId: item.questionId,
+            message: `conceptId "${item.conceptId}" belongs to track "${expectedTrack}", not "${item.trackId}"`,
+          });
+          return;
+        }
       }
       if (seenInBatch.has(item.questionId)) {
         errors.push({ index, questionId: item.questionId, message: `Duplicate questionId in batch` });

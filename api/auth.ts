@@ -1,12 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { AuthPayloadSchema } from '../src/shared/schemas';
+import { AuthPayloadSchema } from '../src/shared/schemas.js';
 import {
   buildClearCookie,
   buildSessionCookie,
   createSessionToken,
   verifyAccessKey,
-} from './_lib/auth';
-import { getEnvConfig } from './_lib/env';
+} from './_lib/auth.js';
+import { getEnvConfig } from './_lib/env.js';
 
 export default function handler(req: VercelRequest, res: VercelResponse) {
   const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);

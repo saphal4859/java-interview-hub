@@ -7,11 +7,11 @@ import {
   parseQuestionRow,
   parseSessionRow,
   parseTrackRow,
-} from '../src/shared/sheetsCodec';
-import type { BootstrapPayload, NoteRow, ProgressRow, Question, SessionRow, Track, Concept } from '../src/shared/types';
-import { isRequestAuthorized } from './_lib/auth';
-import { getEnvConfig } from './_lib/env';
-import { SheetsClient } from './_lib/sheetsClient';
+} from '../src/shared/sheetsCodec.js';
+import type { BootstrapPayload, NoteRow, ProgressRow, Question, SessionRow, Track, Concept } from '../src/shared/types.js';
+import { isRequestAuthorized } from './_lib/auth.js';
+import { getEnvConfig } from './_lib/env.js';
+import { SheetsClient } from './_lib/sheetsClient.js';
 
 let cachedStatic: {
   at: number;

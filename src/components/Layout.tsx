@@ -66,7 +66,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <div className="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] flex items-center justify-center font-mono font-bold text-xs">
               JV
             </div>
-            <div className="hidden sm:block leading-tight">
+            <div className="hidden xl:block leading-tight">
               <div className="text-sm font-semibold tracking-tight text-[var(--text)]">
                 Backend Prep Hub
               </div>
@@ -75,7 +75,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </NavLink>
 
           {/* Desktop nav */}
-          <nav className="hidden md:flex items-center gap-1" aria-label="Primary navigation">
+          <nav className="hidden lg:flex items-center gap-1" aria-label="Primary navigation">
             {navItems.map(({ to, label, icon: Icon, end, badge }) => (
               <NavLink
                 key={to}
@@ -130,9 +130,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Mobile scrollable nav */}
+        {/* Mobile & tablet scrollable nav */}
         <nav
-          className="md:hidden flex items-center gap-1 overflow-x-auto thin-scroll px-3 pb-2 whitespace-nowrap"
+          className="lg:hidden flex items-center gap-1 overflow-x-auto thin-scroll px-3 pb-2 whitespace-nowrap"
           aria-label="Mobile navigation"
         >
           {navItems.map(({ to, label, icon: Icon, end, badge }) => (
