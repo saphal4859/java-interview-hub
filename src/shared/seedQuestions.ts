@@ -24,6 +24,7 @@ import { IMMUTABLE_QUESTIONS } from './content/immutableQuestions.js';
 import { JMM_HAPPENS_BEFORE_QUESTIONS } from './content/jmmHappensBeforeQuestions.js';
 import { JVM_ARCHITECTURE_QUESTIONS } from './content/jvmArchitectureQuestions.js';
 import { LAMBDA_QUESTIONS } from './content/lambdaQuestions.js';
+import { LIVELOCK_STARVATION_QUESTIONS } from './content/livelockStarvationQuestions.js';
 import { LOCK_INTERFACE_QUESTIONS } from './content/lockInterfaceQuestions.js';
 import { LONG_ADDER_QUESTIONS } from './content/longAdderQuestions.js';
 import { MAP_FLATMAP_QUESTIONS } from './content/mapFlatMapQuestions.js';
@@ -116,5 +117,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...STAMPED_LOCK_QUESTIONS,
   ...SYNCHRONIZED_VS_REENTRANT_LOCK_QUESTIONS,
   ...DEADLOCK_QUESTIONS,
+  ...LIVELOCK_STARVATION_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
