@@ -42,6 +42,7 @@ import { QUEUE_DEQUE_PART1 } from './content/queueDequePart1.js';
 import { QUEUE_DEQUE_PART2 } from './content/queueDequePart2.js';
 import { READ_WRITE_LOCK_QUESTIONS } from './content/readWriteLockQuestions.js';
 import { REENTRANT_LOCK_FAIRNESS_QUESTIONS } from './content/reentrantLockFairnessQuestions.js';
+import { REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS } from './content/rejectionGracefulShutdownQuestions.js';
 import { RUNNABLE_CALLABLE_QUESTIONS } from './content/runnableCallableQuestions.js';
 import { SOLID_QUESTIONS } from './content/solidQuestions.js';
 import { SPURIOUS_WAKEUPS_QUESTIONS } from './content/spuriousWakeupsQuestions.js';
@@ -126,5 +127,6 @@ export const SEED_QUESTIONS: Question[] = [
   ...RUNNABLE_CALLABLE_QUESTIONS,
   ...FUTURE_LIMITATIONS_QUESTIONS,
   ...THREAD_POOL_EXECUTOR_QUESTIONS,
+  ...REJECTION_GRACEFUL_SHUTDOWN_QUESTIONS,
   ...STARTER_AND_FUNDAMENTAL_QUESTIONS,
 ];
