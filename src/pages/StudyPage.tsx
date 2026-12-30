@@ -33,7 +33,9 @@ export function StudyPage() {
     resetQuestionSchedule,
     toggleBookmark,
     saveNote,
+    updateQuestionContent,
     logSession,
+    isPreviewMode,
   } = useApp();
 
   const [selectedTrackId, setSelectedTrackId] = useState<string>(
@@ -542,6 +544,7 @@ export function StudyPage() {
                       index={idx}
                       question={q}
                       selfTestMode={selfTestMode}
+                      isPreviewMode={isPreviewMode}
                       progress={progressMap[q.questionId]}
                       note={notesMap[q.questionId]}
                       highlighted={highlightQuestionId === q.questionId}
@@ -551,6 +554,7 @@ export function StudyPage() {
                       onSaveNote={(content, checklist) =>
                         saveNote(q.questionId, 'QUESTION', content, checklist)
                       }
+                      onUpdateQuestion={(patch) => updateQuestionContent(q.questionId, patch)}
                       onMcqAttempt={(selectedAnswers, isCorrect) =>
                         logSession({
                           itemKey: q.questionId,

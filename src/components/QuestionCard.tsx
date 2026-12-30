@@ -4,21 +4,35 @@ import {
   CheckCircle2,
   Eye,
   Lightbulb,
+  Loader2,
   MessageSquareText,
   NotebookPen,
+  Pencil,
   RotateCcw,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { previewIntervals } from '../shared/sm2';
-import type { NoteRow, ProgressRow, Question, Rating } from '../shared/types';
+import type { CodeLang, NoteRow, ProgressRow, Question, Rating } from '../shared/types';
+import type { QuestionContentPatch } from '../store/AppContext';
 import { CodeBlock } from './CodeBlock';
 import { MarkdownView } from './MarkdownView';
+
+const CODE_LANG_OPTIONS: Array<{ value: CodeLang; label: string }> = [
+  { value: 'java', label: 'Java' },
+  { value: 'sql', label: 'SQL' },
+  { value: 'yaml', label: 'YAML' },
+  { value: 'json', label: 'JSON' },
+  { value: 'bash', label: 'Bash' },
+  { value: 'text', label: 'Text / Diagram' },
+];
 
 interface Props {
   index: number;
   question: Question;
   selfTestMode: boolean;
+  isPreviewMode?: boolean;
   progress?: ProgressRow;
   note?: NoteRow;
   highlighted?: boolean;
@@ -26,6 +40,7 @@ interface Props {
   onResetSchedule: () => void;
   onToggleBookmark: () => void;
   onSaveNote: (contentMarkdown: string, checklist?: number[]) => void;
+  onUpdateQuestion?: (patch: QuestionContentPatch) => Promise<{ savedToSheet: boolean }>;
   onMcqAttempt?: (selected: string[], isCorrect: boolean) => void;
 }
 
@@ -46,6 +61,7 @@ export function QuestionCard({
   index,
   question,
   selfTestMode,
+  isPreviewMode = false,
   progress,
   note,
   highlighted = false,
@@ -53,6 +69,7 @@ export function QuestionCard({
   onResetSchedule,
   onToggleBookmark,
   onSaveNote,
+  onUpdateQuestion,
   onMcqAttempt,
 }: Props) {
   const [revealed, setRevealed] = useState(!selfTestMode);
@@ -62,13 +79,45 @@ export function QuestionCard({
   const [selected, setSelected] = useState<string[]>([]);
   const [checkedMcq, setCheckedMcq] = useState(false);
 
+  // Inline answer editor state
+  const [isEditing, setIsEditing] = useState(false);
+  const [editTab, setEditTab] = useState<'write' | 'preview'>('write');
+  const [draftHint, setDraftHint] = useState(question.hint);
+  const [draftMentalModel, setDraftMentalModel] = useState(question.mentalModel);
+  const [draftAnswer, setDraftAnswer] = useState(question.answerMarkdown);
+  const [draftCode, setDraftCode] = useState(question.codeSnippet);
+  const [draftLang, setDraftLang] = useState<CodeLang>(question.codeLang);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
   const focusedRef = useRef(false);
   const timerRef = useRef<number | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setRevealed(!selfTestMode);
     if (selfTestMode) setShowHint(false);
+    setIsEditing(false);
+    setEditError(null);
   }, [selfTestMode, question.questionId]);
+
+  useEffect(() => {
+    if (!isEditing) {
+      setDraftHint(question.hint);
+      setDraftMentalModel(question.mentalModel);
+      setDraftAnswer(question.answerMarkdown);
+      setDraftCode(question.codeSnippet);
+      setDraftLang(question.codeLang);
+    }
+  }, [
+    isEditing,
+    question.hint,
+    question.mentalModel,
+    question.answerMarkdown,
+    question.codeSnippet,
+    question.codeLang,
+  ]);
 
   useEffect(() => {
     if (!focusedRef.current) {
@@ -79,8 +128,68 @@ export function QuestionCard({
   useEffect(() => {
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
+      if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
     };
   }, []);
+
+  const isEditorDirty =
+    draftHint !== question.hint ||
+    draftMentalModel !== question.mentalModel ||
+    draftAnswer !== question.answerMarkdown ||
+    draftCode !== question.codeSnippet ||
+    draftLang !== question.codeLang;
+
+  const openEditor = () => {
+    setDraftHint(question.hint);
+    setDraftMentalModel(question.mentalModel);
+    setDraftAnswer(question.answerMarkdown);
+    setDraftCode(question.codeSnippet);
+    setDraftLang(question.codeLang);
+    setEditTab('write');
+    setEditError(null);
+    setRevealed(true);
+    setIsEditing(true);
+  };
+
+  const cancelEditor = () => {
+    setIsEditing(false);
+    setEditError(null);
+    setEditTab('write');
+  };
+
+  const handleSaveEdit = async () => {
+    if (!onUpdateQuestion || isSavingEdit) return;
+    setIsSavingEdit(true);
+    setEditError(null);
+    try {
+      const result = await onUpdateQuestion({
+        hint: draftHint,
+        mentalModel: draftMentalModel,
+        answerMarkdown: draftAnswer,
+        codeSnippet: draftCode,
+        codeLang: draftLang,
+      });
+      setIsEditing(false);
+      setEditTab('write');
+      setSavedNotice(result.savedToSheet ? 'Saved to Google Sheet' : 'Saved locally (preview)');
+      if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = window.setTimeout(() => setSavedNotice(null), 3500);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Failed to save changes. Please retry.');
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void handleSaveEdit();
+    } else if (e.key === 'Escape' && !isEditorDirty) {
+      e.preventDefault();
+      cancelEditor();
+    }
+  };
 
   const handleNoteChange = (val: string) => {
     setDraftNote(val);
@@ -165,21 +274,39 @@ export function QuestionCard({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleBookmark}
-            aria-label={progress?.bookmarked ? 'Remove bookmark' : 'Bookmark question'}
-            className="focus-ring p-1.5 rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--surface-2)] transition shrink-0"
-          >
-            <Bookmark
-              size={15}
-              className={
-                progress?.bookmarked
-                  ? 'fill-[var(--warning)] text-[var(--warning)]'
-                  : 'text-[var(--muted)]'
-              }
-            />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onUpdateQuestion && (
+              <button
+                type="button"
+                onClick={() => (isEditing ? cancelEditor() : openEditor())}
+                aria-label={isEditing ? 'Close answer editor' : 'Edit answer'}
+                title={isEditing ? 'Close editor' : 'Edit answer'}
+                className={`focus-ring p-1.5 rounded-lg border transition ${
+                  isEditing
+                    ? 'border-[var(--primary)]/50 bg-[var(--primary-soft)] text-[var(--primary)]'
+                    : 'border-transparent text-[var(--muted)] hover:border-[var(--primary)]/40 hover:bg-[var(--primary-soft)]/70 hover:text-[var(--primary)]'
+                }`}
+              >
+                <Pencil size={14} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onToggleBookmark}
+              aria-label={progress?.bookmarked ? 'Remove bookmark' : 'Bookmark question'}
+              title={progress?.bookmarked ? 'Remove bookmark' : 'Bookmark question'}
+              className="focus-ring p-1.5 rounded-lg border border-transparent hover:border-[var(--border)] hover:bg-[var(--surface-2)] transition"
+            >
+              <Bookmark
+                size={15}
+                className={
+                  progress?.bookmarked
+                    ? 'fill-[var(--warning)] text-[var(--warning)]'
+                    : 'text-[var(--muted)]'
+                }
+              />
+            </button>
+          </div>
         </div>
 
         {/* Inline MCQ options always clickable right beneath prompt */}
@@ -300,29 +427,242 @@ export function QuestionCard({
       {/* Editorial Open Answer Body */}
       {revealed && (
         <div className="px-4 sm:px-6 pb-4 sm:pb-5 sm:pl-16 space-y-4 min-w-0">
-          {/* Spoken Interview Pitch */}
-          {question.mentalModel && (
-            <div className="rounded-xl border-l-4 border-[var(--primary)] bg-[var(--primary-soft)]/70 px-4 py-3 space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--primary)]">
-                <MessageSquareText size={12} />
-                How to say it in an interview
-              </div>
-              <div className="text-sm leading-relaxed text-[var(--text)]">
-                <MarkdownView content={question.mentalModel} />
-              </div>
+          {/* Saved Confirmation Toast */}
+          {savedNotice && !isEditing && (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--success)]/40 bg-[var(--success-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--success)]">
+              <CheckCircle2 size={12} />
+              <span>{savedNotice}</span>
             </div>
           )}
 
-          {/* Deep Teaching Breakdown */}
-          {question.answerMarkdown && (
-            <div className="space-y-1.5">
-              <MarkdownView content={question.answerMarkdown} />
-            </div>
-          )}
+          {/* Inline Answer Editor Panel */}
+          {isEditing ? (
+            <div className="rounded-2xl border border-[var(--primary)]/50 bg-[var(--bg)] shadow-sm overflow-hidden">
+              {/* Editor Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--primary-soft)]/40">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--primary)]">
+                    <Pencil size={12} />
+                    Edit Answer
+                  </span>
+                  <span className="hidden sm:inline text-[11px] text-[var(--muted)]">
+                    {isPreviewMode ? 'Saves to local preview storage' : 'Syncs directly to Google Sheets'}
+                  </span>
+                </div>
+                <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setEditTab('write')}
+                    className={`focus-ring px-2.5 py-1 rounded-md transition ${
+                      editTab === 'write'
+                        ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                        : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditTab('preview')}
+                    className={`focus-ring px-2.5 py-1 rounded-md transition ${
+                      editTab === 'preview'
+                        ? 'bg-[var(--primary)] text-[var(--primary-fg)]'
+                        : 'text-[var(--muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    Preview
+                  </button>
+                </div>
+              </div>
 
-          {/* Inline Code Example */}
-          {question.codeSnippet && (
-            <CodeBlock code={question.codeSnippet} lang={question.codeLang} />
+              {/* Editor Body */}
+              {editTab === 'write' ? (
+                <div className="p-3.5 sm:p-4 space-y-3.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`mm-${question.questionId}`}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--primary)]"
+                    >
+                      <MessageSquareText size={12} />
+                      How to say it in an interview
+                    </label>
+                    <textarea
+                      id={`mm-${question.questionId}`}
+                      rows={2}
+                      value={draftMentalModel}
+                      onChange={(e) => setDraftMentalModel(e.target.value)}
+                      onKeyDown={handleEditorKeyDown}
+                      placeholder="Short spoken pitch summarizing the core answer…"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5 text-xs sm:text-sm text-[var(--text)] placeholder:text-[var(--placeholder)] focus-ring resize-y leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <label
+                        htmlFor={`ans-${question.questionId}`}
+                        className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]"
+                      >
+                        Detailed Answer (Markdown)
+                      </label>
+                      <span className="text-[10px] text-[var(--placeholder)]">
+                        Supports **bold**, tables, lists &amp; ASCII diagrams
+                      </span>
+                    </div>
+                    <textarea
+                      id={`ans-${question.questionId}`}
+                      rows={10}
+                      value={draftAnswer}
+                      onChange={(e) => setDraftAnswer(e.target.value)}
+                      onKeyDown={handleEditorKeyDown}
+                      placeholder="Write a clear, step-by-step explanation…"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-[12px] sm:text-[12.5px] text-[var(--text)] placeholder:text-[var(--placeholder)] focus-ring resize-y leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor={`code-${question.questionId}`}
+                        className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]"
+                      >
+                        Code Example
+                      </label>
+                      <select
+                        aria-label="Code language"
+                        value={draftLang}
+                        onChange={(e) => setDraftLang(e.target.value as CodeLang)}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-medium text-[var(--text)] focus-ring"
+                      >
+                        {CODE_LANG_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <textarea
+                      id={`code-${question.questionId}`}
+                      rows={6}
+                      value={draftCode}
+                      onChange={(e) => setDraftCode(e.target.value)}
+                      onKeyDown={handleEditorKeyDown}
+                      placeholder="Paste code, YAML, SQL, or an ASCII flow diagram…"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-[12px] text-[var(--text)] placeholder:text-[var(--placeholder)] focus-ring resize-y leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`hint-${question.questionId}`}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--warning)]"
+                    >
+                      <Lightbulb size={12} />
+                      Self-Test Hint
+                    </label>
+                    <input
+                      id={`hint-${question.questionId}`}
+                      type="text"
+                      value={draftHint}
+                      onChange={(e) => setDraftHint(e.target.value)}
+                      placeholder="Optional quick clue shown in Self-Test mode…"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text)] placeholder:text-[var(--placeholder)] focus-ring"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3.5 sm:p-4 space-y-4 bg-[var(--surface)]">
+                  {draftMentalModel.trim() && (
+                    <div className="rounded-xl border-l-4 border-[var(--primary)] bg-[var(--primary-soft)]/70 px-4 py-3 space-y-1">
+                      <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--primary)]">
+                        <MessageSquareText size={12} />
+                        How to say it in an interview
+                      </div>
+                      <div className="text-sm leading-relaxed text-[var(--text)]">
+                        <MarkdownView content={draftMentalModel} />
+                      </div>
+                    </div>
+                  )}
+                  {draftAnswer.trim() ? (
+                    <MarkdownView content={draftAnswer} />
+                  ) : (
+                    <p className="text-xs italic text-[var(--placeholder)]">No answer text yet.</p>
+                  )}
+                  {draftCode.trim() && <CodeBlock code={draftCode} lang={draftLang} />}
+                </div>
+              )}
+
+              {/* Editor Error Banner */}
+              {editError && (
+                <div className="mx-3.5 sm:mx-4 mb-3 flex items-start gap-2 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+                  <XCircle size={14} className="shrink-0 mt-0.5" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              {/* Editor Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/50">
+                <span className="hidden sm:inline text-[11px] text-[var(--muted)]">
+                  Tip: <kbd className="px-1 py-0.5 rounded border border-[var(--border)] bg-[var(--surface)] font-mono text-[10px]">Ctrl</kbd>+<kbd className="px-1 py-0.5 rounded border border-[var(--border)] bg-[var(--surface)] font-mono text-[10px]">Enter</kbd> to save
+                </span>
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    disabled={isSavingEdit}
+                    onClick={cancelEditor}
+                    className="focus-ring inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs font-medium text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-50"
+                  >
+                    <X size={13} />
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingEdit}
+                    onClick={() => void handleSaveEdit()}
+                    className="focus-ring inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] text-xs font-semibold hover:opacity-90 disabled:opacity-60"
+                  >
+                    {isSavingEdit ? (
+                      <>
+                        <Loader2 size={13} className="animate-spin" />
+                        Saving…
+                      </>
+                    ) : (
+                      <>
+                        <Check size={13} strokeWidth={2.5} />
+                        {isPreviewMode ? 'Save Locally' : 'Save to Sheet'}
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Spoken Interview Pitch */}
+              {question.mentalModel && (
+                <div className="rounded-xl border-l-4 border-[var(--primary)] bg-[var(--primary-soft)]/70 px-4 py-3 space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--primary)]">
+                    <MessageSquareText size={12} />
+                    How to say it in an interview
+                  </div>
+                  <div className="text-sm leading-relaxed text-[var(--text)]">
+                    <MarkdownView content={question.mentalModel} />
+                  </div>
+                </div>
+              )}
+
+              {/* Deep Teaching Breakdown */}
+              {question.answerMarkdown && (
+                <div className="space-y-1.5">
+                  <MarkdownView content={question.answerMarkdown} />
+                </div>
+              )}
+
+              {/* Inline Code Example */}
+              {question.codeSnippet && (
+                <CodeBlock code={question.codeSnippet} lang={question.codeLang} />
+              )}
+            </>
           )}
 
           {/* Follow-Up Interview Questions */}

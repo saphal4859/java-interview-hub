@@ -4,6 +4,7 @@ import {
   fetchBootstrap,
   fetchHealth,
   logoutSession,
+  postImportQuestions,
   postSync,
   submitPassphrase,
 } from '../lib/api';
@@ -41,6 +42,34 @@ import type {
 
 export type SyncStatus = 'idle' | 'loading' | 'syncing' | 'synced' | 'offline' | 'preview' | 'error';
 
+export type QuestionContentPatch = Pick<
+  Question,
+  'hint' | 'mentalModel' | 'answerMarkdown' | 'codeSnippet' | 'codeLang'
+>;
+
+const LAST_Q_EDIT_KEY = 'jh_last_q_edit_at';
+const PREVIEW_Q_EDITS_KEY = 'jh_preview_q_edits_v1';
+
+function loadPreviewQuestionEdits(): Record<string, QuestionContentPatch & { updatedAt: string }> {
+  try {
+    const raw = localStorage.getItem(PREVIEW_Q_EDITS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, QuestionContentPatch & { updatedAt: string }>;
+  } catch {
+    return {};
+  }
+}
+
+function savePreviewQuestionEdit(questionId: string, patch: QuestionContentPatch, updatedAt: string): void {
+  try {
+    const current = loadPreviewQuestionEdits();
+    current[questionId] = { ...patch, updatedAt };
+    localStorage.setItem(PREVIEW_Q_EDITS_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 interface AppContextValue {
   tracks: Track[];
   concepts: Concept[];
@@ -76,6 +105,10 @@ interface AppContextValue {
     checklist?: number[],
   ) => void;
   appendToNote: (itemKey: string, itemType: ItemType, text: string) => void;
+  updateQuestionContent: (
+    questionId: string,
+    patch: QuestionContentPatch,
+  ) => Promise<{ savedToSheet: boolean }>;
   logSession: (
     session: Omit<SessionRow, 'sessionId' | 'createdAt'>,
   ) => void;
@@ -269,10 +302,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (healthResult.kind === 'preview') {
         isPreviewRef.current = true;
         setIsPreviewMode(true);
-        // Always show latest bundled curriculum & Q&A bank in local preview while preserving saved progress/notes
+        // Always show latest bundled curriculum & Q&A bank in local preview while preserving saved progress/notes/edits
+        const localEdits = loadPreviewQuestionEdits();
+        const mergedQuestions =
+          Object.keys(localEdits).length > 0
+            ? SEED_QUESTIONS.map((q) => {
+                const edit = localEdits[q.questionId];
+                return edit ? { ...q, ...edit } : q;
+              })
+            : SEED_QUESTIONS;
         setTracks(SEED_TRACKS);
         setConcepts(SEED_CONCEPTS);
-        setQuestions(SEED_QUESTIONS);
+        setQuestions(mergedQuestions);
         setAuthRequired(false);
         setIsAuthenticated(true);
         setAuthChecked(true);
@@ -306,7 +347,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await flushOutbox(false);
       }
 
-      const data = await fetchBootstrap(fresh);
+      // Bypass Vercel's 60s static cache if the user recently edited a question
+      let shouldBypassCache = fresh;
+      if (!shouldBypassCache) {
+        try {
+          const lastEdit = Number(localStorage.getItem(LAST_Q_EDIT_KEY) || '0');
+          if (lastEdit > 0 && Date.now() - lastEdit < 90_000) {
+            shouldBypassCache = true;
+          }
+        } catch {
+          // ignore storage access issues
+        }
+      }
+
+      const data = await fetchBootstrap(shouldBypassCache);
       setTracks(data.tracks.length > 0 ? data.tracks : SEED_TRACKS);
       setConcepts(data.concepts.length > 0 ? data.concepts : SEED_CONCEPTS);
       setQuestions(data.questions);
@@ -513,6 +567,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [scheduleFlush],
   );
 
+  const updateQuestionContent = useCallback(
+    async (questionId: string, patch: QuestionContentPatch): Promise<{ savedToSheet: boolean }> => {
+      const existing = questions.find((q) => q.questionId === questionId);
+      if (!existing) {
+        throw new Error(`Question "${questionId}" not found.`);
+      }
+      const now = new Date().toISOString();
+      const updated: Question = {
+        ...existing,
+        ...patch,
+        updatedAt: now,
+      };
+
+      if (isPreviewRef.current) {
+        savePreviewQuestionEdit(questionId, patch, now);
+        setQuestions((prev) => prev.map((q) => (q.questionId === questionId ? updated : q)));
+        return { savedToSheet: false };
+      }
+
+      setSyncStatus('syncing');
+      setLastError(null);
+      try {
+        const res = await postImportQuestions({
+          questions: [updated],
+          mode: 'upsert',
+        });
+        if (res.errors.length > 0) {
+          const msg = res.errors.map((e) => e.message).join('; ');
+          setLastError(msg);
+          setSyncStatus('error');
+          throw new Error(msg);
+        }
+        try {
+          localStorage.setItem(LAST_Q_EDIT_KEY, String(Date.now()));
+        } catch {
+          // ignore storage errors
+        }
+        setQuestions((prev) => prev.map((q) => (q.questionId === questionId ? updated : q)));
+        setLastSyncedAt(now);
+        setSyncStatus('synced');
+        return { savedToSheet: true };
+      } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          setAuthRequired(true);
+          setIsAuthenticated(false);
+          setSyncStatus('error');
+        } else {
+          setLastError(err instanceof Error ? err.message : 'Failed to save answer to Sheet');
+          setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+        }
+        throw err;
+      }
+    },
+    [questions],
+  );
+
   const syncNow = useCallback(
     async (fresh = true) => {
       await loadRemoteBootstrap(fresh);
@@ -592,6 +702,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toggleBookmark,
     saveNote,
     appendToNote,
+    updateQuestionContent,
     logSession,
     syncNow,
     unlock,
