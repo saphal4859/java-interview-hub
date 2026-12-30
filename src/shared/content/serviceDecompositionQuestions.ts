@@ -1,7 +1,7 @@
 import type { Question } from '../types.js';
 
-const TS = '2026-12-30T12:40:00.000Z';
-const BATCH = 'MS-SD-30-DEEP';
+const TS = '2026-12-30T13:00:00.000Z';
+const BATCH = 'MS-SD-30-V3';
 const CONCEPT = 'microservices.architecture-and-communication.service-decomposition';
 
 function q(
@@ -63,25 +63,19 @@ export const SERVICE_DECOMPOSITION_QUESTIONS: Question[] = [
     questionId: 'MS-SD-001',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Think about splitting by what the business DOES, not by technical layers.',
+    hint: 'Split by business function rather than technical layers.',
     mentalModel:
-      'Service decomposition is how we draw microservice boundaries. The two proven approaches are decomposing by business capability—what the organization does—and decomposing by DDD Bounded Context/subdomain, which aligns services around distinct domain models and ubiquitous language.',
+      'Service decomposition decides where each microservice boundary sits. The two proven strategies are decomposing by business capability and decomposing by DDD Bounded Context/subdomain.',
     question: 'What is **Service Decomposition**, and what are the two main strategies to split a system?',
-    answerMarkdown: `### 1. Why This Decision Makes or Breaks Your Architecture
-Get the boundaries **right** -> teams fly fast and deploy independently.
-Get the boundaries **wrong** -> every feature touches 5 services and you end up with a **Distributed Monolith**!
+    answerMarkdown: `**Service decomposition** is how you decide which responsibilities belong inside each microservice. Good boundaries keep teams independent; bad boundaries create chatty, tightly coupled services.
 
-### 2. The Two Proven Strategies
-1. **🟢 By Business Capability** (*"What does the business do?"*):
-   - \`Catalog\` (manage items), \`Cart\`, \`Orders\`, \`Payments\`, \`Shipping\`, \`Notifications\`.
-   - Stable over years even when internal tech changes!
-2. **🔵 By Subdomain (DDD Bounded Context)** (*"Where does the vocabulary & model change?"*):
-   - Separate **Core** (your competitive edge), **Supporting**, and **Generic** subdomains.
+The two proven approaches are:
+- **By business capability:** Group around what the organization does—such as Catalog, Orders, Payments, Shipping, and Notifications. These stay stable even as internal technology changes.
+- **By DDD subdomain / Bounded Context:** Group around distinct domain models and vocabularies, separating Core, Supporting, and Generic areas.
 
-### 3. ❌ Never Split By Technical Layer!
-Putting \`ControllerService\`, \`BusinessService\`, and \`DatabaseService\` on separate servers creates huge latency with **zero** business autonomy!`,
-    codeSnippet: `❌ Technical split:  [UI Svc] -> [Logic Svc] -> [DB Svc]   (every change hits all 3!)
-✅ Business split:   [Catalog]  [Orders]  [Payments]  [Shipping]  [Notifications]`,
+Avoid splitting by technical layer (a UI service, a business service, and a DB service), because almost every feature change then touches all three.`,
+    codeSnippet: `// Avoid:  [ControllerSvc] -> [LogicSvc] -> [DbSvc]
+// Prefer: [Catalog]  [Orders]  [Payments]  [Shipping]  [Notifications]`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'Foundation'],
   }),
@@ -89,34 +83,19 @@ Putting \`ControllerService\`, \`BusinessService\`, and \`DatabaseService\` on s
     questionId: 'MS-SD-002',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Ask: Does the word "Product" mean the exact same fields to Marketing, Warehouse, and FedEx?',
+    hint: 'Notice how the same word means different fields to different teams.',
     mentalModel:
-      'A Bounded Context defines an explicit boundary where a domain model and vocabulary have one unambiguous meaning. Because "Product" means very different things to Catalog, Inventory, and Shipping, each Bounded Context becomes a natural microservice boundary with its own clean model.',
+      'A Bounded Context defines the boundary where a domain model and its vocabulary have one clear meaning. Each context maps naturally to its own microservice with a focused, unpolluted model.',
     question: 'What is a **Bounded Context** in Domain-Driven Design (DDD)?',
-    answerMarkdown: `### 1. The Same Word Means Different Things!
-Think about the word **\`Product\`** inside Amazon:
-- **Catalog team** cares about: *title, photos, description, star rating, SEO keywords*.
-- **Inventory team** cares about: *SKU, warehouse aisle, quantity on hand, reorder point*.
-- **Shipping team** cares about: *weight in kg, box dimensions, fragile flag, customs code*.
+    answerMarkdown: `In a large company, the same word often means different things to different teams. Take **Product** in e-commerce:
+- **Catalog** cares about title, photos, description, and categories.
+- **Inventory** cares about SKU, warehouse aisle, and available quantity.
+- **Shipping** cares about weight, box dimensions, and fragile flags.
 
-If you force all 3 teams into **one giant 80-column \`Product\` class**, everyone fights over it constantly!
-
-### 2. Visual: 3 Bounded Contexts, 3 Clean Models
-\`\`\`text
-[ Catalog Context ]     [ Inventory Context ]     [ Shipping Context ]
-  Product                 StockItem                 Parcel
-  - name, photos          - sku, qty                - sku, weightKg
-  - description           - warehouseId             - dimensions
-           \\                     |                       /
-            \\--- linked simply by common SKU / ID ---/
-\`\`\`
-
-### 3. Why It's Gold for Microservices
-**1 Bounded Context ≈ 1 Microservice** (clean internal model, clear owning team, minimal coupling!).`,
-    codeSnippet: `// Linked ONLY by identifier (sku), NEVER by sharing one giant Product.java!
-CatalogService:   record CatalogProduct(String sku, String title, String description) {}
-InventoryService: record StockItem(String sku, int availableQty, String warehouseId) {}
-ShippingService:  record Parcel(String sku, double weightKg, boolean fragile) {}`,
+A **Bounded Context** draws a clear boundary around one model and vocabulary so every term has one exact meaning inside it. Instead of one bloated \`Product\` entity shared by everyone, each context owns its own small model linked simply by an identifier like \`sku\`.`,
+    codeSnippet: `Catalog:   record CatalogProduct(String sku, String title, String description) {}
+Inventory: record StockItem(String sku, int availableQty, String warehouseId) {}
+Shipping:  record Parcel(String sku, double weightKg, boolean fragile) {}`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Decomposition', 'DDD', 'Foundation'],
   }),
@@ -124,22 +103,18 @@ ShippingService:  record Parcel(String sku, double weightKg, boolean fragile) {}
     questionId: 'MS-SD-003',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Keep things that change together in the same box; keep boxes ignorant of each other’s internals.',
+    hint: 'Cohesion looks inside one service; coupling looks between two services.',
     mentalModel:
-      'High cohesion means everything that changes together for one business capability lives inside the same service. Loose coupling means services depend only on stable public contracts, so changing one service’s internals never breaks another.',
+      'High cohesion keeps related behaviors that change together inside the same service. Loose coupling ensures services depend only on stable contracts so changing one service’s internals does not break another.',
     question: 'What is **High Cohesion** and **Loose Coupling** in microservices?',
-    answerMarkdown: `### The Two Golden Principles of Clean Architecture
+    answerMarkdown: `These are the two main goals of good service boundaries:
 
-| Principle | Plain-English Meaning | Good Example ✅ | Bad Example ❌ |
-|---|---|---|---|
-| **🟢 High Cohesion** | *Things that change together stay together* | Create, cancel, and track orders all live in \`OrderService\` | Splitting \`OrderCreate\` and \`OrderCancel\` into separate services |
-| **🔵 Loose Coupling** | *Services know as little as possible about each other* | \`OrderService\` sends \`OrderPlaced\` event, doesn't care who listens | \`OrderService\` imports \`Shipping\`'s DB table or internal enum |
+- **High cohesion** means things that change together live together. Putting order creation, cancellation, and status tracking in \`OrderService\` keeps related logic in one place.
+- **Loose coupling** means services know as little as possible about each other's internals. Changing \`ShippingService\`'s database schema or internal rules should never force edits inside \`OrderService\`.
 
-### Easy Memory Trick
-- **Cohesion** = look **inside** one service (*"Does everything here belong together?"*).
-- **Coupling** = look **between** two services (*"If I change A, do I break B?"*).`,
-    codeSnippet: `Ideal architecture = HIGH Cohesion + LOOSE Coupling
-Worst architecture = LOW Cohesion  + TIGHT Coupling  (Distributed Monolith!)`,
+A quick way to remember it: cohesion is about what sits **inside** a service; coupling is about dependencies **between** services.`,
+    codeSnippet: `Target: HIGH cohesion + LOOSE coupling
+Avoid:  LOW cohesion  + TIGHT coupling (distributed monolith)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'Foundation'],
   }),
@@ -147,23 +122,22 @@ Worst architecture = LOW Cohesion  + TIGHT Coupling  (Distributed Monolith!)`,
     questionId: 'MS-SD-004',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Should Uber spend its best engineers building an email sender or its ride-matching engine?',
+    hint: 'Invest heavily in what differentiates your business; buy solved problems.',
     mentalModel:
-      'DDD divides subdomains into Core (your competitive differentiator—build custom with top talent), Supporting (unique to your business but not differentiating—build lean), and Generic (solved problems like auth, email, and payments—buy or adopt managed SaaS).',
+      'Core subdomains are your competitive advantage and deserve custom investment, Supporting subdomains are necessary but not differentiating so keep them simple, and Generic subdomains like auth or email should usually be bought or reused.',
     question: 'What are **Core**, **Supporting**, and **Generic** subdomains in DDD?',
-    answerMarkdown: `### How Real Companies Decide What to Build vs Buy
+    answerMarkdown: `DDD classifies parts of a business so teams focus their best effort where it matters most:
 
-| Subdomain Type | What It Means | Example (Uber) | Strategy |
+| Subdomain | Meaning | Example (Ride-hailing) | Strategy |
 |---|---|---|---|
-| **🟢 Core** | Why customers pick **you** over rivals! | **Ride Matching & Dynamic Pricing** | **Build in-house**, invest best engineers & microservices |
-| **🟡 Supporting** | Needed for your business, not your secret sauce | Driver onboarding portal | Build simply & pragmatically |
-| **⚪ Generic** | Every company on earth needs this | **Auth, Email/SMS, Card Payments** | **Buy / SaaS** (Auth0, Twilio, Stripe)! |
+| **Core** | Your competitive edge | Driver matching & dynamic pricing | Build in-house with top engineers |
+| **Supporting** | Custom, but not a differentiator | Driver onboarding portal | Build simply and leanly |
+| **Generic** | Solved problem across all industries | Auth, payments, SMS/email | Buy or integrate SaaS (Stripe, Auth0, Twilio) |
 
-### Why Interviewers Love This
-It proves you think like a **business-minded architect**, not someone who builds custom OAuth servers and SMTP daemons from scratch!`,
-    codeSnippet: `Core       -> BUILD custom, scale deeply   (Matching, Pricing, Search ranking)
-Supporting -> BUILD lean & simple          (Internal admin tools)
-Generic    -> BUY / integrate SaaS         (Stripe, SendGrid, Auth0, Okta)`,
+This helps avoid wasting months building custom infrastructure that adds no unique value.`,
+    codeSnippet: `Core       -> Build custom (matching, pricing)
+Supporting -> Build lean   (internal admin)
+Generic    -> Buy / SaaS   (Stripe, Auth0, SendGrid)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'DDD', 'Foundation'],
   }),
@@ -171,9 +145,9 @@ Generic    -> BUY / integrate SaaS         (Stripe, SendGrid, Auth0, Okta)`,
     questionId: 'MS-SD-005',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'Align service walls with business meaning, not database tables or HTTP verbs.',
+    hint: 'Align service walls with business meaning, not tables or HTTP methods.',
     mentalModel:
-      'Business capabilities and DDD Bounded Contexts keep tightly related logic together, minimize cross-service chatter, and align directly with team ownership.',
+      'Business capabilities and DDD Bounded Contexts minimize cross-service chatter and map naturally to autonomous teams.',
     question: 'Which approach is the **BEST** primary guideline for decomposing a large backend into microservices?',
     options: [
       { id: 'A', text: 'One microservice per database table' },
@@ -182,12 +156,10 @@ Generic    -> BUY / integrate SaaS         (Stripe, SendGrid, Auth0, Okta)`,
       { id: 'D', text: 'One microservice per Java package' },
     ],
     correctAnswers: ['C'],
-    answerMarkdown: `### Correct Answer: **C — Business capabilities / DDD Bounded Contexts**
+    answerMarkdown: `**Correct answer: C — Business capabilities / DDD Bounded Contexts.**
 
-- **Why C wins**: Things that change together for a business reason stay together, drastically reducing network hops and lockstep deploys.
-- **Why A & B fail**: Splitting by table or HTTP verb creates tiny, chatty nanoservices where one feature needs 6 network calls!
-- **Why D fails**: Packages are far finer-grained than deployable services.`,
-    codeSnippet: `// Always decompose around BUSINESS CAPABILITIES, never tables or verbs!`,
+Grouping around business meaning keeps related data and logic together, minimizing network calls and coordinated releases. Splitting per table, HTTP verb, or Java package creates overly fine-grained, chatty services.`,
+    codeSnippet: `// Align services with business capabilities, not tables or verbs`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'MCQ'],
   }),
@@ -195,25 +167,16 @@ Generic    -> BUY / integrate SaaS         (Stripe, SendGrid, Auth0, Okta)`,
     questionId: 'MS-SD-006',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Everyone on the team—PM, dev, QA, and the database—should use the exact same words.',
+    hint: 'One shared dictionary between product managers, developers, APIs, and tables.',
     mentalModel:
-      'Ubiquitous Language is a shared, unambiguous vocabulary agreed upon by engineers and domain experts inside a Bounded Context, reflected identically in conversations, APIs, class names, and database tables to eliminate translation bugs.',
+      'Ubiquitous Language means engineers and domain experts use the exact same terms across conversations, code, APIs, and database tables inside a Bounded Context to prevent translation mistakes.',
     question: 'What is **Ubiquitous Language** in DDD?',
-    answerMarkdown: `### 1. Stop Translating in Your Head!
-In messy companies:
-- Product Manager says: *"Customer filed a **Claim**"*
-- Java code says: \`SupportTicketItem.java\`
-- Database says: \`tbl_req_hdr_02\`
-Every meeting wastes time translating words — causing real business logic bugs!
+    answerMarkdown: `**Ubiquitous Language** is a shared, agreed-upon vocabulary used by both business experts and engineers inside a Bounded Context—across conversations, tickets, class names, API routes, and table names.
 
-### 2. Ubiquitous Language Rule
-Inside a Bounded Context, **one exact word** is used **everywhere**:
-- In Slack & Jira tickets -> **\`Claim\`**
-- In Java code -> **\`class Claim\`**, **\`claim.approve()\`**
-- In REST API -> **\`POST /claims/{id}/approve\`**
-- In Postgres -> **\`CREATE TABLE claims\`**`,
-    codeSnippet: `// ❌ Vague jargon mismatch: TicketProcessor.handle(ReqDto r)
-// ✅ Ubiquitous Language:     Claim.approve(ClaimantId approvedBy)`,
+For example, instead of product managers saying "Claim," Java code saying \`TicketRequest\`, and the database saying \`req_hdr_02\`, everyone consistently uses **\`Claim\`**. This removes mental translation and avoids subtle misunderstandings in business rules.`,
+    codeSnippet: `// Consistent everywhere:
+class Claim { void approve(...) {} }
+// API: POST /claims/{id}/approve   |   DB: TABLE claims`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Decomposition', 'DDD', 'Foundation'],
   }),
@@ -221,34 +184,19 @@ Inside a Bounded Context, **one exact word** is used **everywhere**:
     questionId: 'MS-SD-007',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of Order owning its OrderItems—outside code always talks to Order, never directly to OrderItem.',
+    hint: 'External code accesses OrderItem only through Order, never directly.',
     mentalModel:
-      'An Aggregate is a cluster of domain objects that must stay consistent together inside one transaction, accessed strictly through a single Aggregate Root like Order. In microservices, external services reference an Aggregate only by its root ID, keeping transactional boundaries clean.',
+      'An Aggregate groups objects that must remain consistent in a single transaction, accessed only through its Aggregate Root like Order. Other services reference an Aggregate strictly by its root ID.',
     question: 'What is an **Aggregate** and **Aggregate Root** in DDD, and why does it map so well to microservices?',
-    answerMarkdown: `### 1. Real-World Analogy: The Locked Folder
-An **\`Order\`** contains \`OrderItem\`s. A business rule says: *"Total price must always equal sum of item prices."*
-- **Aggregate** = \`Order\` + \`List<OrderItem>\` (must stay consistent together!).
-- **Aggregate Root** = **\`Order\`** (the **only door** allowed in — never edit an \`OrderItem\` behind \`Order\`'s back!).
+    answerMarkdown: `An **Aggregate** is a small cluster of domain objects that must stay consistent together—for example, an \`Order\` and its \`OrderItem\`s. The **Aggregate Root** (\`Order\`) is the single entry point allowed to modify anything inside it, enforcing invariants like "order total equals sum of item prices."
 
-### 2. Diagram
-\`\`\`text
-+------- Order Aggregate -------+
-|  [Order (ROOT)]               |  <-- ONLY access through OrderRepository!
-|     ├── OrderItem #1          |
-|     └── OrderItem #2          |  <-- External PaymentService stores ONLY:
-+-------------------------------+       orderId = 42  (never embeds OrderItem!)
-\`\`\`
-
-### 3. Why It Helps Decompose Microservices
-- **1 Aggregate = 1 ACID transaction boundary**.
-- Keep aggregates **small** (store IDs of other aggregates, not full object graphs!).`,
-    codeSnippet: `// ✅ Good: Order references Customer ONLY by ID (different Aggregate!)
-@Entity
+In microservices, Aggregates give you clean transaction boundaries: keep each Aggregate inside **one service**, update it in **one local transaction**, and reference other Aggregates only by ID (like \`customerId\`, not an embedded \`Customer\` object).`,
+    codeSnippet: `@Entity
 class Order {
     @Id Long id;
-    Long customerId;                    // NOT @ManyToOne Customer!
+    Long customerId;           // external Aggregate -> ID only
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
-    List<OrderItem> items;              // same Aggregate!
+    List<OrderItem> items;     // owned inside same Aggregate
 }`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Decomposition', 'DDD'],
@@ -257,24 +205,15 @@ class Order {
     questionId: 'MS-SD-008',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of a workshop with orange sticky notes mapping past-tense events on a wall timeline.',
+    hint: 'Map past-tense events along a timeline to reveal natural clusters.',
     mentalModel:
-      'Event Storming is a collaborative workshop where engineers and domain experts map domain events chronologically along a timeline. Natural clusters of events, commands, and aggregates reveal clean Bounded Contexts, microservice boundaries, and Kafka event contracts quickly.',
+      'Event Storming is a collaborative workshop where engineers and domain experts lay out business events chronologically. Natural clusters of events and commands quickly reveal Bounded Contexts and integration contracts.',
     question: 'What is **Event Storming**, and how do architects use it to discover microservice boundaries?',
-    answerMarkdown: `### 1. How the Workshop Works (Step by Step)
-Put Product Managers + Engineers in a room (or Miro board) with colored sticky notes:
-1. **🟧 Domain Events** (*past tense*): \`CartItemAdded\` -> \`OrderPlaced\` -> \`PaymentCharged\` -> \`StockReserved\` -> \`ShipmentDispatched\` -> \`EmailSent\`.
-2. **🟦 Commands** (*what triggered the event*): \`PlaceOrder\`, \`ChargeCard\`.
-3. **🟨 Aggregates** (*what validates & decides*): \`Order\`, \`Payment\`, \`Inventory\`.
-4. **Draw lines around clusters** = **Your Microservices / Bounded Contexts!**
+    answerMarkdown: `**Event Storming** brings product experts and engineers together to map key business events in chronological order (written in past tense): \`OrderPlaced\`, \`PaymentCharged\`, \`StockReserved\`, \`ShipmentDispatched\`.
 
-### 2. Visual Timeline
-\`\`\`text
-[PlaceOrder] -> OrderPlaced -> [ChargeCard] -> PaymentCharged -> [ReserveStock] -> StockReserved
-|------ Order Service ------|  |------ Payment Service ------|  |------ Inventory Service -----|
-\`\`\``,
-    codeSnippet: `// Bonus output of Event Storming:
-// Every arrow crossing a boundary box becomes a real Kafka Event or API contract!`,
+Next, you add the **commands** that trigger each event and the **aggregates** that enforce rules. Natural clusters emerge on the timeline, revealing candidate Bounded Contexts—and every arrow crossing between clusters points to an API call or Kafka event.`,
+    codeSnippet: `OrderPlaced -> PaymentCharged -> StockReserved -> ShipmentDispatched
+| Orders  |    |  Payments  |    | Inventory |    |   Shipping     |`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'DDD'],
   }),
@@ -282,27 +221,16 @@ Put Product Managers + Engineers in a room (or Miro board) with colored sticky n
     questionId: 'MS-SD-009',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of a travel power plug adapter protecting your laptop from weird foreign wall sockets.',
+    hint: 'A translator adapter that shields your clean model from messy legacy schemas.',
     mentalModel:
-      'An Anti-Corruption Layer is a dedicated translation adapter placed between your clean microservice and a messy legacy or third-party system. It converts ugly external schemas and status codes into clean domain objects so external quirks never leak into your core business logic.',
+      'An Anti-Corruption Layer is a thin translation layer between your clean microservice and a messy legacy or third-party system, converting external formats and codes into clean domain types.',
     question: 'What is an **Anti-Corruption Layer (ACL)** in DDD?',
-    answerMarkdown: `### 1. The Travel Adapter Analogy
-When you fly to another country, you don't rewire your laptop charger — you snap on a **tiny \$10 plug adapter**! An **ACL** does the exact same thing for messy legacy APIs!
+    answerMarkdown: `When a clean new microservice has to integrate with a legacy ERP or awkward third-party API, an **Anti-Corruption Layer (ACL)** acts as a translator between them.
 
-### 2. Diagram
-\`\`\`text
-[ Clean OrderService ] ---> [ ACL Translator Adapter ] ---> [ Messy Legacy ERP ]
-  uses ShipmentStatus         maps "04" -> DISPATCHED         returns XML:
-  DISPATCHED / DELIVERED      maps "09" -> DELIVERED          <ORD_STS_CD>04</ORD_STS_CD>
-\`\`\`
-
-### 3. Huge Future Benefit
-When the company finally retires the legacy ERP 2 years later, **you only swap the ACL adapter** — **ZERO** lines of core \`OrderService\` change!`,
-    codeSnippet: `// ACL hides legacy ERP magic strings forever:
-class LegacyErpAdapter implements WarehousePort {
+It converts cryptic codes, XML schemas, or legacy naming into clean domain objects and exceptions. That keeps messy external details out of your core business logic—and if you later replace the legacy system, you only swap the adapter.`,
+    codeSnippet: `class LegacyErpAdapter implements WarehousePort {
     public ShipmentStatus checkStatus(String orderId) {
-        String code = legacySoapClient.getOrdStsCd(orderId);
-        return switch (code) {
+        return switch (erpClient.getOrdStsCd(orderId)) {
             case "04" -> ShipmentStatus.DISPATCHED;
             case "09" -> ShipmentStatus.DELIVERED;
             default -> ShipmentStatus.UNKNOWN;
@@ -316,20 +244,15 @@ class LegacyErpAdapter implements WarehousePort {
     questionId: 'MS-SD-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Ask: Which pieces of this system change every week vs once a year?',
+    hint: 'Separate code that changes every week from code that must stay stable.',
     mentalModel:
-      'Domain decomposition groups by business nouns, whereas volatility-based decomposition isolates parts that change at different rates or for different reasons—like rapidly changing tax or promotion rules separated from a stable core order engine.',
+      'Domain decomposition splits around business nouns, while volatility-based decomposition isolates areas that change frequently—like promotions or tax rules—from stable core workflows like orders.',
     question: 'What is **Domain Decomposition** vs **Volatility-Based Decomposition**?',
-    answerMarkdown: `### Don't Split Only by Nouns — Split by *Rate of Change*!
+    answerMarkdown: `**Domain decomposition** groups services around core business nouns such as \`Users\`, \`Orders\`, and \`Payments\`.
 
-- **Domain (noun) decomposition**: \`UserService\`, \`OrderService\`, \`ProductService\`. Easy to understand, good baseline.
-- **Volatility-based decomposition**: Ask *"What changes every week vs once a year?"*
-  - **Marketing Promotions / Coupons**: Changes **every Friday** (flash sales, festival discounts).
-  - **Core Order Ledger**: Rarely changes, **must never break**!
-
-Separating \`PromotionService\` from \`OrderService\` lets Marketing experiment daily without risking checkout stability!`,
-    codeSnippet: `// Fast-changing (high volatility):  Pricing / Promotions / Tax Rules / ML Ranking
-// Slow-changing (stable core):      Order Ledger / User Identity / Payments`,
+**Volatility-based decomposition** looks at *how often* things change and isolates fast-changing rules from stable ones. For example, promotional discount rules may change every week while the core order ledger rarely changes. Splitting out \`PromotionService\` lets marketing rules deploy freely without risking checkout.`,
+    codeSnippet: `// High volatility: Pricing, Promotions, Tax rules
+// Stable core:     Order ledger, User identity`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition'],
   }),
@@ -337,20 +260,18 @@ Separating \`PromotionService\` from \`OrderService\` lets Marketing experiment 
     questionId: 'MS-SD-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'It’s the relationship map showing which teams publish APIs and which adapt.',
+    hint: 'It maps how teams and Bounded Contexts depend on each other.',
     mentalModel:
-      'A Context Map documents how Bounded Contexts integrate and who holds power over the contract—using patterns like Upstream/Downstream, Conformist, Anti-Corruption Layer, Open Host Service, and Published Language.',
+      'A Context Map documents relationships between Bounded Contexts—such as Upstream/Downstream, Conformist, Anti-Corruption Layer, Open Host Service, and Published Language—so integration expectations stay explicit.',
     question: 'What is **Context Mapping** in DDD (Upstream/Downstream, Shared Kernel, Open Host Service, Published Language)?',
-    answerMarkdown: `### How Your Bounded Contexts Talk to Each Other
+    answerMarkdown: `A **Context Map** shows how Bounded Contexts integrate and who controls each contract:
 
-| Pattern | Plain-English Relationship | Example |
-|---|---|---|
-| **Upstream / Downstream** | Upstream changes API; Downstream reacts | \`Orders\` (upstream) → \`Shipping\` (downstream) |
-| **Conformist** | Downstream adopts Upstream's model as-is | Small internal tool adopting Auth0's user schema |
-| **Anti-Corruption Layer** | Downstream builds a translator to protect itself | New microservice talking to legacy SAP/ERP |
-| **Open Host Service (OHS)** | Upstream offers a clean, well-documented API | Public REST/gRPC API of \`PaymentService\` |
-| **Published Language** | Shared neutral contract format | OpenAPI spec, Protobuf \`.proto\`, Avro schema |`,
-    codeSnippet: `[Orders (OHS)] --(Published Language: Avro/OpenAPI)--> [Legacy Analytics (via ACL)]`,
+- **Upstream / Downstream:** Upstream provides APIs or events; Downstream depends on them.
+- **Conformist:** Downstream adopts Upstream's model as-is.
+- **Anti-Corruption Layer (ACL):** Downstream translates Upstream's messy model to protect its own.
+- **Open Host Service (OHS):** Upstream exposes a clean, documented API for multiple consumers.
+- **Published Language:** A neutral shared schema format like OpenAPI, Avro, or Protobuf.`,
+    codeSnippet: `Orders (OHS) --[Published Language: Avro/OpenAPI]--> Analytics (via ACL)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'DDD'],
   }),
@@ -358,19 +279,15 @@ Separating \`PromotionService\` from \`OrderService\` lets Marketing experiment 
     questionId: 'MS-SD-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'If two rows MUST commit at the exact same millisecond, don’t split them across a network.',
+    hint: 'Keep records requiring instant ACID commits inside the same service.',
     mentalModel:
-      'Entities that require strict, immediate ACID consistency belong inside the same service boundary. Only draw a microservice boundary where eventual consistency—seconds or milliseconds of sync delay—is acceptable to the business.',
+      'If two pieces of data must always commit atomically in the same millisecond, keep them inside the same service. Split across services only where eventual consistency is acceptable.',
     question: 'What is **Transactional Boundary** analysis when decomposing a monolith?',
-    answerMarkdown: `### Ask One Question Before Cutting Any Line:
-> *"If Record A saves and Record B takes 200ms to catch up, does the business break?"*
+    answerMarkdown: `Before splitting two features across a network, ask: *"Can the business tolerate a short delay (milliseconds to seconds) between updating A and updating B?"*
 
-- **YES (Instant ACID required)** -> Keep them in the **SAME** service & DB!
-  - Example: Accounting **Debit line** + **Credit line** (books must balance instantaneously!).
-- **NO (Eventual consistency OK)** -> Safe to **SPLIT** into separate services!
-  - Example: **Order placed** + **Confirmation email** (email arriving 2 seconds later is totally fine!).`,
-    codeSnippet: `Instant ACID required?  YES -> SAME service (Debit + Credit ledger lines)
-                        NO  -> SEPARATE services (Order + Notification email)`,
+If **no**—for example, the debit and credit lines of an accounting journal entry—they need an ACID transaction and belong in the same service. If **yes**—like saving an order and sending a confirmation email—they can safely live in separate services connected by events.`,
+    codeSnippet: `// Instant ACID needed -> same service (debit + credit)
+// Eventual OK         -> separate services (order + email)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition'],
   }),
@@ -378,22 +295,15 @@ Separating \`PromotionService\` from \`OrderService\` lets Marketing experiment 
     questionId: 'MS-SD-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'What happens when a single "User Profile" page has to call 4 tiny CRUD services?',
+    hint: 'One thin CRUD service per database table.',
     mentalModel:
-      'The Entity Service anti-pattern splits a system into thin CRUD wrappers—one per database table like CustomerService, AddressService, and PhoneService. It forces simple business actions to orchestrate multiple network calls and distributed transactions.',
+      'The Entity Service anti-pattern creates thin CRUD wrappers around individual tables—like CustomerService, AddressService, and PhoneService—forcing simple user actions into multiple network calls.',
     question: 'What is **Entity Service Anti-Pattern** (anemic CRUD microservices)?',
-    answerMarkdown: `### What It Looks Like
-- \`CustomerService\` (just CRUD on \`customers\` table)
-- \`AddressService\` (just CRUD on \`addresses\` table)
-- \`PhoneService\` (just CRUD on \`phones\` table)
+    answerMarkdown: `This happens when a team creates one microservice per database table—for instance, \`CustomerService\`, \`AddressService\`, and \`PhoneService\`—with little domain logic beyond basic CRUD endpoints.
 
-### Why It Hurts
-Updating one user profile requires **3 network calls** and has **no real business logic encapsulation** — just database tables exposed over HTTP!
-
-### Fix
-Bundle closely related entities that serve the same business capability into **one cohesive \`CustomerProfileService\`**!`,
-    codeSnippet: `// ❌ Anemic CRUD services: CustomerSvc + AddressSvc + PhoneSvc (3 hops!)
-// ✅ Rich capability:      CustomerProfileService (1 hop, 1 local ACID tx!)`,
+Updating a single profile then requires three separate network calls and extra distributed failure handling. Grouping closely related entities into one cohesive \`CustomerProfileService\` keeps business rules together and turns three hops into one local transaction.`,
+    codeSnippet: `// Avoid:  CustomerService + AddressService + PhoneService
+// Prefer: CustomerProfileService (owns all three tables)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition'],
   }),
@@ -401,23 +311,15 @@ Bundle closely related entities that serve the same business capability into **o
     questionId: 'MS-SD-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Every company seems to end up with a giant repo literally named "core-service".',
+    hint: 'The opposite of a nanoservice—one repo that absorbs everything.',
     mentalModel:
-      'A God Service is the opposite of a nanoservice: one microservice keeps absorbing unrelated features—like auth, billing, orders, and reporting—until it quietly becomes a monolith again, creating team bottlenecks and a huge blast radius.',
+      'A God Service keeps accumulating unrelated features over time—like auth, billing, notifications, and reporting—until it quietly becomes a monolith again with slow builds and a large blast radius.',
     question: 'What is **God Service** (opposite anti-pattern of nanoservices)?',
-    answerMarkdown: `### How It Sneaks Up on Teams
-Whenever someone asks *"Where should this new feature go?"*, the lazy answer is *"Just drop it in \`core-service\`!"*
-Two years later, \`core-service\` has **180 controllers**, **40 engineers merging into it daily**, and takes **25 minutes to build & deploy**!
+    answerMarkdown: `A **God Service** starts small—often named \`core-service\` or \`platform-backend\`—and gradually absorbs unrelated features whenever teams want a quick place to add code.
 
-### Warning Signs
-- Repo name is generic: \`platform-backend\`, \`common-service\`, \`core-api\`.
-- Multiple teams fight over its release schedule.
-
-### Fix
-Audit responsibilities and extract cohesive capabilities (\`Billing\`, \`Notifications\`, \`Reporting\`) one by one via Strangler Fig!`,
-    codeSnippet: `// Healthy name tells you the exact single responsibility:
-// ✅ order-service | payment-service | shipping-service
-// ❌ core-service  | main-api        | misc-backend`,
+Eventually dozens of engineers commit to the same repository, builds slow down, and a bug in one feature risks breaking everything else. Treat generic names and bloated controller counts as a sign to extract distinct capabilities into focused services.`,
+    codeSnippet: `// Clear single-purpose names: order-service, payment-service, notification-service
+// God service smell:          core-service, common-backend`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition'],
   }),
@@ -425,19 +327,16 @@ Audit responsibilities and extract cohesive capabilities (\`Billing\`, \`Notific
     questionId: 'MS-SD-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of security/PCI compliance, extreme read scale, and uptime isolation.',
+    hint: 'Think about security/PCI scope, read vs write scale, and availability isolation.',
     mentalModel:
-      'Non-functional requirements often justify separate service boundaries even when features look small—such as isolating raw credit-card handling in a PCI-compliant PaymentVault, splitting read-heavy Search from writes, or isolating high-availability Checkout from non-critical recommendations.',
+      'Non-functional requirements like PCI-DSS compliance, extreme read scaling, data residency, or strict uptime SLAs often justify separating a service even when its business logic looks small.',
     question: 'How do **non-functional requirements (NFRs)** like scaling, security/PCI, or compliance force service boundaries?',
-    answerMarkdown: `### Sometimes NFRs — Not Just Business Features — Draw the Line!
-
-| NFR Driver | Concrete Example | Why Separate? |
-|---|---|---|
-| **🔒 Security / PCI-DSS** | Isolate raw card numbers in \`PaymentVaultService\` | Other 20 services only store \`cardToken\` -> **90% smaller audit scope!** |
-| **⚡ Scaling Profile** | Separate \`SearchService\` (100k RPS) from \`CatalogService\` (50 RPS) | Scale search independently on Elasticsearch |
-| **🟢 Availability / SLA** | Separate \`Checkout\` (99.99%) from \`Recommendations\` (99%) | Non-critical bugs can never threaten revenue |
-| **🌍 Data Residency** | Regional \`EuCustomerService\` | Satisfies GDPR laws keeping EU data in Frankfurt |`,
-    codeSnippet: `[20 Regular Services] --(opaque cardToken)--> [PCI-Locked PaymentVaultService]`,
+    answerMarkdown: `Service boundaries are not driven only by business features—operational needs matter too:
+- **Compliance (PCI-DSS):** Isolating raw card data inside a small \`PaymentVaultService\` keeps all other services out of PCI scope using opaque card tokens.
+- **Scaling:** High-QPS read workloads like Search can scale separately on Elasticsearch without scaling transactional write services.
+- **Availability:** Separating checkout (99.99%) from recommendations prevents non-critical issues from affecting revenue.
+- **Data residency:** Regional services keep regulated user data inside required jurisdictions.`,
+    codeSnippet: `[Regular services] --(cardToken only)--> [PCI-isolated PaymentVaultService]`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition'],
   }),
@@ -445,16 +344,13 @@ Audit responsibilities and extract cohesive capabilities (\`Billing\`, \`Notific
     questionId: 'MS-SD-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'One team can own 1–3 cohesive services; never split one service across 3 teams.',
+    hint: 'One team can own a few cohesive services; one service should not have three owners.',
     mentalModel:
-      'Decompose by business subdomain first, then assign exactly one owning team to each service. Clear single-team ownership avoids merge conflicts, dropped alerts, and ambiguous responsibility.',
+      'Decompose around business subdomains first, then assign exactly one owning team to each service so deployments, code reviews, and on-call alerts stay unambiguous.',
     question: 'What is **Decompose by Subdomain** vs **Decompose by Team**?',
-    answerMarkdown: `### Clear Ownership Prevents Orphaned Services
-- **1 team → 1 to 3 cohesive services**: ✅ Healthy! Clear on-call owner, fast decisions.
-- **3 teams editing 1 service**: ❌ Merge conflicts, finger-pointing when alerts fire!
-- **0 teams owning a legacy service**: ❌ Security patches & bugs rot forever!
+    answerMarkdown: `It is healthy for **one team to own 1–3 closely related services**, because ownership of code, migrations, and alerts is clear. Problems arise when multiple teams edit the same service (merge conflicts, coordinated deploys) or when no team owns a service (bugs and security fixes stall).
 
-Always start with **business subdomains**, then align **one autonomous team** to each boundary!`,
+Start by identifying clear business subdomains, then align one autonomous team to each boundary.`,
     codeSnippet: `Team Checkout    -> CartService, OrderService
 Team Payments    -> PaymentService, RefundService
 Team Fulfillment -> InventoryService, ShippingService`,
@@ -465,25 +361,18 @@ Team Fulfillment -> InventoryService, ShippingService`,
     questionId: 'MS-SD-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of A waiting on B while B waits on A—and how an async event breaks the loop.',
+    hint: 'Replace one side of the synchronous loop with an async event.',
     mentalModel:
-      'Circular synchronous dependencies (A calls B which calls A) cause deadlocks, cascading failures, and lockstep deploys. Break the cycle by replacing one direction with an async event, caching a minimal local projection, or merging the two services.',
+      'Circular synchronous dependencies (A calls B and B calls A) risk deadlocks, cascading failures, and coupled releases. Break the loop using an async event, a minimal local projection, or by merging the services.',
     question: 'What is **Circular Dependency** between microservices, and how do you break it?',
-    answerMarkdown: `### The Deadlock Loop
-\`\`\`text
-❌ BAD:  [OrderService]  --sync HTTP-->  [UserService]
-         [OrderService]  <--sync HTTP--  [UserService]
-\`\`\`
-Under load, \`Order\` waits for \`User\` while \`User\` waits for \`Order\` -> **both freeze!** Plus you can't deploy or reason about either independently!
+    answerMarkdown: `If \`OrderService\` synchronously calls \`UserService\` and \`UserService\` synchronously calls \`OrderService\`, both can block waiting on each other under load and neither can be deployed or reasoned about independently.
 
-### 3 Clean Ways to Break the Cycle
-1. **Replace one arrow with an async Kafka event** (best!):
-   \`Order\` -> emits \`OrderPlaced\` -> \`UserService\` updates \`totalOrders++\` locally!
-2. **Keep a tiny local read copy** inside the caller.
-3. **Merge them** if they genuinely cannot function separately!`,
-    codeSnippet: `✅ FIXED (Acyclic DAG):
-  [OrderService] --(sync GET user name)--> [UserService]
-  [OrderService] --(async OrderPlaced)---> [Kafka] ---> [UserService updates stats]`,
+Break the cycle by:
+- Turning one direction into an **asynchronous event** (e.g., \`OrderService\` emits \`OrderPlaced\`, and \`UserService\` updates user order counts from Kafka).
+- Keeping a tiny read-only copy locally.
+- Merging the two services if they cannot operate separately.`,
+    codeSnippet: `// Avoid:  OrderService <--sync HTTP--> UserService
+// Prefer: OrderService --(OrderPlaced)--> Kafka -> UserService updates stats`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition'],
   }),
@@ -491,19 +380,16 @@ Under load, \`Order\` waits for \`User\` while \`User\` waits for \`Order\` -> *
     questionId: 'MS-SD-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Git history and foreign key graphs reveal which parts truly belong together.',
+    hint: 'Check Git co-change history, foreign keys, and package dependency graphs.',
     mentalModel:
-      'To find safe extraction seams in a legacy monolith, analyze Git co-change history for temporal coupling, inspect database foreign-key clusters to minimize cross-cuts, and check code dependency graphs with tools like ArchUnit.',
+      'Before extracting a service from a monolith, inspect Git commit co-changes, database foreign-key clusters, and code dependency graphs (like ArchUnit) to locate low-coupling seams.',
     question: 'How do you identify **natural seams** inside a legacy monolith codebase before extracting a service?',
-    answerMarkdown: `### 3 Practical Signals (Zero Guesswork!)
-1. **📊 Git Temporal Coupling**: Files that **always change in the same commits** belong in the **same** service!
-2. **🗄️ Database Foreign-Key Graph**: Draw the tables + FKs. Clusters with the **fewest arrows crossing out** are the easiest, lowest-risk extractions!
-3. **🧩 Package Dependency Checks (ArchUnit)**: Spot modules with clean incoming/outgoing interfaces and zero circular imports!`,
-    codeSnippet: `// Enforce clean seams inside a Modular Monolith using ArchUnit:
-@ArchTest
-static final ArchRule orders_should_not_touch_payment_internals =
-    noClasses().that().resideInAPackage("..orders..")
-        .should().dependOnClassesThat().resideInAPackage("..payments.internal..");`,
+    answerMarkdown: `Use concrete codebase signals rather than guessing:
+- **Git history (temporal coupling):** Files that repeatedly change in the same commits belong together.
+- **Database foreign keys:** Group tightly linked tables and pick cuts with the fewest foreign keys crossing out.
+- **Static dependency checks:** Tools like ArchUnit reveal packages with clean interfaces and minimal circular imports.`,
+    codeSnippet: `noClasses().that().resideInAPackage("..orders..")
+    .should().dependOnClassesThat().resideInAPackage("..payments.internal..");`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Decomposition'],
   }),
@@ -511,24 +397,14 @@ static final ArchRule orders_should_not_touch_payment_internals =
     questionId: 'MS-SD-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Two teams intentionally share a tiny stable value object like Money—not whole entities.',
+    hint: 'A very small, explicitly shared value object—never full domain logic.',
     mentalModel:
-      'A Shared Kernel is a small, explicitly governed piece of shared code or schema agreed upon by two closely collaborating teams—such as an immutable Money value object. Keep it tiny and strictly versioned so it never grows into a lockstep distributed monolith.',
+      'A Shared Kernel is a small, tightly governed piece of code or schema shared by two closely collaborating teams, such as an immutable Money type. Keep it tiny and versioned to avoid lockstep releases.',
     question: 'What is the **Shared Kernel** pattern in DDD, and when should you be cautious?',
-    answerMarkdown: `### Controlled Sharing (Handle With Care!)
-Two closely collaborating teams explicitly agree to share a **tiny, super-stable** library (e.g., \`Money(amount, currency)\` or \`TenantId\`).
+    answerMarkdown: `A **Shared Kernel** is a small subset of domain code—such as an immutable \`Money(amount, currency)\` value object—that two closely aligned teams explicitly agree to share and review together.
 
-### Golden Rules
-- ✅ Must be **tiny & rarely changed**.
-- ✅ Every change requires **both teams' review** + automated tests.
-- ⚠️ If it starts growing business rules, **STOP** — you're building a distributed monolith!`,
-    codeSnippet: `// Safe Shared Kernel candidate: tiny immutable value object
-public record Money(BigDecimal amount, String currency) {
-    public Money {
-        Objects.requireNonNull(amount);
-        Objects.requireNonNull(currency);
-    }
-}`,
+Use it sparingly. If business rules and entities start piling into the Shared Kernel, both teams lose independent deployment speed and slip back into a distributed monolith.`,
+    codeSnippet: `public record Money(BigDecimal amount, String currency) {}`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Decomposition', 'DDD'],
   }),
@@ -536,9 +412,9 @@ public record Money(BigDecimal amount, String currency) {
     questionId: 'MS-SD-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'It prevents legacy mess from "corrupting" your new clean domain model.',
+    hint: 'It prevents messy legacy concepts from leaking into your new service.',
     mentalModel:
-      'An Anti-Corruption Layer translates messy legacy formats and codes at the integration boundary so your clean microservice domain model remains unpolluted.',
+      'An Anti-Corruption Layer translates legacy schemas and codes into clean domain objects at the service boundary.',
     question: 'In DDD, a thin adapter that converts messy legacy ERP codes into clean domain objects inside your new microservice is called:',
     options: [
       { id: 'A', text: 'Shared Kernel' },
@@ -547,13 +423,10 @@ public record Money(BigDecimal amount, String currency) {
       { id: 'D', text: 'Two-Phase Commit' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Correct Answer: **B — Anti-Corruption Layer (ACL)**
+    answerMarkdown: `**Correct answer: B — Anti-Corruption Layer (ACL).**
 
-- **ACL**: Translates ugly legacy schemas (\`ORD_STS_CD = "04"\`) into clean domain models (\`ShipmentStatus.DISPATCHED\`).
-- **Shared Kernel**: Two teams sharing a tiny stable contract.
-- **God Service**: Anti-pattern where one service swallows everything.
-- **Two-Phase Commit**: Distributed locking protocol.`,
-    codeSnippet: `Legacy ERP ("04") ---> [ACL Adapter] ---> Clean Domain (DISPATCHED)`,
+It sits at the integration boundary and translates external legacy naming, formats, and error codes into clean domain models so the new service stays maintainable.`,
+    codeSnippet: `Legacy ERP ("04") -> [ACL Adapter] -> Clean Domain (DISPATCHED)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'DDD', 'MCQ'],
   }),
@@ -561,22 +434,15 @@ public record Money(BigDecimal amount, String currency) {
     questionId: 'MS-SD-021',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Boundaries are not set in stone—merging is sometimes the smartest architectural move.',
+    hint: 'All three services serve one cohesive capability and change together.',
     mentalModel:
-      'Those three services share one lifecycle, change together, and have no independent scaling need. The right fix is to merge them back into a single cohesive UserProfileService, eliminating extra network hops and distributed complexity.',
+      'Merge them back into a single UserProfileService. They share one lifecycle with no independent scaling need, so combining them removes extra network hops and simplifies transactions.',
     question: 'Scenario: You split `User` into 3 services: `UserBasicService`, `UserAddressService`, and `UserPreferencesService`. Now loading a user profile page makes 3 network calls and 3 DB queries! What should you do?',
-    answerMarkdown: `### Diagnosis: Classic Entity-Service Over-Splitting
-All 3 services serve **one single business capability** (User Profile), have the same SLA, and change together for every profile feature!
+    answerMarkdown: `This is classic over-splitting (an Entity Service anti-pattern). All three services belong to one capability—managing a user profile—and almost always change together.
 
-### Action Plan
-**Merge them back** into a single cohesive **\`UserProfileService\`**:
-- 3 HTTP calls -> **1 HTTP call**!
-- 3 DBs / distributed sync -> **1 local Postgres DB** with clean ACID transactions!
-- 3 pipelines & alert dashboards -> **1**!
-
-> 💡 Senior architect mindset: *Service boundaries are hypotheses. Merging over-split services is great engineering, not failure!*`,
-    codeSnippet: `Before: [UserBasicSvc] + [UserAddressSvc] + [UserPrefSvc]  (3 hops, 3 DBs)
-After:  [UserProfileService]                               (1 hop, 1 DB!)`,
+**Merge them back** into a single \`UserProfileService\`. You immediately cut three network calls down to one, replace distributed coordination with one local transaction, and eliminate redundant pipelines and dashboards.`,
+    codeSnippet: `Before: UserBasicSvc + UserAddressSvc + UserPrefSvc (3 hops)
+After:  UserProfileService                          (1 hop, 1 DB)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'Scenario'],
   }),
@@ -584,25 +450,20 @@ After:  [UserProfileService]                               (1 hop, 1 DB!)`,
     questionId: 'MS-SD-022',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Separate high-write GPS tracking, core matching logic, PCI payments, and async notifications.',
+    hint: 'Separate high-write GPS streams, core matching, PCI payments, and async notifications.',
     mentalModel:
-      'I would decompose Uber into cohesive capability services aligned with their non-functional profiles: Rider and Driver profiles, high-write Location streaming, core Matching/Dispatch, Trip state machine, dynamic Pricing, PCI-isolated Payments, and async Notifications.',
+      'Decompose by both capability and non-functional profile: profiles (Rider/Driver), high-write Location, core Matching, Trip state machine, volatile Pricing, PCI-isolated Payments, and async Notifications.',
     question: 'Scenario: Decompose an **Uber-like ride-hailing** app into core microservices — justify each boundary briefly.',
-    answerMarkdown: `### Interview-Ready Decomposition Diagram
-\`\`\`text
-[Rider Service]       Profiles, saved places          (low write, Postgres)
-[Driver Service]      Onboarding, docs, vehicles      (low write, Postgres)
-[Location Service]    Live driver GPS every 4 sec!    (HUGE writes -> Redis Geo/Cassandra!)
-[Matching / Dispatch] CORE DOMAIN! Pairs rider+driver (low latency, dedicated team)
-[Trip Service]        State machine: REQ->ARR->END    (strict ACID Postgres)
-[Pricing / ETA]       Dynamic surge & fare estimate   (high volatility, ML-friendly)
-[Payment Service]     Card charges & driver payouts   (PCI-DSS isolated!)
-[Notification Svc]    Push/SMS alerts                 (async Kafka, tolerant to delay)
-\`\`\`
+    answerMarkdown: `A clean decomposition balances business capabilities and workload requirements:
 
-### Why This Impresses Interviewers
-You didn't just list random boxes — you justified boundaries using **both business capabilities AND NFRs** (write throughput for Location, volatility for Pricing, PCI compliance for Payment, async isolation for Notifications)!`,
-    codeSnippet: `// Always justify EVERY service box with 1 line: "Why is this its own service?"`,
+- **Rider & Driver Services:** Low-write profiles, documents, and vehicles (PostgreSQL).
+- **Location Service:** Very high write throughput from GPS pings every few seconds (Redis Geo / Cassandra).
+- **Matching / Dispatch Service:** Core domain pairing riders with nearby drivers at low latency.
+- **Trip Service:** Manages the trip lifecycle state machine (\`REQUESTED -> COMPLETED\`) in ACID storage.
+- **Pricing / ETA Service:** Frequently updated surge and fare rules isolated from trip stability.
+- **Payment Service:** Handles charges and payouts inside a small PCI-isolated boundary.
+- **Notification Service:** Sends push/SMS updates asynchronously via Kafka.`,
+    codeSnippet: `// Explain every box by its domain purpose + scaling or compliance need`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'Scenario'],
   }),
@@ -610,20 +471,17 @@ You didn't just list random boxes — you justified boundaries using **both busi
     questionId: 'MS-SD-023',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'What happens to a past order’s shipping address if the customer later moves apartments?',
+    hint: 'Think about what happens to past invoices if a customer later updates their address.',
     mentalModel:
-      'No—Order and Shipment are separate Bounded Contexts with different meanings of Address. Order needs an immutable historical snapshot at purchase time, while Shipment needs mutable delivery routing data. Deliberate duplication prevents coupling and protects historical accuracy.',
+      'No—keep separate models. Order needs an immutable purchase-time address snapshot, while Shipment needs delivery routing details. Avoiding shared tables prevents coupling and preserves history.',
     question: 'Scenario: Two services (`Order` and `Shipment`) both have a class called `Address` with slightly different fields. A junior dev suggests merging them into one shared `Address` table. Good idea?',
-    answerMarkdown: `### Answer: **NO — Keep Them Separate!**
+    answerMarkdown: `No. Even though both are named \`Address\`, they represent different concepts in different Bounded Contexts:
+- **\`Order\`** needs an **immutable snapshot** of where the customer bought the item; it must never change if the customer moves later.
+- **\`Shipment\`** needs **delivery routing data** such as carrier zone, gate code, or coordinates.
 
-### Why They Are NOT the Same Concept
-- **\`Order.shippingAddress\`**: An **immutable legal snapshot** of where the customer asked us to ship *on that day*. If the customer moves next month, past invoices **MUST NOT change**!
-- **\`Shipment.deliveryAddress\`**: Operational data — includes **carrier hub codes, delivery instructions, GPS pin, gate code**.
-
-### Lesson
-**DRY** (*Don't Repeat Yourself*) applies **inside** a service — **never** across Bounded Contexts! Sharing that table introduces hidden coupling and breaks historical integrity.`,
-    codeSnippet: `// Order context:    Address snapshot (street, city, zip) - IMMUTABLE!
-// Shipment context: DeliveryPoint (street, city, zip, lat, lng, carrierZone, gateCode)`,
+Keep them in their own services and databases. Sharing the table couples both teams and risks altering historical order records.`,
+    codeSnippet: `// Order:    immutable purchase-time snapshot (street, city, zip)
+// Shipment: operational delivery details (+ lat/lng, carrierZone, gateCode)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'DDD', 'Scenario'],
   }),
@@ -631,20 +489,14 @@ You didn't just list random boxes — you justified boundaries using **both busi
     questionId: 'MS-SD-024',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Separate what changes every week from what must stay rock-solid.',
+    hint: 'Isolate frequently changing marketing rules from stable checkout logic.',
     mentalModel:
-      'This is a textbook volatility-based decomposition problem. Extract a dedicated Pricing/PromotionService so marketing rules can deploy daily without risking or retesting the stable checkout core.',
+      'Extract a dedicated PromotionPricingService so fast-changing discount campaigns can deploy frequently without redeploying or risking OrderService.',
     question: 'Scenario: Every time Marketing changes a discount coupon rule, engineers must redeploy `OrderService` and run regression tests on checkout! How would you decompose better?',
-    answerMarkdown: `### Diagnosis: Mixing High Volatility With Stable Core
-- **Coupons / Flash Discounts**: Changes **weekly** (Marketing experiments constantly).
-- **Order Placement Core**: Must stay **rock-solid** and rarely change!
+    answerMarkdown: `Discount rules change frequently while core order placement needs to stay stable—a classic case for **volatility-based decomposition**.
 
-### Fix: Extract \`PromotionPricingService\`
-1. Move coupon validation, BOGO logic, and seasonal discounts into **\`PromotionPricingService\`**.
-2. \`OrderService\` calls \`pricingClient.quote(cart)\` once during checkout and stores the **final locked discount snapshot** on the order!
-3. Marketing deploys new campaigns **3 times a day** with **zero redeploys** of \`OrderService\`!`,
-    codeSnippet: `Checkout -> OrderService calls pricingClient.calculateDiscount(cart)
-         -> stores locked finalPrice + appliedCouponCode snapshot on Order!`,
+Extract a dedicated \`PromotionPricingService\`. During checkout, \`OrderService\` calls it once to calculate the final discount and stores the locked price snapshot on the order. Marketing can now launch and tweak campaigns daily without touching checkout deployments.`,
+    codeSnippet: `OrderService -> pricingClient.quote(cart) -> saves locked finalPrice on Order`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'Scenario'],
   }),
@@ -652,49 +504,31 @@ You didn't just list random boxes — you justified boundaries using **both busi
     questionId: 'MS-SD-025',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Wrap the ugly SOAP XML behind a clean Java port/adapter.',
+    hint: 'Keep legacy SOAP XML and status codes quarantined inside an adapter.',
     mentalModel:
-      'Wrap the legacy SOAP banking mainframe behind an Anti-Corruption Layer implementing a clean domain interface like PaymentGateway. All XML quirks, status codes, and retries stay quarantined inside the adapter so core OrderService logic stays pure and replaceable.',
+      'Place an Anti-Corruption Layer behind a clean PaymentGateway interface so all SOAP XML conversion and cryptic mainframe codes stay isolated from core OrderService logic.',
     question: 'Scenario: Your `OrderService` must integrate with a 15-year-old SOAP banking mainframe returning XML codes like `<RTN_CD>00X9</RTN_CD>`. How do you keep `OrderService` clean?',
-    answerMarkdown: `### Apply the Anti-Corruption Layer (ACL) Pattern
-1. Define a clean **domain interface** inside \`OrderService\`: \`PaymentGateway.charge(PaymentRequest)\`.
-2. Build a dedicated **\`BankingAclAdapter\`** (either an adapter module or a small standalone microservice) that:
-   - Converts clean Java objects -> SOAP XML.
-   - Translates cryptic codes (\`00X9\` -> \`PaymentDeclinedReason.INSUFFICIENT_FUNDS\`).
-   - Absorbs mainframe quirks (timeouts, fixed-width padding, EBCDIC dates).
+    answerMarkdown: `Build an **Anti-Corruption Layer (ACL)**:
+1. Define a clean domain interface inside \`OrderService\`, such as \`PaymentGateway.charge(request)\`.
+2. Implement \`BankingAclAdapter\` to convert domain objects to SOAP XML, handle mainframe timeouts, and translate cryptic codes (\`00X9\`) into clear domain enums/exceptions.
 
-### Payoff
-When you replace the mainframe with Stripe/modern banking API later, **you just write \`StripeAdapter implements PaymentGateway\`** — zero core order code touched!`,
-    codeSnippet: `// Core OrderService ONLY sees clean domain interface:
-PaymentResult res = paymentGateway.charge(new ChargeCmd(orderId, amount));
-
-// ACL hides SOAP XML & magic codes completely:
-// "0000" -> APPROVED | "00X9" -> INSUFFICIENT_FUNDS | "0999" -> BANK_TIMEOUT`,
-    codeLang: 'java',
+Core order logic stays readable and easy to test, and replacing the mainframe later means only swapping the adapter.`,
+    codeSnippet: `OrderService -> PaymentGateway -> BankingAclAdapter -> Legacy SOAP Mainframe`,
+    codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'DDD', 'Scenario'],
   }),
   q({
     questionId: 'MS-SD-026',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Compare write QPS vs read QPS and Postgres vs Elasticsearch.',
+    hint: 'Compare relational catalog writes against high-QPS full-text search reads.',
     mentalModel:
-      'Separate them. ProductCatalogService owns authoritative relational writes in PostgreSQL, while SearchService consumes ProductUpdated events into Elasticsearch to serve typo-tolerant, high-QPS full-text search without touching the catalog database.',
+      'Separate them because they have very different databases and traffic profiles: CatalogService writes to PostgreSQL and emits ProductUpdated events; SearchService indexes them in Elasticsearch for fast high-QPS queries.',
     question: 'Scenario: How do you decide whether `Search` should be inside `ProductCatalogService` or its own microservice?',
-    answerMarkdown: `### Compare Their Workload Profiles
-| Dimension | Product Catalog | Search |
-|---|---|---|
-| **Traffic** | Low (admins editing items) | **50x–100x higher!** (every shopper types!) |
-| **Best Database** | PostgreSQL (strict ACID) | **Elasticsearch / OpenSearch** (full-text, filters, facets) |
-| **Availability impact** | Source of truth | Can degrade gently without losing product data |
+    answerMarkdown: `Look at their workload differences. **Catalog** handles low-volume admin writes requiring relational integrity (PostgreSQL). **Search** handles tens of times more traffic with typo tolerance, filters, and relevance ranking (Elasticsearch/OpenSearch).
 
-### Clean Architecture
-\`\`\`text
-[CatalogService (Postgres)] --(ProductUpdated)--> [Kafka] --> [SearchService (Elasticsearch)]
-\`\`\`
-When traffic spikes during a sale, you scale **only** \`SearchService\` pods and Elasticsearch shards!`,
-    codeSnippet: `// Source of truth: CatalogService (Postgres)
-// Fast read/search: SearchService (Elasticsearch, synced via Kafka events)`,
+Splitting them lets \`CatalogService\` stay the source of truth while \`SearchService\` consumes \`ProductUpdated\` events asynchronously and scales independently during peak browsing.`,
+    codeSnippet: `CatalogService (Postgres) --(ProductUpdated)--> Kafka -> SearchService (Elasticsearch)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'Scenario'],
   }),
@@ -702,24 +536,14 @@ When traffic spikes during a sale, you scale **only** \`SearchService\` pods and
     questionId: 'MS-SD-027',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Never run heavy 30-second reporting aggregations on your live checkout database!',
+    hint: 'Separate live OLTP transactions from heavy analytical OLAP scans.',
     mentalModel:
-      'Separate OLTP (fast live checkout writes) from OLAP (heavy multi-second analytics queries). Stream domain events via Kafka into a dedicated warehouse or analytical store owned by AnalyticsService so reporting never locks or slows live customer orders.',
+      'Move heavy analytical queries off the primary checkout DB. Publish events to Kafka into a dedicated analytical store (or read replica as an interim step) owned by AnalyticsService.',
     question: 'Scenario: Your `ReportingService` runs massive 30-second SQL aggregation queries directly against `OrderService`\'s primary Postgres DB and slows down live checkout! What decomposition fix solves this?',
-    answerMarkdown: `### Why This Kills Checkout
-A 30-second \`GROUP BY\` scan saturates **CPU, RAM, disk I/O, and Postgres buffer cache** — kicking hot checkout rows out of memory!
+    answerMarkdown: `Long-running \`GROUP BY\` aggregations saturate CPU, disk I/O, and memory buffers, starving live checkout queries.
 
-### Fix: Separate **OLTP** (Live) from **OLAP** (Analytics)
-\`\`\`text
-Live Checkout -> [OrderService (OLTP Postgres)]
-                          |
-                    (Kafka / CDC)
-                          v
-                 [AnalyticsService (OLAP: ClickHouse / BigQuery / Snowflake)]
-\`\`\`
-(Quick interim step before building a full warehouse: point \`ReportingService\` at a **dedicated Postgres Read Replica**!)`,
-    codeSnippet: `// Step 1 (Today):   Point ReportingService at a dedicated Read Replica
-// Step 2 (Scale):   Stream events via Kafka -> ClickHouse / BigQuery / Snowflake!`,
+Separate **OLTP** (live orders) from **OLAP** (analytics). As a quick fix, point \`ReportingService\` at a dedicated read replica. Long term, stream order events through Kafka into an analytical database (such as ClickHouse, BigQuery, or Snowflake) owned by \`AnalyticsService\`.`,
+    codeSnippet: `OrderService (OLTP Postgres) -> Kafka -> AnalyticsService (OLAP warehouse)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'Scenario'],
   }),
@@ -727,21 +551,14 @@ Live Checkout -> [OrderService (OLTP Postgres)]
     questionId: 'MS-SD-028',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Think about what happens the day UserService runs a Flyway migration renaming a column.',
+    hint: 'Any column rename in `users` can break two other services immediately.',
     mentalModel:
-      'Direct multi-service access to the users table creates invisible schema coupling—any migration can silently break AuthService and NotificationService in production. Give UserService exclusive DB credentials and expose public APIs or UserUpdated events instead.',
+      'Direct access to the users table creates hidden schema coupling and widens security risk. Restrict credentials strictly to UserService and share required fields through APIs or UserUpdated events.',
     question: 'Scenario: You discover `AuthService`, `UserService`, and `NotificationService` all directly query the `users` table in Postgres. What risk does this create?',
-    answerMarkdown: `### The Invisible Outage Waiting to Happen
-1. **Breaking migrations**: \`UserService\` renames \`phone -> mobile\` -> **both** \`Auth\` and \`Notifications\` crash at runtime!
-2. **Unclear ownership**: Who is allowed to write/index/archive rows?
-3. **Security blast radius**: If \`NotificationService\` is compromised, an attacker can read **password hashes** from \`users\`!
+    answerMarkdown: `All three services are silently coupled to the same schema. Renaming a column in \`UserService\` can break authentication and notifications at runtime without any compile-time warning. It also widens the security blast radius if a non-auth service can read password hashes.
 
-### Step-by-Step Untangling
-1. Create **separate DB credentials** so only \`UserService\` can access \`users\`.
-2. \`AuthService\` reads minimal credentials via \`UserService\` internal API (or owns its own \`auth_credentials\` table!).
-3. \`NotificationService\` stores only \`(userId, email, phone, prefs)\` synced via \`UserUpdated\` Kafka events!`,
-    codeSnippet: `-- Revoke direct cross-service table access!
-REVOKE ALL ON TABLE users FROM notification_svc_role;`,
+Give \`UserService\` exclusive database credentials. Let \`NotificationService\` store only \`(userId, email, phone, preferences)\` synced via \`UserUpdated\` events, and let \`AuthService\` use its own credentials table or an internal API.`,
+    codeSnippet: `REVOKE ALL ON TABLE users FROM notification_svc_role;`,
     codeLang: 'sql',
     tags: ['Microservices', 'Service Decomposition', 'Scenario'],
   }),
@@ -749,20 +566,14 @@ REVOKE ALL ON TABLE users FROM notification_svc_role;`,
     questionId: 'MS-SD-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Only services that touch raw card numbers fall inside expensive PCI-DSS audits.',
+    hint: 'Tokenize raw card details so other services never see sensitive numbers.',
     mentalModel:
-      'Extracting raw credit-card handling into a small, strictly hardened PaymentVaultService that issues opaque card tokens keeps every other microservice out of PCI-DSS audit scope—cutting compliance cost, risk, and deployment friction dramatically.',
+      'Isolating raw card handling inside a small PaymentVaultService that issues opaque card tokens keeps every other microservice out of PCI-DSS audit scope.',
     question: 'Scenario: A monolithic fintech app is preparing for PCI-DSS audit. How does decomposing `PaymentCardVault` drastically cut audit cost and scope?',
-    answerMarkdown: `### Without Isolation
-Every single developer laptop, log file, server, and CI pipeline touching the **entire monolith** falls inside expensive **PCI-DSS compliance scope**!
+    answerMarkdown: `Every system that touches raw card numbers (PAN/CVV) falls under expensive **PCI-DSS** compliance requirements.
 
-### With Tokenization Vault
-\`\`\`text
-[Frontend] --(card number)--> [PCI-Locked PaymentVaultService] --(returns token)--> "tok_9f82a"
-[Order / Billing / Refund] -> store & pass ONLY "tok_9f82a"  (ZERO raw card data!)
-\`\`\`
-Now **only 1 tiny, rarely changing service** undergoes strict PCI audits, encryption-at-rest hardening, and locked network access — while the other 20 services ship fast!`,
-    codeSnippet: `// All regular services see ONLY an opaque non-sensitive token:
+By moving card storage and tokenization into a single tiny, hardened \`PaymentVaultService\`, the rest of the platform passes only opaque non-sensitive tokens like \`tok_9f82a\`. That drastically shrinks audit scope, security risk, and deployment overhead across all other services.`,
+    codeSnippet: `// Other services handle only an opaque token, never raw card numbers
 public record ChargeRequest(Long orderId, String cardToken, BigDecimal amount) {}`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Decomposition', 'Scenario'],
@@ -771,19 +582,15 @@ public record ChargeRequest(Long orderId, String cardToken, BigDecimal amount) {
     questionId: 'MS-SD-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'High co-change rate across Git repos is a giant clue that boundaries were drawn wrong.',
+    hint: 'High co-change rate across repos signals a misplaced boundary.',
     mentalModel:
-      'An 80% co-change rate means those three repositories are strongly coupled around one hidden business concept. Re-examine the domain boundary and either merge them or extract the shared workflow into its own properly bounded service.',
+      'An 80% co-change rate indicates strong hidden coupling across those repositories. Review the domain boundary and either merge them or extract the shared workflow into its own clean service.',
     question: 'Scenario: You decomposed a system cleanly, yet **3 microservices** still make 80% of all their changes in the exact same pull requests every week. What does that tell you?',
-    answerMarkdown: `### The Real Truth: Git Doesn't Lie!
-Even if the architecture diagram looks pretty on slides, **80% co-change rate** proves you drew a **false boundary** — slicing right through the middle of a single cohesive capability!
+    answerMarkdown: `Frequent coordinated PRs across the same three repositories mean the service boundaries cut right through a cohesive business concept (**high temporal coupling**).
 
-### What to Do
-1. Inspect the last 20 coordinated PRs — *what single business rule keeps touching all 3?*
-2. **Option A**: If they're truly one concept, **merge them back** into 1 cohesive service (instant velocity boost!).
-3. **Option B**: If one shared rule is leaking across all 3, extract that missing **Bounded Context / domain event** so each service changes independently!`,
-    codeSnippet: `// Healthy microservices:  < 10% cross-service PRs per sprint
-// Wrong seam warning:      > 50% co-change rate across same 2-3 repos!`,
+Review the recent changes to find what ties them together. If they genuinely evolve as one unit, merge them back into a single service. If one shared concept is leaking across all three, extract that responsibility cleanly behind a clear API or event.`,
+    codeSnippet: `// Healthy signal: low cross-service PRs (< 10%)
+// Warning signal: same 2-3 repos edited together almost every sprint`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition', 'Scenario'],
   }),

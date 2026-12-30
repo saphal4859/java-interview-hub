@@ -1,7 +1,7 @@
 import type { Question } from '../types.js';
 
-const TS = '2026-12-30T12:45:00.000Z';
-const BATCH = 'MS-ISC-30-DEEP';
+const TS = '2026-12-30T13:05:00.000Z';
+const BATCH = 'MS-ISC-30-V3';
 const CONCEPT = 'microservices.architecture-and-communication.inter-service-communication';
 
 function q(
@@ -63,28 +63,18 @@ export const INTER_SERVICE_COMM_QUESTIONS: Question[] = [
     questionId: 'MS-ISC-001',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Split into two families: wait for an answer right now vs drop a message and move on.',
+    hint: 'Group them into synchronous request-reply vs asynchronous messaging.',
     mentalModel:
-      'Inter-service communication falls into synchronous request-reply (REST, gRPC, GraphQL) when you need an immediate answer, and asynchronous messaging (RabbitMQ/SQS queues or Kafka event streaming) when you want decoupling, buffering, and resilience.',
+      'Microservices communicate either synchronously (REST, gRPC, GraphQL) when the caller needs an immediate response, or asynchronously through queues and event brokers (SQS, RabbitMQ, Kafka) for loose coupling and background work.',
     question: 'What are the main ways two microservices can communicate with each other?',
-    answerMarkdown: `### 1. The Big Picture Diagram
-\`\`\`text
-1. SYNCHRONOUS (Caller waits for immediate answer)
-   ├── 🟢 REST / JSON over HTTP   (simplest, universal, human-readable)
-   ├── 🔵 gRPC / Protobuf HTTP/2  (ultra-fast binary, strict contract, streaming)
-   └── 🟣 GraphQL                 (client picks exact fields)
+    answerMarkdown: `Communication falls into two broad categories:
 
-2. ASYNCHRONOUS (Drop message in broker & move on!)
-   ├── 🟡 Message Queues (SQS / RabbitMQ)  (1 worker processes each command)
-   └── 🟠 Event Streams  (Apache Kafka)    (many groups consume & replay events!)
-\`\`\`
+- **Synchronous (caller waits for a reply):** REST/JSON over HTTP (simple, universal), gRPC/Protobuf (fast binary, strict contract, streaming), or GraphQL (flexible client queries).
+- **Asynchronous (via a broker):** Message queues like RabbitMQ/SQS (one worker handles a command) or event streaming like Kafka (multiple independent groups react to and replay events).
 
-### 2. Instant Decision Rule
-- Need the answer **right now** to respond to the user (e.g., check if card is valid)? -> **Sync (REST / gRPC)**.
-- Background work, spikes, or notifying multiple services (e.g., email, analytics, loyalty)? -> **Async (Kafka / SQS)**.`,
-    codeSnippet: `// Real checkout combines BOTH:
-// Sync:  stockClient.reserve(sku) + paymentClient.charge(card)
-// Async: kafka.publish(OrderConfirmedEvent) -> Email + Loyalty + Analytics!`,
+Real systems usually mix both: sync calls when the user needs an immediate answer (like checking stock or charging a card), and async events for side effects (emails, analytics, loyalty points).`,
+    codeSnippet: `// Sync:  check stock & charge card before returning checkout response
+// Async: publish OrderConfirmed -> Email, Loyalty, Analytics`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication', 'Foundation'],
   }),
@@ -92,20 +82,19 @@ export const INTER_SERVICE_COMM_QUESTIONS: Question[] = [
     questionId: 'MS-ISC-002',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'RestTemplate is legacy—Spring Boot 3.2 introduced a modern fluent blocking replacement.',
+    hint: 'RestClient replaces RestTemplate in Spring Boot 3.2+.',
     mentalModel:
-      'In Spring Boot 3.2+, use RestClient for modern synchronous calls (ideal with MVC and Java 21 Virtual Threads), WebClient for reactive/non-blocking fan-out, and @HttpExchange declarative interfaces to remove boilerplate. Avoid RestTemplate for new code.',
+      'Use RestClient for modern synchronous calls (great with MVC and Virtual Threads), WebClient for non-blocking reactive workloads, and @HttpExchange declarative interfaces to remove boilerplate. Avoid RestTemplate for new code.',
     question: 'In Spring Boot 3.2+, what are the 4 HTTP clients to call another microservice — and which should you pick?',
-    answerMarkdown: `### Complete Spring HTTP Client Guide
+    answerMarkdown: `| Client | Style | When to Use |
+|---|---|---|
+| **\`RestTemplate\`** | Blocking (legacy) | Maintenance mode only; avoid in new projects |
+| **\`RestClient\`** | Fluent blocking | Default choice for Spring MVC and Java 21 Virtual Threads |
+| **\`WebClient\`** | Non-blocking reactive | WebFlux apps, API gateways, parallel fan-out |
+| **\`@HttpExchange\` / OpenFeign** | Declarative interface | Cleanest option with minimal HTTP boilerplate |
 
-| Client | Style | Best For | Status |
-|---|---|---|---|
-| **\`RestTemplate\`** | Blocking (old API) | Legacy apps only | ⚠️ Maintenance mode |
-| **\`RestClient\`** | Modern fluent **blocking** | **Default choice** for Spring MVC & Java 21 Virtual Threads! | ✅ Recommended |
-| **\`WebClient\`** | Non-blocking **reactive** | WebFlux, gateways, parallel fan-out (\`Mono.zip\`) | ✅ Recommended |
-| **\`@HttpExchange\` / OpenFeign** | Declarative interface | Cleanest zero-boilerplate clients! | ✅ Recommended |`,
-    codeSnippet: `// Modern Spring Boot 3.2+ RestClient:
-UserDto user = restClient.get()
+For most new Spring Boot services, \`RestClient\` (optionally wrapped with \`@HttpExchange\`) is the cleanest choice.`,
+    codeSnippet: `UserDto user = restClient.get()
     .uri("http://user-service/users/{id}", id)
     .retrieve()
     .body(UserDto.class);`,
@@ -116,31 +105,17 @@ UserDto user = restClient.get()
     questionId: 'MS-ISC-003',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Just write a Java interface with annotations—Spring generates the HTTP call code for you!',
+    hint: 'Define an annotated interface; Spring builds the proxy implementation.',
     mentalModel:
-      'Spring Framework 6’s @HttpExchange lets you define a declarative Java interface for downstream HTTP APIs backed by RestClient or WebClient—giving you OpenFeign-style simplicity with zero extra Spring Cloud dependency.',
+      'Spring Framework 6’s @HttpExchange lets you declare downstream HTTP calls as a plain Java interface backed by RestClient or WebClient, removing the need for OpenFeign.',
     question: 'How does Spring\'s declarative `@HttpExchange` (HTTP Interface) replace OpenFeign?',
-    answerMarkdown: `### Write Only the Interface — Zero Boilerplate!
-Before, you needed \`spring-cloud-starter-openfeign\`. Now it's **built straight into Spring Framework 6 / Boot 3+**:
-1. Define a plain Java interface with \`@GetExchange\` / \`@PostExchange\`.
-2. Wire it once with \`HttpServiceProxyFactory\` backed by your \`RestClient\` (or \`WebClient\`)!
-3. Inject and call it like a normal Spring bean!`,
+    answerMarkdown: `Built directly into Spring Framework 6 / Boot 3+, \`@HttpExchange\` lets you declare external endpoints using annotations like \`@GetExchange\` and \`@PostExchange\` on a plain Java interface. You register it once with \`HttpServiceProxyFactory\` backed by \`RestClient\` or \`WebClient\`, eliminating the extra OpenFeign dependency while keeping code concise.`,
     codeSnippet: `interface InventoryClient {
     @GetExchange("/inventory/{sku}")
     StockDto checkStock(@PathVariable String sku);
 
     @PostExchange("/inventory/reserve")
     void reserve(@RequestBody ReserveRequest req);
-}
-
-// Wire once as a @Bean (zero OpenFeign dependency needed!):
-@Bean
-InventoryClient inventoryClient(RestClient.Builder builder) {
-    RestClient rc = builder.baseUrl("http://inventory-service").build();
-    return HttpServiceProxyFactory
-        .builderFor(RestClientAdapter.create(rc))
-        .build()
-        .createClient(InventoryClient.class);
 }`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication', 'Foundation'],
@@ -149,24 +124,18 @@ InventoryClient inventoryClient(RestClient.Builder builder) {
     questionId: 'MS-ISC-004',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'What happens to your 200 Tomcat threads if PaymentService silently stops responding?',
+    hint: 'Without timeouts, one hung dependency exhausts all caller threads.',
     mentalModel:
-      'Always set explicit connect and read timeouts on every remote HTTP client. Without them, a hung downstream service parks all caller threads indefinitely, triggering cascading outages across the entire platform.',
+      'Connect timeout caps TCP handshake wait; read timeout caps waiting for response bytes. Without explicit timeouts, a hung downstream service parks caller threads indefinitely and cascades into a full outage.',
     question: 'Why must you ALWAYS configure **connect timeout** and **read timeout** on every inter-service HTTP client?',
-    answerMarkdown: `### Two Different Timers (Know Both!)
-- **Connect Timeout** (e.g., **1–2s**): How long to wait to establish the TCP handshake (*"Is the server reachable?"*).
-- **Read Timeout** (e.g., **2–5s**): How long to wait for response bytes **after** connecting (*"Is the server stuck thinking?"*).
+    answerMarkdown: `Every remote HTTP client needs two separate timeouts:
+- **Connect timeout** (e.g., 1–2s): Maximum wait to open the TCP connection.
+- **Read timeout** (e.g., 2–5s): Maximum wait for the server to finish sending data after connecting.
 
-### What Happens If You Forget Them?
-Many HTTP clients default to **INFINITE read timeout**! One frozen dependency silently eats **every single thread** in your caller service until even \`/actuator/health\` stops answering!`,
+Many clients default to infinite timeouts. If a downstream service hangs, caller threads stay blocked forever until the entire service stops answering even health checks.`,
     codeSnippet: `SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 factory.setConnectTimeout(Duration.ofSeconds(2));
-factory.setReadTimeout(Duration.ofSeconds(4));
-
-RestClient client = RestClient.builder()
-    .baseUrl("http://payment-service")
-    .requestFactory(factory)
-    .build();`,
+factory.setReadTimeout(Duration.ofSeconds(4));`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication', 'Foundation'],
   }),
@@ -174,9 +143,9 @@ RestClient client = RestClient.builder()
     questionId: 'MS-ISC-005',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'Same fluent style as WebClient, but synchronous/blocking for MVC apps.',
+    hint: 'Fluent API like WebClient, but synchronous for Spring MVC.',
     mentalModel:
-      'RestClient is Spring Boot 3.2’s modern fluent blocking HTTP client replacing RestTemplate without pulling in reactive WebFlux.',
+      'RestClient is the modern fluent synchronous replacement for RestTemplate introduced in Spring Boot 3.2.',
     question: 'Which Spring HTTP client is the modern **fluent synchronous (blocking)** replacement for `RestTemplate` in Spring Boot 3.2+?',
     options: [
       { id: 'A', text: 'HttpClientLegacy' },
@@ -185,9 +154,9 @@ RestClient client = RestClient.builder()
       { id: 'D', text: 'WebSocketClient' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Correct Answer: **B — \`RestClient\`**
+    answerMarkdown: `**Correct answer: B — \`RestClient\`.**
 
-Pairs wonderfully with standard Spring MVC and **Java 21 Virtual Threads** — clean fluent syntax without reactive \`Mono\`/\`Flux\` complexity!`,
+It offers the clean fluent API of \`WebClient\` without requiring reactive \`Mono\`/\`Flux\` types, making it ideal for Spring MVC and Java 21 Virtual Threads.`,
     codeSnippet: `RestClient client = RestClient.create("http://order-service");`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication', 'MCQ'],
@@ -196,25 +165,19 @@ Pairs wonderfully with standard Spring MVC and **Java 21 Virtual Threads** — c
     questionId: 'MS-ISC-006',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: '404 means the item doesn’t exist—retrying it 3 times won’t make it appear!',
+    hint: 'Only retry transient failures like 503/504/timeouts—never 4xx errors.',
     mentalModel:
-      'Map 4xx responses directly to non-retryable domain exceptions because they represent caller or business errors. Map transient 5xx and timeout errors to retryable infrastructure exceptions eligible for backoff retries and circuit breakers.',
+      'Map 4xx responses to non-retryable domain exceptions so they neither retry nor trip circuit breakers. Map transient 5xx and timeout failures to retryable infrastructure exceptions.',
     question: 'How do you handle **4xx vs 5xx errors** cleanly when calling another microservice with `RestClient` / `WebClient`?',
-    answerMarkdown: `### Treat Client Errors & Server Errors Completely Differently!
-
-| Status Code | Meaning | Should Retry? | Should Trip Circuit Breaker? |
-|---|---|---|---|
-| **400 / 401 / 403 / 404 / 422** | Bad input / auth / not found | **❌ NO** | **❌ NO** |
-| **429** | Rate limited | **✅ YES** (honor \`Retry-After\`) | Optional |
-| **502 / 503 / 504 / Timeout** | Downstream outage/glitch | **✅ YES** (with jitter!) | **✅ YES** |`,
-    codeSnippet: `OrderDto order = restClient.get()
-    .uri("/orders/{id}", id)
-    .retrieve()
+    answerMarkdown: `Treat **4xx** and **5xx** differently:
+- **4xx (400, 401, 403, 404, 422):** Caller or business errors. Map them to specific domain exceptions, **do not retry**, and exclude them from circuit-breaker failure counts.
+- **5xx (502, 503, 504) and timeouts:** Transient infrastructure failures. Map them to retryable exceptions eligible for backoff retry and circuit breaking.`,
+    codeSnippet: `restClient.get().uri("/orders/{id}", id).retrieve()
     .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
-        throw new OrderNotFoundException(id);       // ❌ Never retry / never trip CB!
+        throw new OrderNotFoundException(id);       // no retry
     })
     .onStatus(HttpStatusCode::is5xxServerError, (req, res) -> {
-        throw new DownstreamUnavailableException(); // ✅ Retry + Circuit Breaker!
+        throw new DownstreamUnavailableException(); // retry + CB
     })
     .body(OrderDto.class);`,
     codeLang: 'java',
@@ -224,19 +187,16 @@ Pairs wonderfully with standard Spring MVC and **Java 21 Virtual Threads** — c
     questionId: 'MS-ISC-007',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Use a single client interceptor instead of manually copying headers on every call!',
+    hint: 'Centralize header forwarding in a client interceptor.',
     mentalModel:
-      'Register a request interceptor on your singleton RestClient/WebClient so every outgoing call automatically attaches tracing headers (traceparent / X-Correlation-Id) and auth tokens consistently.',
+      'Attach a request interceptor once on your shared RestClient or WebClient so outgoing calls automatically carry traceparent/X-Correlation-Id and auth tokens.',
     question: 'How do you propagate **Correlation IDs / Trace Context** and **Auth Tokens** across inter-service calls?',
-    answerMarkdown: `### Set It Once in an Interceptor!
-Never remember to paste \`.header("X-Correlation-Id", ...)\` into 40 different call sites! Put it in **one central \`ClientHttpRequestInterceptor\`** (or Spring Boot 3's auto-configured **Micrometer Tracing** \`ObservationRegistry\`!).`,
+    answerMarkdown: `Rather than manually adding headers at every call site, configure a single **client request interceptor** (or Spring Boot 3's auto-configured Micrometer Tracing \`ObservationRegistry\`). Every outgoing request then forwards \`traceparent\`, \`X-Correlation-Id\`, and \`Authorization\` consistently.`,
     codeSnippet: `RestClient client = RestClient.builder()
     .baseUrl("http://payment-service")
     .requestInterceptor((req, body, exec) -> {
         String traceId = MDC.get("traceId");
-        if (traceId != null) {
-            req.getHeaders().set("X-Correlation-Id", traceId);
-        }
+        if (traceId != null) req.getHeaders().set("X-Correlation-Id", traceId);
         return exec.execute(req, body);
     })
     .build();`,
@@ -247,16 +207,16 @@ Never remember to paste \`.header("X-Correlation-Id", ...)\` into 40 different c
     questionId: 'MS-ISC-008',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'How do two machines prove their identity to each other when no human is logged in?',
+    hint: 'Use OAuth2 client credentials, mTLS, or forwarded user JWTs.',
     mentalModel:
-      'Authenticate machine-to-machine calls with OAuth 2.0 Client Credentials for scoped JWT tokens, mTLS (often automated by a service mesh) for cryptographic transport identity, or forwarded short-lived user JWTs when acting on behalf of a user.',
+      'Secure machine-to-machine calls using OAuth 2.0 Client Credentials for scoped tokens, mTLS for cryptographic pod identity, or forwarded short-lived user JWTs when acting for a user.',
     question: 'How do you authenticate **service-to-service (machine-to-machine)** calls securely?',
-    answerMarkdown: `### 3 Proven Industry Standards
-1. **🔐 OAuth 2.0 Client Credentials Flow**: Service A authenticates with its own \`client_id + client_secret\` -> receives a short-lived JWT with scoped permissions (e.g., \`SCOPE_inventory.reserve\`).
-2. **🛡️ mTLS (Mutual TLS)**: Both pods present signed X.509 certificates automatically managed by **Istio / Linkerd**!
-3. **🎟️ Forwarded User JWT**: When Service A acts *on behalf of* Alice, forward Alice's verified Bearer JWT so Service B knows both who Alice is and her roles!`,
-    codeSnippet: `// Never hardcode static shared API keys in Git repos!
-// Use OAuth2 client_credentials (short-lived tokens) and/or mTLS!`,
+    answerMarkdown: `Avoid static shared API keys hardcoded in config. Three standard approaches are:
+- **OAuth 2.0 Client Credentials:** Service A exchanges its credentials for a short-lived JWT scoped to specific actions (e.g., \`inventory:reserve\`).
+- **mTLS (Mutual TLS):** Both services verify each other's X.509 certificates, typically rotated automatically by a service mesh like Istio or Linkerd.
+- **Forwarded user JWT:** Pass the user's verified token downstream when calling on their behalf.`,
+    codeSnippet: `// Machine-to-machine token scope example:
+// grant_type=client_credentials, scope="payment.charge"`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication'],
   }),
@@ -264,16 +224,16 @@ Never remember to paste \`.header("X-Correlation-Id", ...)\` into 40 different c
     questionId: 'MS-ISC-009',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Opening a fresh TCP + TLS handshake on every request wastes 30–100ms!',
+    hint: 'Reuse one singleton client so TCP/TLS connections stay open and pooled.',
     mentalModel:
-      'Reuse a singleton HTTP client backed by a connection pool so TCP and TLS connections stay warm—dropping call latency from tens of milliseconds to just a couple milliseconds and avoiding port exhaustion.',
+      'Creating an HTTP client per request wastes 30–100ms on repeated TCP/TLS handshakes and exhausts OS sockets. Reuse a singleton pooled client bean per downstream service.',
     question: 'What is **Connection Pooling** in HTTP clients, and why is creating a new `RestClient`/`HttpClient` per request a performance killer?',
-    answerMarkdown: `### Keep Connections Warm!
-- **New client per request**: Opens TCP + TLS handshake every call (**30–100ms wasted**!) and exhausts ephemeral OS sockets (\`TIME_WAIT\`) under load!
-- **Singleton pooled client** (Apache HttpClient 5 / Reactor Netty): Reuses already-open TLS connections (**~2ms**)!`,
-    codeSnippet: `// ✅ Define ONE singleton @Bean per downstream service:
+    answerMarkdown: `Opening a fresh TCP and TLS connection for every request wastes tens of milliseconds and leaves thousands of sockets stuck in \`TIME_WAIT\` under load.
+
+Defining **one singleton \`@Bean\`** client backed by a connection pool (such as Apache HttpClient 5 or Reactor Netty) keeps connections warm and cuts per-call overhead down to a couple of milliseconds.`,
+    codeSnippet: `// Singleton bean reused across requests (do NOT instantiate inside controllers)
 @Bean
-RestClient userServiceClient(RestClient.Builder builder) {
+RestClient userClient(RestClient.Builder builder) {
     return builder.baseUrl("http://user-service").build();
 }`,
     codeLang: 'java',
@@ -283,20 +243,15 @@ RestClient userServiceClient(RestClient.Builder builder) {
     questionId: 'MS-ISC-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Multiply availability across chained sync services: 0.999 × 0.999 × 0.999...',
+    hint: 'Chained synchronous calls multiply outage probabilities.',
     mentalModel:
-      'Synchronous chains multiply outage probabilities—five 99.9% services in series drop total uptime to 99.5% (~43 hours downtime/year). Break temporal coupling by moving non-critical side effects to async messaging.',
+      'Five synchronous 99.9% services in a chain reduce combined uptime to ~99.5%. Move non-critical side effects like emails and loyalty updates onto async messaging.',
     question: 'How do you avoid **Temporal Coupling** in inter-service communication?',
-    answerMarkdown: `### The Brutal Availability Math!
-\`\`\`text
-1 service  @ 99.9% = 99.9%  ( 8.7 hrs downtime/year)
-3 sync     @ 99.9% = 99.7%  (26.2 hrs downtime/year)
-5 sync     @ 99.9% = 99.5%  (43.8 hrs downtime/year!) 💥
-\`\`\`
-### Fix
-Keep **only truly mandatory checks** synchronous, and push side effects (\`Email\`, \`Loyalty\`, \`Invoice\`, \`Analytics\`) onto **Kafka / SQS**!`,
-    codeSnippet: `// Sync critical path:  ReserveStock + ChargePayment
-// Async side effects:  Email + SMS + Loyalty + Analytics + PDF Invoice!`,
+    answerMarkdown: `**Temporal coupling** means both caller and receiver must be online at the exact same moment. In a synchronous chain, overall availability multiplies down: five services at \`99.9%\` uptime yield \`0.999^5 = 99.5%\` (roughly 43 hours of downtime per year).
+
+Keep only strictly required steps synchronous, and move non-critical work—emails, invoices, loyalty points, analytics—onto async brokers like Kafka or SQS.`,
+    codeSnippet: `// Critical path (sync):  ReserveStock + ChargePayment
+// Side effects (async):   Email + Loyalty + Analytics`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication'],
   }),
@@ -304,14 +259,13 @@ Keep **only truly mandatory checks** synchronous, and push side effects (\`Email
     questionId: 'MS-ISC-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Ignore extra JSON fields you don’t care about so providers can evolve freely!',
+    hint: 'Ignore unknown JSON fields so upstream services can add fields safely.',
     mentalModel:
-      'The Tolerant Reader pattern (Postel’s Law) configures consumers to ignore unknown JSON fields—so upstream services can safely add new optional fields without breaking existing clients.',
+      'The Tolerant Reader pattern ignores unexpected JSON fields so providers can add optional fields without breaking existing consumers.',
     question: 'What is **Tolerant Reader** (Postel\'s Law) in inter-service JSON communication?',
-    answerMarkdown: `### Don't Crash Over a Brand-New Field!
-> *"Be conservative in what you send, and liberal in what you accept."*
+    answerMarkdown: `**Tolerant Reader** follows Postel's Law: *"Be conservative in what you send, and liberal in what you accept."*
 
-When \`UserService\` adds \`"loyaltyTier": "GOLD"\` to its JSON response, \`OrderService\` shouldn't crash just because it doesn't know \`loyaltyTier\` yet! Always configure \`FAIL_ON_UNKNOWN_PROPERTIES = false\`.`,
+Configure Jackson with \`FAIL_ON_UNKNOWN_PROPERTIES = false\` (the Spring Boot default) or \`@JsonIgnoreProperties(ignoreUnknown = true)\`. When an upstream service adds a new field like \`loyaltyTier\`, older consumers simply ignore it instead of crashing.`,
     codeSnippet: `@JsonIgnoreProperties(ignoreUnknown = true)
 public record UserDto(Long id, String name, String email) {}`,
     codeLang: 'java',
@@ -321,16 +275,12 @@ public record UserDto(Long id, String name, String email) {}`,
     questionId: 'MS-ISC-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Always bound response sizes with pagination or batch endpoints!',
+    hint: 'Bound response sizes with pagination and compress large payloads.',
     mentalModel:
-      'Paginate list endpoints, use batch lookup APIs instead of per-item loops, and enable HTTP compression or binary gRPC for large payloads so no single call saturates network or JVM memory.',
+      'Always paginate list endpoints, batch ID lookups, and use compression or binary gRPC for large payloads so no single call overwhelms memory or bandwidth.',
     question: 'What is **Payload Compression** and **Pagination** in inter-service APIs?',
-    answerMarkdown: `### Never Ship Unbounded Lists Over HTTP!
-- Always paginate: \`GET /orders?page=0&size=50\` (cap max \`size\`, e.g., \`100\`!).
-- Enable gzip/brotli for big JSON responses.
-- For high-frequency numeric/internal payloads, switch to **gRPC/Protobuf** (3–10x smaller!).`,
-    codeSnippet: `// Enforce safe server-side page caps:
-int safeSize = Math.min(requestedSize, 100);`,
+    answerMarkdown: `Returning tens of thousands of rows in a single JSON response wastes memory, spikes GC, and slows networks. Always enforce bounded pagination (for example, capping \`size\` at 100), expose batch lookup endpoints instead of loops, and enable gzip/brotli compression—or use gRPC/Protobuf for large, frequent internal payloads.`,
+    codeSnippet: `int safeSize = Math.min(requestedSize, 100); // prevent unbounded responses`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication'],
   }),
@@ -338,19 +288,16 @@ int safeSize = Math.min(requestedSize, 100);`,
     questionId: 'MS-ISC-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Just like DB N+1, except every extra iteration crosses the NETWORK!',
+    hint: 'Fetching 50 items and making 50 separate HTTP calls in a loop.',
     mentalModel:
-      'HTTP N+1 happens when a service fetches N items and then makes N separate HTTP calls in a loop for related details. Eliminate it with a batch endpoint (POST /users/batch), local caching, or an event-synced read projection.',
+      'HTTP N+1 occurs when a loop makes one network call per parent record. Solve it with a batch endpoint (POST /users/batch) or a local event-synced read projection.',
     question: 'What is the **HTTP N+1** anti-pattern between microservices?',
-    answerMarkdown: `### Even Worse Than Database N+1!
-- Fetching 50 orders (**1 HTTP call**) + calling \`GET /users/{id}\` **50 times** inside a loop = **51 network hops**!
-- Fix: Add a **batch endpoint** (\`POST /users/batch\`) returning a map for all 50 IDs in **1 single HTTP call**!`,
-    codeSnippet: `// ❌ HTTP N+1: 50 calls!
-orders.forEach(o -> userClient.getUser(o.getUserId()));
+    answerMarkdown: `**HTTP N+1** happens when a service fetches N records (1 call) and then calls another service inside a loop N times to enrich each item. With network latency, this is even slower than database N+1.
 
-// ✅ Batch: 1 single HTTP call!
-Set<Long> ids = orders.stream().map(Order::getUserId).collect(Collectors.toSet());
-Map<Long, UserDto> users = userClient.getUsersBatch(ids);`,
+Replace the loop with a **batch endpoint** (such as \`POST /users/batch\`) to fetch all 50 users in a single call—or store a small event-synced projection locally.`,
+    codeSnippet: `// Instead of 50 calls inside a loop:
+Set<Long> userIds = orders.stream().map(Order::getUserId).collect(Collectors.toSet());
+Map<Long, UserDto> users = userClient.getUsersBatch(userIds); // 1 call`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication'],
   }),
@@ -358,18 +305,14 @@ Map<Long, UserDto> users = userClient.getUsersBatch(ids);`,
     questionId: 'MS-ISC-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Pass the remaining time budget downstream so nobody wastes work after the caller gave up!',
+    hint: 'Forward the remaining timeout budget so downstream aborts wasted work.',
     mentalModel:
-      'Deadline propagation passes the caller’s remaining time budget across service hops (natively in gRPC, or via headers in HTTP). If an upstream hop already spent most of the budget, downstream services abort quickly instead of doing wasted work.',
+      'Deadline propagation passes the caller’s remaining time budget across hops (natively in gRPC, or via headers in HTTP) so downstream services cancel work if the caller has already timed out.',
     question: 'What is **Deadline Propagation** across a chain of microservices?',
-    answerMarkdown: `### Don't Cook Food After the Customer Already Walked Out!
-\`\`\`text
-Gateway (2000ms budget)
-  -> Order (spends 1200ms, passes 800ms remaining!)
-       -> Payment (sets timeout = 800ms, NOT 5000ms!)
-\`\`\`
-Without deadline propagation, \`Payment\` happily runs a 4-second DB query long after the customer already got \`504 Gateway Timeout\`!`,
-    codeSnippet: `// gRPC propagates deadlines natively!
+    answerMarkdown: `Suppose the API Gateway gives a request **2 seconds** total. If \`OrderService\` spends 1.2s and then calls \`PaymentService\` with a default 5s timeout, \`PaymentService\` keeps doing work long after the user received a \`504\`.
+
+**Deadline propagation** passes the remaining budget (**0.8s**) downstream—built natively into gRPC and passed via headers in HTTP—so downstream stops early when no time remains.`,
+    codeSnippet: `// gRPC propagates deadlines automatically
 stub.withDeadlineAfter(800, TimeUnit.MILLISECONDS).charge(req);`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication'],
@@ -378,18 +321,15 @@ stub.withDeadlineAfter(800, TimeUnit.MILLISECONDS).charge(req);`,
     questionId: 'MS-ISC-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'One-way server push = SSE; two-way chat = WebSockets.',
+    hint: 'SSE is one-way over HTTP; WebSockets are bidirectional.',
     mentalModel:
-      'Use Server-Sent Events (SSE) for simple one-way live updates from server to browser (like order tracking or AI streaming) over standard HTTP. Use WebSockets when you need true bidirectional low-latency messaging like chat or multiplayer games.',
+      'Use SSE for simple one-way live updates from server to client over HTTP. Use WebSockets only when you need true two-way real-time messaging such as chat or games.',
     question: 'How do **WebSockets** and **Server-Sent Events (SSE)** fit into inter-service / client communication?',
-    answerMarkdown: `### Easy Selection Table
-| Feature | **SSE** | **WebSockets** |
-|---|---|---|
-| **Direction** | **1-way** (Server → Browser) | **2-way** (Full-duplex) |
-| **Protocol** | Standard HTTP/HTTPS | Upgraded TCP (\`ws://\`) |
-| **Auto-reconnect?** | **Built-in!** | Must write manually |
-| **Best for** | Live order status, dashboards, LLM streaming | Chat, games, collaborative docs |`,
-    codeSnippet: `// Simple 1-way live feed -> SSE (far less ops pain than WebSockets!)`,
+    answerMarkdown: `Both push live updates to clients without polling:
+- **SSE (Server-Sent Events):** One-way (server → browser) over plain HTTP, with automatic reconnect built into browsers. Ideal for order tracking, notifications, and AI streaming.
+- **WebSockets:** Full-duplex two-way TCP connections. Best for chat apps, live collaboration, and multiplayer games.`,
+    codeSnippet: `// One-way status updates -> SSE
+// Two-way chat           -> WebSocket`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication'],
   }),
@@ -397,15 +337,15 @@ stub.withDeadlineAfter(800, TimeUnit.MILLISECONDS).charge(req);`,
     questionId: 'MS-ISC-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Orchestration has a conductor; choreography lets each dancer react to music.',
+    hint: 'Central coordinator vs decentralized event reactions.',
     mentalModel:
-      'Orchestration puts a central coordinator in charge of directing each step, making complex workflows easy to observe and debug. Choreography decouples services through events with no central boss—ideal for simple fan-outs of 2–3 steps.',
+      'Orchestration uses a central coordinator to drive steps explicitly—easier to trace for complex flows. Choreography lets services react independently to events—simpler for small 2–3 step flows.',
     question: 'What is **Orchestration** vs **Choreography** in inter-service workflows?',
-    answerMarkdown: `### Orchestra Conductor vs Dance Floor
-- **🎼 Orchestration**: One boss (\`CheckoutOrchestrator\`) tells Payment -> Inventory -> Shipping what to do step by step. Easy to see where Order #42 is stuck!
-- **💃 Choreography**: No boss — Order emits \`OrderPlaced\`, Payment reacts and emits \`Paid\`, Shipping reacts! Super decoupled for small flows, messy when 10 services chain together!`,
-    codeSnippet: `Orchestration: [OrderSaga] -> calls Payment -> calls Stock -> calls Shipping
-Choreography:  Order --OrderPlaced--> Payment --Paid--> Shipping`,
+    answerMarkdown: `In **orchestration**, a central coordinator (like \`OrderSaga\`) explicitly calls each step in sequence. It is easier to understand, retry, and monitor for complex multi-step flows.
+
+In **choreography**, there is no central boss—each service listens for domain events and emits the next one. It keeps services loosely coupled and works well for simple 2–3 step flows, though large chains become hard to trace.`,
+    codeSnippet: `Orchestration: [OrderSaga] -> Payment -> Inventory -> Shipping
+Choreography:  OrderPlaced -> Payment -> Paid -> Shipping`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication'],
   }),
@@ -413,15 +353,12 @@ Choreography:  Order --OrderPlaced--> Payment --Paid--> Shipping`,
     questionId: 'MS-ISC-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Consumers publish what JSON they expect; providers verify it automatically on every PR!',
+    hint: 'Consumers publish expected response shapes; providers verify them in CI.',
     mentalModel:
-      'Consumer-driven contract testing (like Pact or Spring Cloud Contract) lets consumers define the exact API fields they depend on and runs those expectations automatically inside the provider’s CI build—catching breaking changes fast without spinning up 20 services.',
+      'Consumer-driven contract testing (Pact or Spring Cloud Contract) verifies API compatibility between services during CI without spinning up the full system.',
     question: 'What is **Consumer-Driven Contract Testing** (Pact / Spring Cloud Contract)?',
-    answerMarkdown: `### Catch Breaking API Changes in Seconds!
-1. Consumer (\`OrderService\`) writes a tiny test: *"I expect \`GET /users/1\` to return \`id\` (number) and \`email\` (string)."*
-2. Pact uploads that JSON **contract** to a Pact Broker.
-3. Provider (\`UserService\`) automatically verifies **every consumer's contract** on every PR — blocking merges if anyone renames \`email\`!`,
-    codeSnippet: `// Zero staging bottlenecks — verifies compatibility right inside unit-test speed CI!`,
+    answerMarkdown: `The consumer service writes a small contract describing the exact request it sends and the JSON fields it needs back. That contract is verified automatically inside the **provider's CI pipeline**, catching renamed or removed fields immediately before deployment—without needing a full multi-service staging environment.`,
+    codeSnippet: `// Consumer defines expected fields -> Provider runs verification on every PR`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication'],
   }),
@@ -429,14 +366,12 @@ Choreography:  Order --OrderPlaced--> Payment --Paid--> Shipping`,
     questionId: 'MS-ISC-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Never treat a shared database as a communication shortcut!',
+    hint: 'Treat shared database communication as an anti-pattern.',
     mentalModel:
-      'Two microservices should never communicate through a shared database in a target architecture. It creates hidden schema coupling, lock contention, and lockstep deployments—only acceptable temporarily during a Strangler Fig migration.',
+      'Never use a shared database for ongoing service-to-service communication. It introduces hidden schema coupling, lock contention, and lockstep deploys—only use it briefly during migrations if unavoidable.',
     question: 'When should two services communicate over **Shared Database**? (Trick interview question!)',
-    answerMarkdown: `### Answer: **Never (Except Temporary Migration Bridges)!**
-Sharing tables destroys independent deployment, leaks internal schemas, and lets one team's heavy query lock another team's checkout table! Always communicate via **APIs** or **Domain Events**.`,
-    codeSnippet: `// Communication channels:
-// ✅ REST / gRPC (sync) | ✅ Kafka / SQS (async) | ❌ Shared SQL tables`,
+    answerMarkdown: `In a target microservices architecture, **never**. Using shared tables as an integration channel couples schemas, breaks independent deployments, and spreads lock contention across teams. Use APIs or events instead; shared access is only a short-lived compromise during a legacy migration.`,
+    codeSnippet: `// Integrate via APIs or events, not shared database tables`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication'],
   }),
@@ -444,16 +379,15 @@ Sharing tables destroys independent deployment, leaks internal schemas, and lets
     questionId: 'MS-ISC-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Independent calls don’t need to wait in a single-file line!',
+    hint: 'Run independent calls concurrently so total time is max instead of sum.',
     mentalModel:
-      'Executing independent inter-service calls concurrently with WebClient Mono.zip or CompletableFuture/Virtual Threads cuts total latency from the sum of all calls to roughly the single slowest call.',
+      'Using WebClient Mono.zip (or CompletableFuture/Virtual Threads) runs independent downstream calls in parallel, cutting total latency from the sum of calls to roughly the slowest single call.',
     question: 'How does **Spring `WebClient` parallel fan-out** (`Mono.zip`) reduce latency?',
-    answerMarkdown: `### Sequential vs Parallel Latency
-- Sequential: \`100ms + 120ms + 80ms = 300ms\`
-- Parallel (\`Mono.zip\`): \`max(100ms, 120ms, 80ms) = ~120ms\` (**2.5x faster!**)`,
-    codeSnippet: `Mono<UserDto> user = webClient.get().uri("/users/{id}", id).retrieve().bodyToMono(UserDto.class);
-Mono<List<OrderDto>> orders = webClient.get().uri("/orders?u={id}", id).retrieve()
-    .bodyToFlux(OrderDto.class).collectList();
+    answerMarkdown: `Calling three independent services sequentially takes \`t1 + t2 + t3\` (for example, 300 ms). Launching them concurrently with \`Mono.zip\` waits for all three together, dropping latency to roughly \`max(t1, t2, t3)\` (around 120 ms).`,
+    codeSnippet: `Mono<UserDto> user = webClient.get().uri("/users/{id}", id)
+    .retrieve().bodyToMono(UserDto.class);
+Mono<List<OrderDto>> orders = webClient.get().uri("/orders?u={id}", id)
+    .retrieve().bodyToFlux(OrderDto.class).collectList();
 
 ProfileDto profile = Mono.zip(user, orders, ProfileDto::new).block();`,
     codeLang: 'java',
@@ -463,9 +397,9 @@ ProfileDto profile = Mono.zip(user, orders, ProfileDto::new).block();`,
     questionId: 'MS-ISC-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'Replace 50 individual calls with 1 bulk call (or 0 calls with a local copy!).',
+    hint: 'Collapse 50 round trips into 1 call (or 0 with a local projection).',
     mentalModel:
-      'A batch endpoint (POST /users/batch) or an event-synced local read projection collapses 50 sequential network round trips into 1 or 0 calls, eliminating the HTTP N+1 bottleneck.',
+      'A batch endpoint or local event-synced read projection eliminates HTTP N+1 round trips.',
     question: 'Which approach eliminates the **HTTP N+1** problem when fetching details for 50 orders from `UserService`?',
     options: [
       { id: 'A', text: 'Call GET /users/{id} inside a parallelStream() loop' },
@@ -474,10 +408,10 @@ ProfileDto profile = Mono.zip(user, orders, ProfileDto::new).block();`,
       { id: 'D', text: 'Use RestTemplate instead of WebClient' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Correct Answer: **B**
+    answerMarkdown: `**Correct answer: B.**
 
-\`parallelStream()\` still hammers \`UserService\` with 50 separate HTTP requests! Batching (or keeping a minimal local projection) collapses all 50 calls into **1** (or **0**)!`,
-    codeSnippet: `// 50 HTTP calls -> 1 POST /users/batch!`,
+Using \`parallelStream()\` still fires 50 separate HTTP requests at \`UserService\`. A batch endpoint reduces all 50 calls to one round trip, and a local projection removes the runtime network call altogether.`,
+    codeSnippet: `// 50 calls -> 1 POST /users/batch`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication', 'MCQ'],
   }),
@@ -485,23 +419,15 @@ ProfileDto profile = Mono.zip(user, orders, ProfileDto::new).block();`,
     questionId: 'MS-ISC-021',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Does a customer need loyalty points credited at the exact millisecond they click Pay?',
+    hint: 'Decouple non-critical side effects from the checkout path.',
     mentalModel:
-      'Split the critical synchronous checkout path (inventory reservation and payment charge) from non-critical side effects (notifications and loyalty points). Emit OrderConfirmed asynchronously so checkout stays up even if LoyaltyService is completely down.',
+      'Keep inventory reservation and payment charging synchronous, and move notifications and loyalty updates to async Kafka/SQS events so checkout stays available even when LoyaltyService is down.',
     question: 'Scenario: `OrderService` calls `InventoryService`, `PaymentService`, `NotificationService`, and `LoyaltyService` **synchronously**. When `LoyaltyService` crashes, **NO customer can place an order!** Fix the design.',
-    answerMarkdown: `### Diagnosis: Unnecessary Critical-Path Coupling
-If \`LoyaltyService\` goes down for 20 minutes, your company loses **100% of sales** — just because of bonus points!
+    answerMarkdown: `Only steps that must succeed before confirming an order belong on the synchronous path—here, **Inventory** and **Payment**.
 
-### Clean Decoupled Design
-\`\`\`text
-Checkout -> [SYNC: Inventory.reserve + Payment.charge] -> Commit Order (200 OK!)
-                                                              |
-                                                    (Outbox -> Kafka: OrderConfirmed)
-                                                      ├── LoyaltyService      (async!)
-                                                      └── NotificationService (async!)
-\`\`\`
-Now \`LoyaltyService\` can restart for 2 hours and **customers still buy happily** — points catch up automatically when it returns!`,
-    codeSnippet: `// Rule: Only put steps on the SYNC path that would CANCEL the order if unavailable!`,
+Publish an \`OrderConfirmed\` event asynchronously (ideally via the Outbox pattern) to Kafka or SQS. \`NotificationService\` and \`LoyaltyService\` consume it in the background, so checkout keeps working normally even if either service is temporarily down.`,
+    codeSnippet: `Sync:  ReserveStock + ChargePayment -> Save Order
+Async: OrderConfirmed -> Kafka -> LoyaltyService & NotificationService`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
   }),
@@ -509,18 +435,16 @@ Now \`LoyaltyService\` can restart for 2 hours and **customers still buy happily
     questionId: 'MS-ISC-022',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Creating an HTTP client inside every request throws away the connection pool!',
+    hint: 'Creating a client per request disables connection pooling.',
     mentalModel:
-      'Instantiating RestTemplate inside a hot endpoint bypasses connection pooling, forcing repeated TCP/TLS handshakes and exhausting OS sockets. Register a single pooled @Bean RestClient or WebClient per downstream service.',
+      'Define a single pooled RestClient or WebClient @Bean per downstream service instead of instantiating RestTemplate inside the controller method.',
     question: 'Scenario: A developer writes `new RestTemplate()` inside a hot `@GetMapping` endpoint. Under load, the service opens thousands of sockets in `TIME_WAIT` and slows to a crawl! Why?',
-    answerMarkdown: `### Why It Crashes Under Load
-Every call creates a **brand-new TCP connection + TLS handshake**, does 1 request, and throws it away -> thousands of stuck \`TIME_WAIT\` sockets + 50–100ms wasted latency!
+    answerMarkdown: `Instantiating an HTTP client per request bypasses connection pooling, forcing a new TCP and TLS handshake on every call and exhausting ephemeral ports in \`TIME_WAIT\`.
 
-### Fix
-Declare **ONE singleton \`@Bean RestClient\`** (backed by Apache HttpClient 5 connection pool) and inject it via constructor!`,
+Create one singleton \`@Bean RestClient\` (or \`WebClient\`) backed by a connection pool and inject it via the constructor.`,
     codeSnippet: `@Bean
 RestClient paymentClient(RestClient.Builder builder) {
-    return builder.baseUrl("http://payment-service").build(); // pooled singleton!
+    return builder.baseUrl("http://payment-service").build();
 }`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
@@ -529,15 +453,11 @@ RestClient paymentClient(RestClient.Builder builder) {
     questionId: 'MS-ISC-023',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Will sending the exact same invalid JSON 3 more times suddenly make it valid?',
+    hint: 'A 400 error will fail identically on every retry.',
     mentalModel:
-      '400 Bad Request is a permanent client error—retrying it wastes CPU, increases latency, and creates noisy alerts. Configure retries strictly for transient failures like 502, 503, 504, 429, and network timeouts.',
+      '400 Bad Request is a permanent client error and should never be retried. Restrict retries to transient failures such as timeouts, 429, 502, 503, and 504.',
     question: 'Scenario: `OrderService` retries a `400 Bad Request` response from `PaymentService` 3 times with backoff — wasting CPU and spamming alerts. What is wrong?',
-    answerMarkdown: `### Permanent vs Transient Failures
-- **❌ Permanent (NEVER retry)**: \`400\`, \`401\`, \`403\`, \`404\`, \`422\`.
-- **✅ Transient (OK to retry)**: \`429\`, \`502\`, \`503\`, \`504\`, \`ConnectTimeout\`, \`SocketTimeout\`.
-
-Fix by mapping 4xx responses to a non-retryable exception and excluding it from \`@Retry\`!`,
+    answerMarkdown: `Sending the same invalid payload again will never succeed. Retries should run **only** for transient errors (\`429\`, \`502\`, \`503\`, \`504\`, connection/read timeouts). Map 4xx responses to a non-retryable exception and list it under \`ignoreExceptions\`.`,
     codeSnippet: `ignoreExceptions: [com.app.BadRequestException, com.app.NotFoundException]`,
     codeLang: 'yaml',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
@@ -546,20 +466,14 @@ Fix by mapping 4xx responses to a non-retryable exception and excluding it from 
     questionId: 'MS-ISC-024',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'All 200 Tomcat worker threads parked waiting forever on PricingService!',
+    hint: 'Missing read timeouts allowed all Tomcat threads to park on PricingService.',
     mentalModel:
-      'Missing read timeouts allowed every Tomcat thread to hang on PricingService, starving completely unrelated endpoints including /health. Pair explicit short timeouts with a Circuit Breaker and Bulkhead to contain blast radius.',
+      'Add explicit short connect/read timeouts, a Circuit Breaker, and a Bulkhead so a slow PricingService cannot exhaust all caller threads and freeze unrelated endpoints like /health.',
     question: 'Scenario: `OrderService` returns 200ms normally, then one day `PricingService` hangs for 60 seconds — and **every single endpoint in `OrderService` (even `/health`!) freezes!** Why?',
-    answerMarkdown: `### Anatomy of a Thread-Pool Starvation Outage
-1. \`PricingService\` hangs (no error returned — just silence!).
-2. \`OrderService\` has no read timeout -> threads 1, 2, 3, ..., **200** all block waiting!
-3. Now \`GET /orders/{id}\` and even \`GET /actuator/health\` can't get a thread -> K8s kills the pod!
+    answerMarkdown: `Without a read timeout, every incoming request calling \`PricingService\` parked a Tomcat thread waiting for a reply. Once the thread pool filled up, completely unrelated endpoints—including \`/health\`—could not acquire a thread.
 
-### 3-Layer Defense
-1. **Short read timeout** (e.g., 2s) — never wait 60s!
-2. **Circuit Breaker** — trip OPEN after failures/slow calls!
-3. **Bulkhead** — cap max concurrent calls to \`PricingService\` (e.g., 20) so 180 threads remain free for everything else!`,
-    codeSnippet: `// Timeout + Circuit Breaker + Bulkhead = true fault isolation!`,
+Combine three safeguards: short **timeouts** (e.g., 2s), a **Circuit Breaker** to fail fast during outages, and a **Bulkhead** to cap max concurrent calls to \`PricingService\`.`,
+    codeSnippet: `// Timeout (2s) + Circuit Breaker + Bulkhead = thread pool stays healthy`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
   }),
@@ -567,12 +481,11 @@ Fix by mapping 4xx responses to a non-retryable exception and excluding it from 
     questionId: 'MS-ISC-025',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Follow Postel’s Law in Jackson!',
+    hint: 'Ignore unknown fields in JSON deserialization.',
     mentalModel:
-      'OrderService broke the Tolerant Reader rule. Configure Jackson FAIL_ON_UNKNOWN_PROPERTIES=false (or @JsonIgnoreProperties(ignoreUnknown = true)) so additive upstream JSON fields never crash existing consumers.',
+      'Disable Jackson’s FAIL_ON_UNKNOWN_PROPERTIES (Tolerant Reader pattern) so additive fields from upstream services never crash consumers.',
     question: 'Scenario: `UserService` adds a new optional JSON field `"tier": "GOLD"` to `GET /users/{id}`, and `OrderService` crashes with `UnrecognizedPropertyException`. How do you fix it?',
-    answerMarkdown: `### Fix in 3 Lines of YAML!
-Enable Jackson's Tolerant Reader setting so unknown fields are ignored cleanly everywhere!`,
+    answerMarkdown: `Configure Jackson to ignore unrecognized properties (the **Tolerant Reader** pattern). Upstream services can then add optional fields freely without breaking older consumers.`,
     codeSnippet: `spring:
   jackson:
     deserialization:
@@ -584,14 +497,12 @@ Enable Jackson's Tolerant Reader setting so unknown fields are ignored cleanly e
     questionId: 'MS-ISC-026',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Collapse 100 individual calls into 1 bulk call!',
+    hint: 'Replace the loop of 100 GET calls with one batch POST call.',
     mentalModel:
-      'Replace the 100-iteration loop of GET /products/{id} with a single POST /products/batch request taking all 100 IDs, slashing latency from ~400ms to ~15–20ms.',
+      'Expose a batch endpoint (POST /products/batch) accepting all 100 IDs at once, cutting latency from roughly 400ms down to ~15–20ms.',
     question: 'Scenario: An internal service call takes 400ms solely because it fetches 100 `Product` details one by one in a `for` loop. How fast can you make it?',
-    answerMarkdown: `### ~20x Faster With One Batch Call!
-\`100 calls × 4ms RTT = 400ms\` -> **1 \`POST /products/batch\` call = ~15–20ms!**
-(Even faster: cache hot product metadata in Redis!)`,
-    codeSnippet: `POST /products/batch  { "ids": [1, 2, 3, ..., 100] }`,
+    answerMarkdown: `Replace the 100 sequential \`GET /products/{id}\` calls with a single \`POST /products/batch\` call passing the full ID list. Collapsing 100 network round trips into 1 typically drops latency from ~400 ms to roughly **15–20 ms** (and Redis caching can make it faster still).`,
+    codeSnippet: `POST /products/batch  { "ids": [1, 2, 3, "...", 100] }`,
     codeLang: 'json',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
   }),
@@ -599,19 +510,13 @@ Enable Jackson's Tolerant Reader setting so unknown fields are ignored cleanly e
     questionId: 'MS-ISC-027',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Spin up a fake HTTP server right inside your JUnit test that can simulate 503s and 5s delays!',
+    hint: 'Use a lightweight local HTTP stub server that can inject delays and 503s.',
     mentalModel:
-      'Use WireMock inside integration tests to stub downstream HTTP status codes, JSON responses, and artificial latency delays—proving that timeouts, retries, and circuit breakers behave correctly without running the real downstream service.',
+      'Use WireMock in integration tests to simulate 503 responses, timeouts, and malformed payloads without starting the real PaymentService.',
     question: 'Scenario: How do you test `OrderService`\'s `PaymentClient` error handling (timeouts, 503, malformed JSON) **without** starting a real `PaymentService`?',
-    answerMarkdown: `### Use WireMock (or OkHttp MockWebServer)!
-Point \`paymentClient\` to \`http://localhost:<wiremock-port>\` in tests and verify:
-- Read timeout fires cleanly at 2s!
-- \`503\` retries 3 times then trips Circuit Breaker OPEN!
-- \`400\` fails immediately with **zero** retries!`,
+    answerMarkdown: `Spin up **WireMock** (or OkHttp MockWebServer) inside your integration test and point \`paymentClient\` at its local port. You can stub \`503\` errors, invalid JSON, and fixed delays (\`withFixedDelay\`) to verify timeouts, retries, and circuit breakers reliably in CI.`,
     codeSnippet: `stubFor(post("/payments").willReturn(
-    aResponse()
-        .withStatus(503)
-        .withFixedDelay(3000) // verifies your readTimeout works!
+    aResponse().withStatus(503).withFixedDelay(3000)
 ));`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
@@ -620,13 +525,12 @@ Point \`paymentClient\` to \`http://localhost:<wiremock-port>\` in tests and ver
     questionId: 'MS-ISC-028',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'No human user is logged in during a 2 AM cron job!',
+    hint: 'Use a machine-to-machine OAuth2 flow since no user is logged in.',
     mentalModel:
-      'Use the OAuth 2.0 Client Credentials grant so Service A fetches its own short-lived machine-to-machine access token scoped strictly to the scheduled job’s required permissions.',
+      'Use the OAuth 2.0 Client Credentials grant so Service A retrieves a short-lived machine token scoped specifically for the nightly sync job.',
     question: 'Scenario: `Service A` calls `Service B` with `Authorization: Bearer userJwt`. How should `Service A` call `Service C` **from a nightly `@Scheduled` job** where no user is logged in?',
-    answerMarkdown: `### OAuth 2.0 Client Credentials Flow!
-Since there is no logged-in user, Service A authenticates **as itself** using \`client_id + client_secret\` -> receives a short-lived JWT containing a minimal machine scope like \`SCOPE_nightly.sync\`!`,
-    codeSnippet: `// Nightly cron -> OAuth2 client_credentials -> scoped short-lived machine JWT!`,
+    answerMarkdown: `Because a scheduled job has no end-user JWT, configure Spring Security OAuth2 Client with the **\`client_credentials\`** grant. Service A authenticates as itself and obtains a short-lived token scoped strictly to what the job needs (e.g., \`SCOPE_internal.sync\`).`,
+    codeSnippet: `// Scheduled job -> OAuth2 client_credentials -> scoped machine JWT`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
   }),
@@ -634,19 +538,14 @@ Since there is no logged-in user, Service A authenticates **as itself** using \`
     questionId: 'MS-ISC-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Updates only travel ONE direction: server -> browser.',
+    hint: 'Updates only travel one way from server to browser.',
     mentalModel:
-      'Choose Server-Sent Events (SSE) because order updates are unidirectional from server to browser. SSE runs over standard HTTP, reconnects automatically in browsers via EventSource, and is far simpler to operate than WebSockets.',
+      'Choose Server-Sent Events (SSE) because order tracking updates are unidirectional over plain HTTP and auto-reconnect natively in browsers.',
     question: 'Scenario: You want **live order delivery updates** pushed to a React browser (`"Preparing" -> "Out for delivery" -> "Delivered"`). Should you use polling, SSE, or WebSockets?',
-    answerMarkdown: `### Winner: **Server-Sent Events (SSE)!**
-- **Polling**: Wastes bandwidth & lags behind real updates.
-- **WebSockets**: Overkill — you don't need browser→server streaming!
-- **✅ SSE**: Plain HTTP, works effortlessly through Gateways/CDNs, **built-in auto-reconnect** in every browser!`,
+    answerMarkdown: `Choose **Server-Sent Events (SSE)**. The updates flow only one way (server → browser), so WebSockets add unnecessary complexity. SSE runs over standard HTTP, works cleanly through gateways, and reconnects automatically via the browser's \`EventSource\` API.`,
     codeSnippet: `@GetMapping(value = "/orders/{id}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
 public SseEmitter streamOrder(@PathVariable Long id) {
-    SseEmitter emitter = new SseEmitter(60_000L);
-    // push event whenever OrderStatusChanged arrives from Kafka!
-    return emitter;
+    return new SseEmitter(60_000L);
 }`,
     codeLang: 'java',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
@@ -655,14 +554,13 @@ public SseEmitter streamOrder(@PathVariable Long id) {
     questionId: 'MS-ISC-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Pass the remaining deadline budget downstream so Service C knows the user already timed out!',
+    hint: 'Forward the remaining time budget downstream so Service C aborts early.',
     mentalModel:
-      'Propagate the remaining deadline (natively in gRPC, or via an X-Deadline-Ms header in HTTP) so downstream services cancel or skip heavy database queries when the caller’s timeout budget has already expired.',
+      'Propagate the remaining deadline via headers (or natively in gRPC) so Service C cancels or skips heavy queries when the caller’s timeout has already expired.',
     question: 'Scenario: A microservice chain `Gateway -> A -> B -> C` has a 2s Gateway timeout, yet `C` runs a heavy 10s DB query long after the user already got `504`! Fix?',
-    answerMarkdown: `### Propagate Deadlines End-to-End!
-Forward the absolute deadline timestamp (or remaining ms) on every hop so \`C\` sets its DB/statement timeout to **\`min(defaultTimeout, remainingBudget)\`** — aborting wasted work the moment the caller gives up!`,
-    codeSnippet: `// Remaining budget = deadlineEpochMs - System.currentTimeMillis()
-// If remaining <= 0 -> abort immediately!`,
+    answerMarkdown: `Forward the remaining deadline budget on every hop (natively in gRPC, or via an \`X-Deadline-Ms\` header in HTTP). Service \`C\` checks the remaining time before running expensive queries and sets its DB timeout accordingly—or aborts immediately if time is already up.`,
+    codeSnippet: `// remaining = deadlineEpochMs - System.currentTimeMillis()
+// if remaining <= 0 -> abort immediately`,
     codeLang: 'text',
     tags: ['Microservices', 'Inter-Service Communication', 'Scenario'],
   }),

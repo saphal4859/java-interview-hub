@@ -1,7 +1,7 @@
 import type { Question } from '../types.js';
 
-const TS = '2026-12-30T12:45:00.000Z';
-const BATCH = 'MS-DISC-30-DEEP';
+const TS = '2026-12-30T13:05:00.000Z';
+const BATCH = 'MS-DISC-30-V3';
 const CONCEPT = 'microservices.architecture-and-communication.service-discovery';
 
 function q(
@@ -63,22 +63,17 @@ export const SERVICE_DISCOVERY_QUESTIONS: Question[] = [
     questionId: 'MS-DISC-001',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Cloud pods get a brand-new IP address every single time they restart or scale!',
+    hint: 'Containers and pods receive new IP addresses every time they restart or scale.',
     mentalModel:
-      'Service Discovery is a dynamic phonebook that lets microservices find each other by logical name—like payment-service—instead of hardcoded IP addresses. As pods crash, restart, and auto-scale with new IPs, discovery always points callers to healthy live instances.',
+      'Service discovery lets microservices find each other using stable logical names like payment-service instead of hardcoded IPs, dynamically resolving to healthy running instances.',
     question: 'What is **Service Discovery**, and why can\'t microservices hardcode IP addresses?',
-    answerMarkdown: `### 1. Real-World Analogy: Contacts App on Your Phone
-You don't memorize your friend's raw phone digits every time they change carriers — you just tap **"Mom"**! Service Discovery lets \`OrderService\` call **\`http://payment-service\`** instead of \`http://10.0.1.42:8080\`!
+    answerMarkdown: `In cloud environments like Kubernetes or AWS, pods constantly restart, crash, and auto-scale—receiving **new IP addresses** every time. Hardcoding \`http://10.0.1.42:8080\` breaks as soon as that instance is replaced.
 
-### 2. Why Hardcoded IPs Fail in the Cloud
-In Docker / Kubernetes / AWS:
-- Auto-scaling spins up **5 new pods** during a sale (5 brand-new IPs!).
-- A crashed pod restarts with a **completely different IP**!
-- Hardcoded configs break instantly — **Service Discovery tracks live healthy IPs automatically!**`,
-    codeSnippet: `// ❌ BREAKS the moment a pod restarts or scales:
+**Service discovery** acts like a live phonebook: callers use a stable logical name such as \`http://payment-service\`, and discovery resolves it to currently healthy instance IPs automatically.`,
+    codeSnippet: `// Fragile: breaks on restart or scale-out
 webClient.get().uri("http://10.0.1.42:8080/payments");
 
-// ✅ ALWAYS resolves to a currently healthy pod:
+// Dynamic: resolved to a healthy instance via service discovery
 webClient.get().uri("http://payment-service/payments");`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Discovery', 'Foundation'],
@@ -87,28 +82,27 @@ webClient.get().uri("http://payment-service/payments");`,
     questionId: 'MS-DISC-002',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Who asks the registry and picks the winning IP—the caller app, or the platform/LB?',
+    hint: 'Who picks the target instance IP: the calling app or the infrastructure?',
     mentalModel:
-      'In client-side discovery (like Eureka), the caller queries the registry, caches healthy IPs locally, and picks one itself. In server-side discovery (like Kubernetes Services or AWS ALB), the caller hits a single stable DNS/VIP and the platform routes to a healthy pod transparently.',
+      'In client-side discovery (e.g., Eureka), the caller fetches instance IPs from the registry and chooses one locally. In server-side discovery (e.g., Kubernetes Service), the caller hits a stable address and the platform routes traffic to a healthy pod.',
     question: 'What are the two types of Service Discovery: **Client-Side** vs **Server-Side**?',
-    answerMarkdown: `### Visual Comparison
-\`\`\`text
-1. CLIENT-SIDE DISCOVERY (Eureka + Spring Cloud LoadBalancer)
-   OrderService --(1. "Give me payment IPs")--> [Eureka Registry]
-   OrderService --(2. Picks IP & calls!)------> [Payment Pod 2]
+    answerMarkdown: `The difference is **who** queries the registry and picks an instance:
 
-2. SERVER-SIDE DISCOVERY (Kubernetes Service / AWS ALB)
-   OrderService --(calls "http://payment-service")--> [K8s Service / LB]
-                                                          \\--> [Payment Pod 2]
+\`\`\`text
+Client-side (Eureka):
+  OrderService --(1. fetch IPs)--> [Eureka]
+  OrderService --(2. pick & call)--> [Payment Pod 2]
+
+Server-side (Kubernetes Service / ALB):
+  OrderService --(http://payment-service)--> [K8s Service / LB] --> [Payment Pod 2]
 \`\`\`
 
-| Feature | Client-Side (Eureka) | Server-Side (Kubernetes / ALB) |
+| Aspect | Client-Side (Eureka) | Server-Side (Kubernetes / ALB) |
 |---|---|---|
-| **Extra hop?** | No (direct call!) | Minimal (kube-proxy / ALB) |
-| **App needs SDK?** | **Yes** (Eureka client) | **No!** Works for Java, Go, Python equally! |
-| **Registry down impact** | Local cache keeps working | Platform manages HA natively |
-| **Modern default** | Legacy VM/EC2 apps | **Kubernetes standard!** |`,
-    codeSnippet: `// On Kubernetes -> ALWAYS prefer built-in Server-Side Discovery (CoreDNS + Service)!`,
+| **App needs SDK?** | Yes (discovery client) | No (language-agnostic) |
+| **Network hops** | Direct to target pod | Through kube-proxy or LB |
+| **Typical use** | Older VM / Spring Cloud setups | Modern Kubernetes clusters |`,
+    codeSnippet: `// On Kubernetes, prefer built-in server-side discovery (CoreDNS + Service)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery', 'Foundation'],
   }),
@@ -116,15 +110,14 @@ webClient.get().uri("http://payment-service/payments");`,
     questionId: 'MS-DISC-003',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Push = pod sends "I’m alive!" pings; Pull = platform probes `/health`.',
+    hint: 'Instances either send periodic heartbeats or get actively probed.',
     mentalModel:
-      'Service Discovery uses health checks to avoid routing traffic to dead pods—either passive push heartbeats (like Eureka expecting pings every 30s) or active pull probes (like Kubernetes calling /actuator/health/readiness every few seconds).',
+      'Health checks keep dead instances out of traffic using either push heartbeats (like Eureka expecting pings every 30s) or active pull probes (like Kubernetes calling /actuator/health/readiness).',
     question: 'How does **health checking** work in Service Discovery?',
-    answerMarkdown: `### Two Ways to Know If a Pod Is Still Healthy
-- **📤 Push (Heartbeat — Eureka)**: Every pod pings *"I'm alive!"* every **30s**. If Eureka hears nothing for **90s**, it evicts the pod.
-- **📥 Pull (Active Probe — Kubernetes / Consul)**: The platform actively calls **\`GET /actuator/health/readiness\`** every 5 seconds. The instant it fails, the pod is pulled out of rotation — **zero dead traffic!**`,
-    codeSnippet: `# Kubernetes readiness probe removes unhealthy pods automatically:
-readinessProbe:
+    answerMarkdown: `Discovery systems avoid routing requests to broken pods in two ways:
+- **Push (heartbeats):** Each instance periodically reports that it is alive. Eureka expects a heartbeat every 30 seconds and evicts instances after 90 seconds of silence.
+- **Pull (active probes):** The platform actively calls an endpoint like \`/actuator/health/readiness\`. Kubernetes and Consul pull failing pods out of service endpoints quickly.`,
+    codeSnippet: `readinessProbe:
   httpGet:
     path: /actuator/health/readiness
     port: 8080
@@ -137,15 +130,15 @@ readinessProbe:
     questionId: 'MS-DISC-004',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'One is the phonebook database; the other is the entire lookup & routing workflow.',
+    hint: 'One is the live directory database; the other is the overall lookup process.',
     mentalModel:
-      'The Service Registry is the live database storing service names, IPs, ports, and health status (such as Eureka, Consul, or etcd). Service Discovery is the broader end-to-end mechanism of registering, health-checking, looking up, and routing requests to healthy instances.',
+      'A service registry is the directory storing live service addresses and health state (such as Eureka, Consul, or etcd). Service discovery is the broader process of registering, health-checking, looking up, and routing to healthy instances.',
     question: 'What is the difference between **Service Discovery** and a **Service Registry**?',
-    answerMarkdown: `### Clean One-Line Distinction
-- **📒 Service Registry** = The **phonebook database** itself (\`Eureka\`, \`Consul\`, \`etcd\`).
-- **🔍 Service Discovery** = The **entire process** (registering pods -> health checks -> lookup -> load-balanced routing!).`,
-    codeSnippet: `Service Registry  = the data store ("payment-service -> [10.0.1.2, 10.0.1.9]")
-Service Discovery = the mechanism that keeps it fresh & routes callers!`,
+    answerMarkdown: `The **service registry** is the actual data store mapping service names to live instance addresses and metadata (for example, Eureka, Consul, or Kubernetes \`etcd\`).
+
+**Service discovery** is the complete workflow built around it: registering instances, checking their health, looking up healthy addresses, and routing requests to them.`,
+    codeSnippet: `Registry:  "payment-service -> [10.0.1.2:8080, 10.0.1.9:8080]"
+Discovery: register + health-check + lookup + route`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery', 'Foundation'],
   }),
@@ -153,9 +146,9 @@ Service Discovery = the mechanism that keeps it fresh & routes callers!`,
     questionId: 'MS-DISC-005',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'It ships with CoreDNS + Service resources out of the box!',
+    hint: 'It provides CoreDNS and Service objects out of the box.',
     mentalModel:
-      'Kubernetes provides built-in server-side service discovery via CoreDNS, Services, and readiness probes—eliminating the need to run Netflix Eureka inside a K8s cluster.',
+      'Kubernetes provides built-in server-side service discovery through CoreDNS, Services, and readiness probes, making Eureka unnecessary inside a K8s cluster.',
     question: 'Which platform gives you **built-in Server-Side Service Discovery** via CoreDNS so you typically do NOT need Netflix Eureka?',
     options: [
       { id: 'A', text: 'Standalone JAR files on bare metal' },
@@ -164,10 +157,10 @@ Service Discovery = the mechanism that keeps it fresh & routes callers!`,
       { id: 'D', text: 'PostgreSQL' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Correct Answer: **B — Kubernetes**
+    answerMarkdown: `**Correct answer: B — Kubernetes.**
 
-Creating a Kubernetes \`Service\` named \`payment-service\` instantly registers DNS \`payment-service.<namespace>.svc.cluster.local\`, continuously watches pod readiness probes, and load-balances automatically!`,
-    codeSnippet: `// Inside Kubernetes, just call: http://payment-service:8080/payments`,
+When you define a Kubernetes \`Service\`, CoreDNS automatically resolves its name to healthy pod endpoints backed by readiness probes. Running Eureka on top of Kubernetes duplicates what the platform already provides.`,
+    codeSnippet: `// Inside Kubernetes, call: http://payment-service:8080/payments`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery', 'MCQ'],
   }),
@@ -175,16 +168,15 @@ Creating a Kubernetes \`Service\` named \`payment-service\` instantly registers 
     questionId: 'MS-DISC-006',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Does the app register itself on startup, or does the orchestrator register it?',
+    hint: 'Does the app talk to the registry directly, or does the orchestrator handle it?',
     mentalModel:
-      'With self-registration (Eureka), each app explicitly registers and renews heartbeats with the registry. With third-party registration (Kubernetes/ECS), the orchestrator automatically registers and removes pods based on health probes—keeping discovery logic completely out of application code.',
+      'With self-registration, each app uses a client library to register and send heartbeats itself (like Eureka). With third-party registration, the orchestrator (like Kubernetes) registers and removes pods automatically.',
     question: 'What is **Self-Registration** vs **Third-Party Registration**?',
-    answerMarkdown: `### Who Keeps the Phonebook Updated?
-- **Self-Registration (Eureka)**: Your Spring Boot code carries the Eureka client library, calls \`REGISTER\` on boot, sends heartbeats, and calls \`DEREGISTER\` on shutdown.
-  - *Downside*: Every language (Go, Python, Node) needs its own discovery client!
-- **Third-Party Registration (Kubernetes / AWS ECS)**: A separate **registrar (the orchestrator)** watches container lifecycles and updates the registry automatically — **zero discovery code inside your apps!**`,
-    codeSnippet: `Self-Reg:   App registers itself (tightly coupled to Eureka SDK)
-3rd-Party:  Kubernetes updates Endpoints automatically (language-agnostic!)`,
+    answerMarkdown: `In **self-registration** (used by Eureka), the application itself contains a discovery client library that registers on startup, renews heartbeats, and deregisters on shutdown. The downside is that every programming language needs a client library.
+
+In **third-party registration** (used by Kubernetes and AWS ECS), the platform orchestrator watches container lifecycle and readiness checks and updates endpoints automatically—keeping discovery code completely out of your services.`,
+    codeSnippet: `Self-registration:        App -> registers with Eureka SDK
+Third-party registration: Kubernetes -> updates Endpoints automatically`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -192,17 +184,14 @@ Creating a Kubernetes \`Service\` named \`payment-service\` instantly registers 
     questionId: 'MS-DISC-007',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Callers keep a local copy of the phonebook in memory!',
+    hint: 'Eureka clients keep a local copy of instance addresses in memory.',
     mentalModel:
-      'Because client-side discovery caches the instance list locally inside every caller, existing healthy services keep talking even if Eureka goes temporarily down—only newly started or scaled pods cannot be discovered until the registry recovers.',
+      'If Eureka goes temporarily down, existing services keep calling each other using their cached instance lists. Only newly started or scaled instances cannot be discovered until Eureka recovers.',
     question: 'What happens if the **Service Registry (Eureka)** goes temporarily down?',
-    answerMarkdown: `### Good News: Existing Traffic Keeps Flowing!
-Every Eureka client keeps a **local cached copy** of the registry in JVM memory!
-- ✅ **\`OrderService -> PaymentService\` keeps working** using the cached IPs!
-- ⚠️ Only **brand-new** or restarted pods won't be seen until Eureka comes back up!
+    answerMarkdown: `With client-side discovery like Eureka, each caller maintains a **local cache** of healthy instance addresses in memory.
 
-> Still always deploy a **3-node peer-replicated Eureka cluster** across Availability Zones so it never goes fully down!`,
-    codeSnippet: `// Client-side local cache survives temporary Eureka downtime gracefully!`,
+So if Eureka restarts or becomes briefly unreachable, already-running services continue talking to known instances normally. The impact is limited to **newly launched or restarted instances**, which cannot be registered or discovered until Eureka recovers. Production setups still run multiple Eureka peers across zones for high availability.`,
+    codeSnippet: `// Local cache keeps existing traffic working during brief registry outages`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -210,21 +199,16 @@ Every Eureka client keeps a **local cached copy** of the registry in JVM memory!
     questionId: 'MS-DISC-008',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'If 20% of heartbeats suddenly vanish, is every server dead or did the network hiccup?',
+    hint: 'If heartbeats drop across the cluster, assume a network glitch rather than mass crashes.',
     mentalModel:
-      'When Eureka loses heartbeats from more than 15% of instances, Self-Preservation Mode assumes a temporary network partition rather than mass crashes and stops evicting instances—preserving availability until heartbeats resume.',
+      'When Eureka stops receiving heartbeats from more than 15% of instances, self-preservation pauses eviction so a temporary network partition does not wipe healthy entries from the registry.',
     question: 'What is **Eureka Self-Preservation Mode**?',
-    answerMarkdown: `### Why Eureka Shows That Scary Red Banner!
-> *"If 50 out of 100 pods suddenly stop pinging me, did half my data center catch fire — or did ONE switch hiccup?"*
+    answerMarkdown: `When Eureka suddenly receives fewer than **85%** of expected heartbeats, it treats the drop as a likely **network partition** rather than assuming many pods crashed simultaneously.
 
-Instead of wiping half the registry (causing a total outage!), Eureka enters **Self-Preservation Mode**:
-- **Threshold**: Renewals drop below **85%**.
-- **Action**: **Freezes evictions** — keeps returning existing entries so healthy pods stay reachable!
-- **In Prod**: **Keep \`true\`!**
-- **In Local Dev**: Safe to set \`false\` so stopped laptop services vanish quickly.`,
+In **self-preservation mode**, Eureka stops evicting existing instances so callers can still reach healthy services once the network stabilizes. Keep it enabled in production; you can turn it off in local dev so stopped laptop services disappear faster.`,
     codeSnippet: `eureka:
   server:
-    enable-self-preservation: true # ALWAYS true in production!`,
+    enable-self-preservation: true # keep true in production`,
     codeLang: 'yaml',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -232,18 +216,19 @@ Instead of wiping half the registry (causing a total outage!), Eureka enters **S
     questionId: 'MS-DISC-009',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'AP keeps serving slightly stale lists; CP refuses writes without majority quorum.',
+    hint: 'Eureka favors availability (AP); Consul and etcd favor strong consistency (CP).',
     mentalModel:
-      'Under CAP, Eureka chooses AP (Availability + Partition Tolerance), continuing to serve possibly stale instance lists during network splits. Consul, etcd, and ZooKeeper choose CP (Consistency + Partition Tolerance) via Raft/ZAB consensus, sacrificing availability on the minority side to guarantee consistent state.',
+      'Eureka is AP, continuing to serve potentially stale instance lists during network splits. Consul and etcd are CP using Raft consensus, prioritizing consistent cluster state over minority-side writes.',
     question: 'How does **CAP Theorem** compare **Eureka (AP)** vs **Consul / etcd (CP)**?',
-    answerMarkdown: `### Why Architects Choose One Over the Other
-| Property | **Eureka (AP)** | **Consul / etcd (CP)** |
+    answerMarkdown: `During a network partition, registries make different trade-offs:
+
+| Registry | CAP Choice | Behavior During Network Split |
 |---|---|---|
-| **During network split** | Both sides keep answering (may be slightly stale) | Minority side stops writes to stay **100% consistent** |
-| **Algorithm** | Peer-to-peer async replication | **Raft consensus** (majority quorum) |
-| **Philosophy** | *"A slightly stale IP list beats no phonebook!"* | *"Never return wrong or conflicting cluster state!"* |`,
-    codeSnippet: `Eureka (AP) -> high availability for service lookup
-Consul/etcd (CP) -> strong consistency for config, locks, K8s cluster state!`,
+| **Eureka** | **AP** | Both sides continue serving lookups, even if entries are briefly stale |
+| **Consul / etcd** | **CP** | Uses Raft quorum; minority side rejects writes to avoid conflicting state |
+
+For service lookup, slightly stale data is often acceptable because callers can still retry another healthy IP. For cluster state and locks (like Kubernetes \`etcd\`), strong consistency matters more.`,
+    codeSnippet: `Eureka -> AP (availability first) | Consul / etcd -> CP (consistency first)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -251,15 +236,13 @@ Consul/etcd (CP) -> strong consistency for config, locks, K8s cluster state!`,
     questionId: 'MS-DISC-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'What happens when DNS rotates a pod IP, but Java remembers the old IP too long?',
+    hint: 'The JVM may keep reusing an old resolved IP after cloud scaling replaces it.',
     mentalModel:
-      'Java caches resolved DNS addresses via networkaddress.cache.ttl—historically forever under a SecurityManager and 30s by default on modern JVMs. Lowering TTL (e.g., 5–10s) ensures microservices quickly stop calling terminated cloud pod or ALB IPs.',
+      'Java caches DNS results according to networkaddress.cache.ttl (default 30s on modern JVMs, or forever if a SecurityManager is active). Lowering TTL keeps services from calling terminated cloud or load-balancer IPs.',
     question: 'What is the **DNS Caching Pitfall** in Java microservices (especially on Kubernetes / AWS)?',
-    answerMarkdown: `### The Mystery "Connection Refused" After Cloud Scaling
-AWS ALB or K8s updates DNS to point to **new healthy IPs**, yet your Java service keeps slamming the **old terminated IP**!
+    answerMarkdown: `When cloud load balancers or Kubernetes rotate pod IPs, DNS updates quickly—but the JVM caches resolved addresses for \`networkaddress.cache.ttl\` seconds (30s by default on modern JVMs, and historically forever under a SecurityManager).
 
-### Fix
-Set a low JVM DNS cache TTL (**5–10 seconds**) in startup flags or Java security config!`,
+Setting a short TTL such as 5–10 seconds ensures Java services re-resolve DNS promptly and stop sending traffic to dead IPs.`,
     codeSnippet: `java -Dnetworkaddress.cache.ttl=10 -jar order-service.jar`,
     codeLang: 'bash',
     tags: ['Microservices', 'Service Discovery'],
@@ -268,17 +251,16 @@ Set a low JVM DNS cache TTL (**5–10 seconds**) in startup flags or Java securi
     questionId: 'MS-DISC-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Stop receiving new traffic BEFORE Tomcat shuts down!',
+    hint: 'Stop receiving new traffic before closing the server and finishing in-flight calls.',
     mentalModel:
-      'Graceful shutdown deregisters the pod (or fails readiness), waits briefly so load balancers stop routing new requests, finishes in-flight requests cleanly, and only then exits—eliminating 502 bursts during rolling deploys.',
+      'Graceful shutdown removes the pod from service endpoints, waits briefly for load balancers to stop routing new requests, drains in-flight requests cleanly, and only then exits.',
     question: 'How does **Graceful Shutdown** interact with Service Discovery?',
-    answerMarkdown: `### Step-by-Step Zero-Downtime Shutdown
-\`\`\`text
-t=0s:  K8s sends SIGTERM -> marks pod Terminating (removes from Service Endpoints)
-t=0s:  preStop hook runs "sleep 10" (gives kube-proxy/ALB time to update!)
-t=10s: Spring Boot stops accepting NEW requests, finishes IN-FLIGHT requests!
-t=15s: JVM exits cleanly -> 0 dropped requests! ✅
-\`\`\``,
+    answerMarkdown: `If a pod terminates immediately on \`SIGTERM\`, load balancers and callers still holding its IP send requests into a closed port and return 502 errors.
+
+A clean shutdown sequence is:
+1. Mark the pod unready / deregister it from discovery.
+2. Wait briefly (for example, Kubernetes \`preStop: sleep 10\`) so load balancers stop sending new traffic.
+3. Finish in-flight requests (\`server.shutdown=graceful\`), then exit.`,
     codeSnippet: `server:
   shutdown: graceful
 spring:
@@ -291,17 +273,15 @@ spring:
     questionId: 'MS-DISC-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Same AWS Availability Zone = sub-ms latency & zero transfer charges!',
+    hint: 'Prefer calling instances inside the same Availability Zone first.',
     mentalModel:
-      'Zone-aware routing prefers healthy service instances in the caller’s own Availability Zone before falling back to other zones—slashing both latency and cross-AZ cloud data transfer costs.',
+      'Zone-aware routing prefers healthy instances in the caller’s own Availability Zone before falling back to other zones, cutting latency and cross-AZ cloud data transfer costs.',
     question: 'What is **Zone-Aware / Topology-Aware Routing** in Service Discovery?',
-    answerMarkdown: `### Save Latency AND Real Cloud Dollars!
-- **Same AZ** (\`us-east-1a -> us-east-1a\`): **~0.5ms latency, \$0 transfer cost!**
-- **Cross AZ** (\`us-east-1a -> us-east-1b\`): **~2ms latency, \$0.01/GB EACH way!** (Adds up to tens of thousands/month at scale!)
+    answerMarkdown: `Calling a pod in the **same Availability Zone** is faster (sub-millisecond) and typically free of cloud cross-AZ transfer charges. Crossing zones adds latency and per-GB network billing in both directions.
 
-Zone-aware discovery routes locally first and falls back to another AZ only if the local zone has no healthy pods!`,
-    codeSnippet: `Order Pod (AZ-a) --prefers--> Payment Pod (AZ-a)   [fast & free!]
-                 \\--(only if AZ-a down)--> Payment Pod (AZ-b)`,
+Zone-aware routing sends requests to healthy instances in the caller's own zone first, and only falls back to other zones if the local zone has no healthy capacity.`,
+    codeSnippet: `Order Pod (AZ-a) -> prefers Payment Pod (AZ-a)
+                 -> falls back to AZ-b only if AZ-a is unhealthy`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -309,20 +289,17 @@ Zone-aware discovery routes locally first and falls back to another AZ only if t
     questionId: 'MS-DISC-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'One annotation teaches WebClient/RestClient how to translate logical names into real IPs!',
+    hint: 'Add @LoadBalanced so Spring translates logical names via Service Discovery.',
     mentalModel:
-      'Annotating a WebClient.Builder or RestClient.Builder bean with @LoadBalanced registers Spring Cloud LoadBalancer’s interceptor, which resolves logical service names like http://payment-service through active Service Discovery and picks a healthy instance.',
+      'Annotating WebClient.Builder or RestClient.Builder with @LoadBalanced attaches Spring Cloud LoadBalancer, resolving logical names like http://payment-service through Service Discovery.',
     question: 'How do you use **Spring Cloud LoadBalancer** with `@LoadBalanced WebClient`?',
-    answerMarkdown: `### What \`@LoadBalanced\` Actually Does
-Without it, Java tries to look up \`payment-service\` in OS DNS and throws **\`UnknownHostException\`**!
-With \`@LoadBalanced\`, Spring intercepts the request, queries Service Discovery for healthy instances of \`payment-service\`, picks one via Round Robin, and rewrites the URL to \`http://10.0.1.42:8080/pay\`!`,
+    answerMarkdown: `Without \`@LoadBalanced\`, \`WebClient\` treats \`payment-service\` as a plain DNS hostname and fails outside Kubernetes. Adding \`@LoadBalanced\` wires in an interceptor that queries Service Discovery, picks a healthy instance (Round Robin by default), and rewrites the request to the real host and port.`,
     codeSnippet: `@Bean
 @LoadBalanced
-WebClient.Builder loadBalancedWebClientBuilder() {
+WebClient.Builder loadBalancedWebClient() {
     return WebClient.builder();
 }
 
-// Now logical names work automatically:
 webClientBuilder.build().get().uri("http://payment-service/api/health");`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Discovery'],
@@ -331,23 +308,19 @@ webClientBuilder.build().get().uri("http://payment-service/api/health");`,
     questionId: 'MS-DISC-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Returns ALL pod IPs directly instead of one single virtual ClusterIP!',
+    hint: 'It skips the virtual IP and returns every pod IP directly via DNS.',
     mentalModel:
-      'A Kubernetes Headless Service (clusterIP: None) skips the virtual IP and makes DNS return every healthy pod’s individual IP address. This is essential for stateful clusters (Kafka, Cassandra) and gRPC client-side HTTP/2 load balancing.',
+      'A Kubernetes Headless Service (clusterIP: None) returns all healthy pod IPs in DNS rather than a single virtual IP, which is required for gRPC client-side load balancing and stateful clusters like Kafka or Cassandra.',
     question: 'What is a **Kubernetes Headless Service** (`clusterIP: None`), and when is it used?',
-    answerMarkdown: `### Normal Service vs Headless Service
-- **Normal \`ClusterIP\` Service**: DNS returns **1 virtual IP** (\`10.96.0.5\`) — great for HTTP/1.1 REST!
-- **Headless Service (\`clusterIP: None\`)**: DNS returns **ALL real pod IPs** (\`[10.244.1.4, 10.244.2.9, 10.244.3.7]\`)!
+    answerMarkdown: `A normal Kubernetes \`Service\` returns one virtual IP (\`ClusterIP\`). A **headless service** (\`clusterIP: None\`) skips the virtual IP and makes DNS return every individual ready pod IP directly.
 
-**Essential for:**
-- **gRPC** (client-side round-robin across pods!)
-- **Kafka / Cassandra / Redis Cluster** (clients must talk directly to specific broker/leader pods!)`,
+This is essential when clients need to talk to specific nodes or manage their own connections—such as **gRPC** client-side load balancing across HTTP/2 connections, **Kafka brokers**, or **Cassandra/Redis** clusters.`,
     codeSnippet: `apiVersion: v1
 kind: Service
 metadata:
   name: grpc-orders
 spec:
-  clusterIP: None   # Returns all real pod IPs via DNS!
+  clusterIP: None
   ports:
     - port: 9090`,
     codeLang: 'yaml',
@@ -357,16 +330,14 @@ spec:
     questionId: 'MS-DISC-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Add up the 3 separate 30-second timers in Eureka!',
+    hint: 'Add up the heartbeat, eviction, server cache, and client cache intervals.',
     mentalModel:
-      'Because Eureka uses a 30s heartbeat interval, 30s read-only server cache refresh, and 30s client cache refresh (plus 90s eviction), a crashed pod can remain reachable in caller caches for ~90–120 seconds—so always pair it with short timeouts and retries.',
+      'Because Eureka uses a 90s eviction timeout alongside 30s server and client cache refreshes, a crashed pod can stay in caller caches for roughly 1–2 minutes—so always pair discovery with short timeouts and retries.',
     question: 'What is the **propagation delay** problem in Eureka?',
-    answerMarkdown: `### Why Dead Pods Linger Briefly
-\`\`\`text
-Pod crashes -> Eviction waits 90s -> ReadOnly cache updates every 30s -> Client cache updates every 30s
-\`\`\`
-That's why calling a newly crashed pod can still happen for **1–2 minutes**! Always combine discovery with **short HTTP timeouts + retries**!`,
-    codeSnippet: `// Never rely on registry eviction alone — always enable timeouts + retries!`,
+    answerMarkdown: `Eureka relies on multiple periodic timers: instances heartbeat every 30s, eviction waits 90s by default, the server read-only cache refreshes every 30s, and clients refresh their local cache every 30s.
+
+Because those delays stack up, callers can continue trying a crashed pod for up to **1–2 minutes**. Always combine Eureka with short HTTP timeouts and retries on transient connection errors.`,
+    codeSnippet: `// Heartbeat (30s) -> Eviction (90s) -> Server cache (30s) -> Client cache (30s)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -374,17 +345,15 @@ That's why calling a newly crashed pod can still happen for **1–2 minutes**! A
     questionId: 'MS-DISC-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Think about polyglot non-Kubernetes VMs vs AWS ECS vs Kubernetes.',
+    hint: 'Compare language support, active health checks, and platform fit.',
     mentalModel:
-      'Eureka fits legacy Spring Cloud Java setups, Consul fits polyglot non-Kubernetes environments with built-in KV and active health checks, AWS Cloud Map serves ECS/EC2 natively, and Kubernetes CoreDNS eliminates external registries entirely on K8s.',
+      'Eureka fits Java/Spring setups off Kubernetes; Consul suits polyglot VM environments with active health checks and a KV store; AWS Cloud Map integrates natively with ECS/EC2; CoreDNS covers Kubernetes natively.',
     question: 'What is **AWS Cloud Map** / **Consul** compared to **Eureka**?',
-    answerMarkdown: `### Pick Based on Platform & Languages
-| Tool | Best Environment | Killer Feature |
-|---|---|---|
-| **Kubernetes CoreDNS** | EKS / GKE / AKS | Zero extra ops — built right in! |
-| **Consul** | Multi-language VMs (Java, Go, Python) | Active health probes, KV store, Service Mesh |
-| **AWS Cloud Map** | AWS ECS / Fargate / EC2 | Fully managed AWS native |
-| **Eureka** | Classic Java / Spring Cloud (non-K8s) | Dead simple Java setup |`,
+    answerMarkdown: `Each fits a different platform:
+- **Eureka:** Simple, Java/Spring-focused, AP model—mostly used on older Spring Cloud VM deployments.
+- **Consul:** Language-agnostic (Go, Python, Java, Node), CP model, supports active HTTP/TCP health checks, DNS, and a KV config store.
+- **AWS Cloud Map:** Fully managed discovery for ECS, Fargate, and EC2 workloads.
+- **Kubernetes CoreDNS:** Built into K8s—no external registry needed.`,
     codeSnippet: `// K8s -> CoreDNS | Polyglot VMs -> Consul | AWS ECS -> Cloud Map`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
@@ -393,17 +362,17 @@ That's why calling a newly crashed pod can still happen for **1–2 minutes**! A
     questionId: 'MS-DISC-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'One decides whether to RESTART the container; the other decides whether to SEND TRAFFIC.',
+    hint: 'Liveness restarts the pod; readiness only removes it from traffic.',
     mentalModel:
-      'Liveness probes check whether the JVM process itself is healthy and trigger a container restart on failure. Readiness probes check whether the pod is ready to serve requests and simply remove it from Service Discovery endpoints on failure without restarting it.',
+      'Liveness probes check whether the process itself is stuck and restart the pod on failure. Readiness probes check whether the pod can serve traffic and remove it from Service endpoints without restarting it.',
     question: 'What is **Readiness Probe** vs **Liveness Probe** in Kubernetes Service Discovery?',
-    answerMarkdown: `### Never Mix These Up (Causes Massive Outages!)
-| Probe | Question Asked | What Happens on Failure? | Should Check External APIs (Stripe)? |
-|---|---|---|---|
-| **Liveness** | *"Is my JVM frozen/deadlocked?"* | **KILLS & RESTARTS pod!** | **❌ NEVER!** |
-| **Readiness** | *"Can I safely serve traffic right now?"* | **Removes pod from Service endpoints** (no restart!) | Usually NO (only own DB/startup warmup!) |`,
-    codeSnippet: `// ❌ Putting Stripe check inside livenessProbe:
-//    Stripe goes down -> K8s kills ALL your healthy pods in an endless crash loop!`,
+    answerMarkdown: `The two probes serve very different actions:
+- **Liveness probe:** Answers *"Is the JVM deadlocked or broken?"* Failure triggers a **container restart**.
+- **Readiness probe:** Answers *"Is this pod ready to handle traffic right now?"* Failure temporarily **removes the pod from Service endpoints** without restarting it.
+
+Never put external API checks (like Stripe) inside a liveness probe—if the third party goes down, Kubernetes will restart all of your healthy pods repeatedly.`,
+    codeSnippet: `// Liveness  -> local JVM health only
+// Readiness -> warmed up & able to serve requests`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -411,16 +380,12 @@ That's why calling a newly crashed pod can still happen for **1–2 minutes**! A
     questionId: 'MS-DISC-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'A sidecar proxy sits right next to every app container.',
+    hint: 'A sidecar proxy sits alongside every pod and handles networking transparently.',
     mentalModel:
-      'A Service Mesh like Istio or Linkerd injects an Envoy sidecar proxy beside each pod that transparently handles discovery, L7 load balancing, retries, timeouts, telemetry, and mTLS—keeping resilience plumbing out of your application code.',
+      'In a service mesh like Istio or Linkerd, an Envoy sidecar handles endpoint discovery, L7 load balancing, retries, timeouts, and mTLS transparently outside application code.',
     question: 'How does **Service Discovery** interact with **zero-trust / Service Mesh (Istio)**?',
-    answerMarkdown: `### Zero Code Changes in Java!
-\`\`\`text
-[Order App] -> [Envoy Sidecar] ===(mTLS + L7 LB + Retry)===> [Envoy Sidecar] -> [Payment App]
-\`\`\`
-The sidecar automatically watches Kubernetes endpoints, handles HTTP/2 gRPC load balancing, encrypts pod-to-pod traffic with mTLS, and reports metrics/traces!`,
-    codeSnippet: `// App simply calls http://payment-service — Envoy sidecar handles the rest!`,
+    answerMarkdown: `A **service mesh** (such as Istio or Linkerd) places a lightweight proxy sidecar (like Envoy) next to every pod. Your application simply makes normal calls to logical service names, and the sidecar automatically discovers healthy pods, balances individual HTTP/gRPC requests, applies timeouts/retries, and encrypts traffic with **mTLS**.`,
+    codeSnippet: `[Order App] -> [Envoy Sidecar] ==(mTLS + L7 LB)==> [Envoy Sidecar] -> [Payment App]`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -428,13 +393,14 @@ The sidecar automatically watches Kubernetes endpoints, handles HTTP/2 gRPC load
     questionId: 'MS-DISC-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Imagine a developer laptop registering itself into production!',
+    hint: 'A dev instance registering in prod could receive real customer traffic.',
     mentalModel:
-      'Always isolate Service Registries strictly per environment using separate clusters, VPCs, or namespaces so a dev or staging instance can never accidentally receive production customer traffic.',
+      'Keep Service Registries strictly isolated per environment using separate clusters, VPCs, or namespaces so development or staging instances can never accidentally receive production traffic.',
     question: 'Can you have **multiple environments** (dev, staging, prod) share the same Service Registry?',
-    answerMarkdown: `### **NEVER** Mix Prod and Dev Registries!
-If a dev laptop registers as \`payment-service\` inside the prod Eureka/Consul, **real customer credit cards could route to a laptop running dummy code!** Always use separate VPCs, K8s clusters, or strictly isolated registries + credentials per environment.`,
-    codeSnippet: `// Strict isolation: dev-registry | staging-registry | prod-registry (private VPC!)`,
+    answerMarkdown: `No. Sharing a registry across environments means a developer laptop or staging pod could register under \`payment-service\` and accidentally receive live production requests.
+
+Always isolate registries by environment using separate VPCs, Kubernetes clusters, or dedicated namespaces with strict network access and credentials.`,
+    codeSnippet: `// Separate per environment: dev | staging | prod (private network + auth)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery'],
   }),
@@ -442,9 +408,9 @@ If a dev laptop registers as \`payment-service\` inside the prod Eureka/Consul, 
     questionId: 'MS-DISC-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'Eureka favors Availability (AP) during temporary network blips.',
+    hint: 'Eureka chooses availability over evicting healthy services during network blips.',
     mentalModel:
-      'Self-Preservation Mode freezes eviction when heartbeats drop suddenly, assuming a temporary network partition rather than mass pod failure so existing callers keep working.',
+      'Self-preservation stops evicting instances when heartbeats drop suddenly, protecting the registry from wiping healthy entries during temporary network partitions.',
     question: 'In Eureka, what does **Self-Preservation Mode** do when heartbeats drop suddenly across the cluster?',
     options: [
       { id: 'A', text: 'Deletes all registered instances immediately' },
@@ -453,10 +419,10 @@ If a dev laptop registers as \`payment-service\` inside the prod Eureka/Consul, 
       { id: 'D', text: 'Restarts all microservice pods' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Correct Answer: **B**
+    answerMarkdown: `**Correct answer: B.**
 
-Deleting all entries during a brief network hiccup would take down the **entire company**! Eureka preserves existing entries until heartbeats recover.`,
-    codeSnippet: `// AP mindset: keep serving cached routes instead of emptying the phonebook!`,
+A sudden cluster-wide drop in heartbeats is more likely a network issue than every pod crashing at once. Freezing evictions keeps existing healthy routes available until heartbeats recover.`,
+    codeSnippet: `// Keeps serving existing entries until heartbeat rate recovers above 85%`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery', 'MCQ'],
   }),
@@ -464,18 +430,13 @@ Deleting all entries during a brief network hiccup would take down the **entire 
     questionId: 'MS-DISC-021',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'The pod stopped listening before Kubernetes finished updating every node’s routing table!',
+    hint: 'Give kube-proxy and load balancers time to drop the pod before Tomcat stops.',
     mentalModel:
-      'Those 502s happen because Tomcat shuts down immediately on SIGTERM while kube-proxy still routes traffic to the pod for a few seconds. Add a preStop sleep hook alongside graceful shutdown so traffic stops arriving before Tomcat closes.',
+      'Those 502s happen because the pod shuts down immediately while load balancers still route traffic to it for a few seconds. Pair graceful shutdown with a preStop sleep hook.',
     question: 'Scenario: During every Kubernetes rolling deployment, users see a burst of **502 Bad Gateway** errors for ~5 seconds. How do you fix it?',
-    answerMarkdown: `### The Race Condition Explained
-1. K8s marks pod \`Terminating\` **and** sends \`SIGTERM\` **in parallel**!
-2. Spring Boot shuts down Tomcat in **0.5s**.
-3. \`kube-proxy\` / ALB takes **3–5s** to remove that pod IP — sending 5 seconds of traffic into a closed port (**502**!).
+    answerMarkdown: `Kubernetes sends \`SIGTERM\` to the pod at the same time it begins removing the pod IP from \`kube-proxy\` and load balancers. If Spring Boot closes its port immediately, requests still routed for the next few seconds hit a closed socket and return **502**.
 
-### Exact Fix (Zero 502s!)
-1. Add \`preStop: sleep 10\` so the pod stays alive while LBs stop sending new traffic.
-2. Enable \`server.shutdown=graceful\` so in-flight requests finish cleanly!`,
+Add a \`preStop: sleep 10\` hook so the pod stays open while routing tables update, and enable \`server.shutdown=graceful\` so in-flight requests finish cleanly before exit.`,
     codeSnippet: `lifecycle:
   preStop:
     exec:
@@ -487,20 +448,14 @@ Deleting all entries during a brief network hiccup would take down the **entire 
     questionId: 'MS-DISC-022',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'HTTP/2 keeps ONE long-lived TCP connection open, and ClusterIP only balances TCP connections!',
+    hint: 'L4 ClusterIP balances TCP connections, and gRPC sends all calls over one HTTP/2 connection.',
     mentalModel:
-      'Kubernetes ClusterIP is an L4 load balancer that picks one pod per TCP connection. Because gRPC multiplexes all RPCs over a single persistent HTTP/2 connection, every request sticks to Pod 1. Fix it with a Headless Service plus gRPC client-side round-robin or an L7 proxy like Envoy/Linkerd.',
+      'ClusterIP only balances once per TCP connection, pinning all multiplexed gRPC requests to a single pod. Switch to a Headless Service with gRPC client-side round_robin or an L7 proxy like Envoy/Linkerd.',
     question: 'Scenario: You deployed a **gRPC** service behind a normal Kubernetes `ClusterIP` Service, and 100% of traffic hits **ONLY 1 out of 5 pods**! Why?',
-    answerMarkdown: `### Visual: Why L4 Breaks gRPC
-\`\`\`text
-OrderService ===(1 persistent HTTP/2 TCP conn)===> [K8s ClusterIP] ---> [Pricing Pod 1] 🔥 100%!
-                                                                        [Pricing Pod 2] 💤 0%
-                                                                        [Pricing Pod 3] 💤 0%
-\`\`\`
-### 2 Proven Fixes
-1. **Headless Service (\`clusterIP: None\`)** + gRPC client-side \`round_robin\` policy.
-2. **L7 Service Mesh (Linkerd / Istio / Envoy)** — inspects individual HTTP/2 streams and spreads EVERY RPC across all 5 pods!`,
-    codeSnippet: `ManagedChannel channel = ManagedChannelBuilder.forTarget("dns:///pricing-headless:9090")
+    answerMarkdown: `gRPC multiplexes all requests over a single long-lived **HTTP/2 TCP connection**. A standard Kubernetes \`ClusterIP\` operates at Layer 4 and picks a backend pod once when the TCP connection opens—so every RPC stays pinned to Pod #1.
+
+Fix this by either using a **Headless Service** (\`clusterIP: None\`) with gRPC's client-side \`round_robin\` policy, or putting an **L7 proxy** (Envoy, Linkerd, or Istio) in front to balance individual RPC streams.`,
+    codeSnippet: `ManagedChannel ch = ManagedChannelBuilder.forTarget("dns:///pricing-headless:9090")
     .defaultLoadBalancingPolicy("round_robin")
     .build();`,
     codeLang: 'java',
@@ -510,21 +465,19 @@ OrderService ===(1 persistent HTTP/2 TCP conn)===> [K8s ClusterIP] ---> [Pricing
     questionId: 'MS-DISC-023',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Default lease expiration is 90 seconds—fine in prod, annoying on your laptop.',
+    hint: 'Default Eureka lease expiration is 90 seconds, plus self-preservation in dev.',
     mentalModel:
-      'Eureka waits for lease expiration (90s default) plus cache refreshes before evicting a dead instance, and self-preservation holds entries if many stop at once. For local dev only, shorten lease intervals and disable self-preservation.',
+      'Stopped dev instances stay listed because Eureka waits 90s for lease expiration and may enable self-preservation. Shorten lease timers and disable self-preservation only in the local dev profile.',
     question: 'Scenario: You stopped a local instance of `OrderService` during development, and Eureka still shows it `UP` for 90 seconds, causing requests to fail. Why?',
-    answerMarkdown: `### Why It Stays Ghost-UP in Dev
-- Default \`lease-expiration-duration-in-seconds\` = **90s**.
-- Plus **Self-Preservation Mode** refuses to evict when 1 out of 1 or 2 services disappears!
+    answerMarkdown: `By default, Eureka waits **90 seconds** without a heartbeat before evicting an instance, and self-preservation holds entries when a high share of registered services vanish (which happens easily with 1–2 local apps).
 
-**In \`application-dev.yml\` only**: shorten heartbeat/expiration intervals and turn self-preservation off — **never** copy that into prod!`,
+In your **local dev profile only**, shorten the renewal/expiration intervals and turn off self-preservation.`,
     codeSnippet: `eureka:
   instance:
     lease-renewal-interval-in-seconds: 5
     lease-expiration-duration-in-seconds: 15
   server:
-    enable-self-preservation: false # DEV only!`,
+    enable-self-preservation: false # local dev only`,
     codeLang: 'yaml',
     tags: ['Microservices', 'Service Discovery', 'Scenario'],
   }),
@@ -532,12 +485,11 @@ OrderService ===(1 persistent HTTP/2 TCP conn)===> [K8s ClusterIP] ---> [Pricing
     questionId: 'MS-DISC-024',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Check how long the JVM caches resolved DNS records!',
+    hint: 'Reduce the JVM DNS cache TTL.',
     mentalModel:
-      'Aggressive JVM DNS caching keeps pointing connections at rotated load-balancer IPs. Lower networkaddress.cache.ttl to 5–10 seconds so Java re-resolves DNS promptly after AWS scaling events.',
+      'The JVM is caching the old ALB IP too long. Lower networkaddress.cache.ttl to 5–10 seconds so Java re-resolves rotated cloud load-balancer IPs quickly.',
     question: 'Scenario: Your Java service is running on AWS with an ALB whose IP changes, and after an AWS scaling event your service keeps hitting the **old IP** for minutes. Why?',
-    answerMarkdown: `### Fix: Shorten JVM DNS Cache TTL
-Pass \`-Dnetworkaddress.cache.ttl=10\` to the JVM startup command so resolved ALB IPs expire every 10 seconds and always follow AWS scaling smoothly!`,
+    answerMarkdown: `AWS rotates ALB node IPs as it scales, and the JVM continues reusing the cached old IP until \`networkaddress.cache.ttl\` expires (or forever if misconfigured). Launch the JVM with a low TTL such as **10 seconds** so it picks up new IPs promptly.`,
     codeSnippet: `java -Dnetworkaddress.cache.ttl=10 -jar app.jar`,
     codeLang: 'bash',
     tags: ['Microservices', 'Service Discovery', 'Scenario'],
@@ -546,12 +498,11 @@ Pass \`-Dnetworkaddress.cache.ttl=10\` to the JVM startup command so resolved AL
     questionId: 'MS-DISC-025',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Don’t send live traffic before warmup finishes!',
+    hint: 'Gate incoming traffic behind a readiness probe.',
     mentalModel:
-      'Without a readiness probe, Kubernetes sends traffic as soon as the container port opens—before caches and connection pools finish warming up. Add startupProbe and readinessProbe targeting /actuator/health/readiness.',
+      'Enable Spring Boot’s readiness probe (/actuator/health/readiness) and startupProbe so Kubernetes waits until caches and connection pools are ready before routing live requests.',
     question: 'Scenario: A Spring Boot microservice starts in Kubernetes and receives traffic **before** its caches and DB pool are warmed up — throwing 500s for the first 10 seconds! Fix?',
-    answerMarkdown: `### Guard Traffic With \`readinessProbe\`!
-Enable Spring Boot Kubernetes health probes (\`management.endpoint.health.probes.enabled: true\`) and keep readiness \`OUT_OF_SERVICE\` until your warmup bean finishes loading caches & DB pools!`,
+    answerMarkdown: `Without a \`readinessProbe\`, Kubernetes routes traffic to the pod as soon as it starts listening on its port. Enable Kubernetes health probes in Spring Boot and configure \`readinessProbe\` (plus \`startupProbe\` if startup is slow) so traffic arrives only after initialization completes.`,
     codeSnippet: `management:
   endpoint:
     health:
@@ -564,12 +515,11 @@ Enable Spring Boot Kubernetes health probes (\`management.endpoint.health.probes
     questionId: 'MS-DISC-026',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Keep pod-to-pod traffic inside the same Availability Zone whenever healthy pods exist there.',
+    hint: 'Prefer calling pods in the same Availability Zone first.',
     mentalModel:
-      'Enable zone-aware / topology-aware routing so pods communicate with peers inside the same Availability Zone first—eliminating unnecessary cross-AZ AWS data transfer fees and reducing latency simultaneously.',
+      'Enable topology-aware or zone-aware routing so pods call peers in the same Availability Zone first, cutting both network latency and cross-AZ data transfer bills.',
     question: 'Scenario: Your cloud bill shows huge **cross-AZ data transfer charges** between `OrderService` and `CatalogService`. How can Service Discovery slash that cost?',
-    answerMarkdown: `### Same-AZ Routing Cuts Both Bill & Latency!
-Enable **Kubernetes Topology Aware Hints** (or Eureka \`prefer-same-zone-eureka: true\`). Traffic stays inside \`us-east-1a -> us-east-1a\` (**\$0 transfer**) unless that zone loses capacity!`,
+    answerMarkdown: `Cloud providers charge for traffic crossing between Availability Zones in both directions. Enable **Kubernetes Topology Aware Hints** (or Eureka \`prefer-same-zone-eureka: true\`) so services stay within the same AZ whenever healthy capacity exists locally, falling back to another AZ only during an outage.`,
     codeSnippet: `eureka:
   client:
     prefer-same-zone-eureka: true`,
@@ -580,16 +530,15 @@ Enable **Kubernetes Topology Aware Hints** (or Eureka \`prefer-same-zone-eureka:
     questionId: 'MS-DISC-027',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'A third-party outage should NEVER cause Kubernetes to kill your healthy pods!',
+    hint: 'Never include external third-party calls in a Kubernetes livenessProbe.',
     mentalModel:
-      'Putting an external API check inside livenessProbe causes Kubernetes to kill healthy pods in a restart loop whenever that external vendor goes down. Liveness must only check whether the pod’s own JVM is alive.',
+      'The livenessProbe checked the external payment provider, so when that vendor went down Kubernetes restarted every healthy Payment pod in a loop. Keep liveness strictly limited to local JVM health.',
     question: 'Scenario: A third-party payment provider goes down, and suddenly **Kubernetes restarts ALL 10 of your Payment pods endlessly**! What probe mistake caused this?',
-    answerMarkdown: `### Classic Production Anti-Pattern!
-Checking Stripe inside **\`livenessProbe\`** means: *Stripe down -> K8s thinks ALL 10 Payment pods are broken -> kills & restarts them endlessly* — making recovery even harder!
+    answerMarkdown: `The \`livenessProbe\` likely checks the external payment provider. Whenever that provider goes down, every pod fails liveness and Kubernetes kills and restarts all of them—even though the pods themselves are healthy.
 
-**Fix:** Check **only local JVM health** in \`livenessProbe\`! Handle Stripe downtime with a **Circuit Breaker** + fallback!`,
-    codeSnippet: `// livenessProbe  = "Is my JVM alive?"
-// CircuitBreaker = "Is Stripe currently reachable?"`,
+Restrict \`livenessProbe\` strictly to **local process health**, and handle external vendor outages with timeouts and a **Circuit Breaker**.`,
+    codeSnippet: `// livenessProbe  -> "Is my JVM alive?"
+// CircuitBreaker -> "Is the external vendor reachable?"`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery', 'Scenario'],
   }),
@@ -597,13 +546,12 @@ Checking Stripe inside **\`livenessProbe\`** means: *Stripe down -> K8s thinks A
     questionId: 'MS-DISC-028',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Remember local client-side caching inside Spring Cloud!',
+    hint: 'Existing callers keep using their cached instance lists.',
     mentalModel:
-      'Existing traffic between already-discovered services continues normally using each client’s local cached registry. Only newly launched or restarted pods cannot be discovered until Eureka recovers—which is why production always runs 3 Eureka peers.',
+      'Existing traffic keeps flowing using each client’s local cached registry. Only newly launched or restarted pods cannot be discovered until Eureka recovers.',
     question: 'Scenario: Your Eureka Server pod crashes for 3 minutes during a maintenance window. Do live users calling `OrderService -> PaymentService` experience an outage?',
-    answerMarkdown: `### Answer: **No Outage for Existing Pods!**
-Because Spring Cloud caches healthy instance lists locally in memory, \`OrderService\` keeps calling known \`PaymentService\` pods cleanly during the 3-minute blip! Run **3 Eureka peers** in prod so even new deploys/scales stay uninterrupted.`,
-    codeSnippet: `// Local cache keeps traffic flowing; 3-peer cluster prevents even registration gaps!`,
+    answerMarkdown: `No, already-running instances continue talking normally because Eureka clients cache healthy instance lists locally in memory. Only new deployments or newly scaled instances fail to register or appear until Eureka comes back. Still, always run 2–3 Eureka peers across zones in production.`,
+    codeSnippet: `// Existing calls use cached IPs; HA cluster protects scaling & deploys`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery', 'Scenario'],
   }),
@@ -611,13 +559,12 @@ Because Spring Cloud caches healthy instance lists locally in memory, \`OrderSer
     questionId: 'MS-DISC-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Avoid maintaining two overlapping service discovery systems!',
+    hint: 'Kubernetes already includes DNS-based service discovery natively.',
     mentalModel:
-      'Remove Eureka once fully on Kubernetes. Kubernetes natively provides CoreDNS, Services, Endpoints, readiness probes, and load balancing—running Eureka on top only adds redundant memory, lag, and operational complexity.',
+      'Remove Eureka once fully on Kubernetes. CoreDNS, Services, and readiness probes already handle discovery and load balancing cleanly across every language without extra infrastructure.',
     question: 'Scenario: You\'re migrating from EC2 + Eureka to **Kubernetes (EKS)**. Should you still run Eureka inside Kubernetes?',
-    answerMarkdown: `### Remove Eureka!
-During the hybrid migration (half EC2, half EKS), you may bridge briefly — **but once fully on EKS, delete Eureka!** Kubernetes \`Service\` + CoreDNS already does discovery faster, natively, and for every language.`,
-    codeSnippet: `// Just call http://payment-service:8080 (native K8s DNS)!`,
+    answerMarkdown: `No—remove Eureka once the migration completes. Kubernetes already provides service discovery, DNS, health probes, and basic load balancing natively for any programming language. Keeping Eureka on top adds redundant memory usage, cache lag, and operational overhead.`,
+    codeSnippet: `// Use native Kubernetes DNS directly: http://payment-service:8080`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Discovery', 'Scenario'],
   }),
@@ -625,14 +572,13 @@ During the hybrid migration (half EC2, half EKS), you may bridge briefly — **b
     questionId: 'MS-DISC-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'How does Spring know `order-service` is a registry name and not a real DNS domain?',
+    hint: 'Spring needs @LoadBalanced to resolve logical service names through discovery.',
     mentalModel:
-      'Without @LoadBalanced on the WebClient.Builder or RestClient.Builder bean, Spring passes the logical name directly to OS DNS and throws UnknownHostException. Adding @LoadBalanced attaches Spring Cloud LoadBalancer to resolve it via Service Discovery.',
+      'Missing @LoadBalanced causes WebClient to pass order-service straight to OS DNS, throwing UnknownHostException. Add @LoadBalanced so Spring Cloud LoadBalancer resolves it via Service Discovery.',
     question: 'Scenario: You call `webClient.get().uri("http://order-service/orders")` in Spring Boot, and it fails with `UnknownHostException: order-service` outside K8s. Why?',
-    answerMarkdown: `### Missing \`@LoadBalanced\` Annotation!
-Without \`@LoadBalanced\`, \`WebClient\` has no idea \`order-service\` lives inside Eureka/Consul — it asks the OS DNS, which responds *"Never heard of it!"*`,
+    answerMarkdown: `Without \`@LoadBalanced\` on the \`WebClient.Builder\` bean, Spring does not attach the discovery interceptor. It sends \`order-service\` straight to OS DNS, which cannot find it. Add \`@LoadBalanced\` so logical names resolve through Eureka or Consul.`,
     codeSnippet: `@Bean
-@LoadBalanced // <-- Enables Service Discovery + Load Balancing!
+@LoadBalanced
 WebClient.Builder webClientBuilder() {
     return WebClient.builder();
 }`,

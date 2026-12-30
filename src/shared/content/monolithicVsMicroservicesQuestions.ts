@@ -1,7 +1,7 @@
 import type { Question } from '../types.js';
 
-const TS = '2026-12-30T12:40:00.000Z';
-const BATCH = 'MS-MVM-30-DEEP';
+const TS = '2026-12-30T13:00:00.000Z';
+const BATCH = 'MS-MVM-30-V3';
 const CONCEPT = 'microservices.architecture-and-communication.monolithic-vs-microservices';
 
 function q(
@@ -63,45 +63,29 @@ export const MONOLITHIC_VS_MICROSERVICES_QUESTIONS: Question[] = [
     questionId: 'MS-MVM-001',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of one big restaurant kitchen vs a mall food court with separate specialized stalls.',
+    hint: 'Compare one deployable application against multiple independent services.',
     mentalModel:
-      'A monolith packages the entire application into one deployable unit sharing one codebase and usually one database, which makes early development simple. Microservices split the system into small, independently deployable services organized around business capabilities, each owning its own database, trading operational simplicity for independent scaling, deployment, and fault isolation.',
+      'A monolith puts the entire application into one deployable unit and usually one database, which keeps early development simple. Microservices split it into smaller, independently deployable services organized around business capabilities, each owning its own database.',
     question: 'What is a **Monolithic Architecture**, and what is a **Microservices Architecture**?',
-    answerMarkdown: `### 1. Real-World Analogy (Never Forget This)
-- **🟢 Monolith = One Giant Restaurant Kitchen**: One chef team cooks pizza, sushi, burgers, and desserts inside the same room using the same oven and pantry. Easy to start with, fast to pass plates hand-to-hand — **until** 50 chefs bump into each other and one oven fire shuts down the entire restaurant!
-- **🔵 Microservices = A Mall Food Court**: Pizza Stall, Sushi Stall, Burger Stall, and Dessert Stall each have their **own staff, own oven, own cash register, and own pantry**. If the Pizza Stall runs out of gas, Sushi and Burgers keep serving customers!
+    answerMarkdown: `A **monolith** packages all features—users, orders, payments, notifications—into a single deployable application (one JAR/WAR) sharing one process and usually one database. Calls between modules are plain in-memory method calls, so development, debugging, and local transactions are straightforward.
 
-### 2. Side-by-Side Architecture Diagram
+**Microservices** split the same system into small, independent applications aligned with business capabilities. Each service has its own codebase, deployment pipeline, and database, and services communicate over the network using HTTP, gRPC, or messaging.
+
 \`\`\`text
-MONOLITH (1 deployable JAR, 1 DB)       MICROSERVICES (3 deployables, 3 DBs)
-+--------------------------------+      +----------+  +----------+  +----------+
-|  Users  |  Orders  |  Payment  |      |  Users   |  |  Orders  |  | Payment  |
-|   (all in one JVM process)     |      | Service  |  | Service  |  | Service  |
-+--------------------------------+      +----------+  +----------+  +----------+
-|         [Single RDBMS]         |           |             |             |
-+--------------------------------+      [Users DB]    [Orders DB]   [Payment DB]
-                                              \\--- HTTP / gRPC / Kafka ---/
+Monolith (1 deployable)            Microservices (many deployables)
++-------------------------+        +--------+  +--------+  +---------+
+| Users | Orders | Pay    |        | Users  |  | Orders |  | Payment |
++-------------------------+        +--------+  +--------+  +---------+
+|     [Single DB]         |            |           |            |
++-------------------------+        [Users DB]  [Orders DB]  [Pay DB]
 \`\`\`
 
-### 3. How a Request Actually Differs
-- In a **Monolith**, \`OrderService\` calls \`paymentService.charge(order)\` directly in **JVM memory** — takes **nanoseconds**, never drops packets, and shares the same \`@Transactional\` DB commit.
-- In **Microservices**, \`OrderService\` sends a **network request** (REST/gRPC/Kafka) to \`PaymentService\` — takes **milliseconds**, can **time out or fail**, and cannot share a single SQL transaction.
+We use microservices when teams grow large or individual parts need independent scaling, deployments, or fault isolation—not simply because they are newer.`,
+    codeSnippet: `// Monolith: in-memory call (nanoseconds, shares @Transactional)
+paymentService.charge(order);
 
-### 4. Common Beginner Misconception
-> ⚠️ *"Microservices are always better than a monolith."*
-> **False!** Microservices solve **scaling and team-coordination problems**. If you have a small team, they slow you down with CI/CD, Kubernetes, tracing, and distributed bugs.`,
-    codeSnippet: `// MONOLITH: Direct in-memory method call inside the same JVM
-@Transactional
-public void placeOrder(Order order) {
-    orderRepo.save(order);          // same DB connection
-    paymentService.charge(order);   // ~10 nanoseconds, cannot lose packets
-}
-
-// MICROSERVICES: Remote call over the network (must handle failure!)
-public void placeOrder(Order order) {
-    orderRepo.save(order);          // saves to Orders DB ONLY
-    paymentClient.charge(order);    // ~15-50 ms over HTTP; CAN time out or 503!
-}`,
+// Microservices: network call (milliseconds, can fail or time out)
+paymentClient.charge(order);`,
     codeLang: 'java',
     tags: ['Microservices', 'Architecture', 'Foundation'],
   }),
@@ -109,28 +93,25 @@ public void placeOrder(Order order) {
     questionId: 'MS-MVM-002',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Compare them across deployment, scaling, data ownership, latency, transactions, failures, and operational cost.',
+    hint: 'Compare deployment, scaling, databases, latency, transactions, failure impact, and operational cost.',
     mentalModel:
-      'I compare them across seven axes: deployment unit, scaling granularity, data ownership, call latency, transaction model, fault blast radius, and operational complexity. Monoliths optimize for simplicity and local ACID transactions; microservices optimize for team autonomy, independent scaling, and fault isolation.',
+      'Monoliths optimize for simplicity, fast in-memory calls, and ACID transactions. Microservices optimize for independent deployments, targeted scaling, and fault isolation at the cost of distributed-systems complexity.',
     question: 'What are the core differences between Monolithic and Microservices architectures?',
-    answerMarkdown: `### Complete Interview Comparison Table
+    answerMarkdown: `The main trade-off is **simplicity** versus **independence at scale**.
 
-| Dimension | 🟢 Monolith | 🔵 Microservices | Why It Matters in Real Life |
-|---|---|---|---|
-| **Deployment Unit** | 1 single JAR/WAR | Many independent JARs/containers | Bug fix in Notifications doesn't risk redeploying Payments |
-| **Scaling** | Scale **everything** together | Scale **only** the hot service | Don't pay for 50 copies of Admin Reports just because Search is busy |
-| **Database** | Usually 1 shared DB | **1 private DB per service** | Prevents hidden coupling when schemas change |
-| **Communication** | In-memory Java calls (~ns) | Network calls: REST/gRPC/Kafka (~ms) | Network can fail — need timeouts, retries, circuit breakers |
-| **Transactions** | Simple ACID \`@Transactional\` | Saga / Outbox / Eventual consistency | Money & stock across services need extra design |
-| **Failure Blast Radius** | 1 OOM can crash the **whole app** | Isolated to that **one service** | Checkout stays UP even if PDF Invoice service crashes |
-| **Team & DevOps Cost** | Very low (1 repo, 1 pipeline) | High (K8s, tracing, gateways, contracts) | Biggest reason small startups stay monolithic first |
+| Aspect | Monolith | Microservices |
+|---|---|---|
+| **Deployment** | One deployable; small change redeploys everything | Deploy each service independently |
+| **Scaling** | Must scale the whole application together | Scale only the busy service |
+| **Database** | Usually one shared database | One private database per service |
+| **Communication** | In-memory calls (nanoseconds) | Network calls via REST, gRPC, or Kafka (ms) |
+| **Transactions** | Single local ACID \`@Transactional\` | Sagas, Outbox, eventual consistency |
+| **Failure impact** | One crash or OOM can take down everything | Contained to that service if protected |
+| **Operational cost** | Low (one build, one log stream) | High (CI/CD, K8s, tracing, gateways) |
 
-### Quick Decision Rule
-- **Pick 🟢 Monolith** when speed of building product features matters most and your team is small.
-- **Pick 🔵 Microservices** when multiple independent teams step on each other's toes or specific modules need dramatically different scaling/reliability.`,
-    codeSnippet: `Decision Cheat Sheet:
-  Team size 1-10, MVP changing daily      -> 🟢 Modular Monolith
-  Team size 30+, clear domains, high load -> 🔵 Microservices`,
+In practice, monoliths are faster for small teams building new products, while microservices pay off when independent teams and workloads outgrow a single codebase.`,
+    codeSnippet: `// Small team, evolving domain  -> Monolith
+// Large teams, uneven load     -> Microservices`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Foundation'],
   }),
@@ -138,41 +119,23 @@ public void placeOrder(Order order) {
     questionId: 'MS-MVM-003',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Imagine putting microservices-style walls inside a single Spring Boot application.',
+    hint: 'One deployable JAR, but strict internal walls between business modules.',
     mentalModel:
-      'A modular monolith keeps a single deployable artifact and database for simplicity, but enforces strict domain module boundaries inside the codebase. Modules only communicate via public interfaces or internal events, so you avoid the distributed-systems tax today while making future service extraction straightforward.',
+      'A modular monolith keeps a single deployment and database while enforcing strict module boundaries inside the code. Modules interact only through public interfaces or events, giving you low overhead today and an easy extraction path later.',
     question: 'What is a **Modular Monolith**, and why do architects love it as a starting point?',
-    answerMarkdown: `### 1. What It Actually Is
-A **Modular Monolith** runs as **ONE** Spring Boot JAR, **but** inside the code every domain (\`users\`, \`orders\`, \`payments\`) is walled off like its own mini-service:
-- Each module exposes **only a thin public interface** (e.g., \`UserApi\`).
-- Its repositories, entities, and helper classes are **private/internal** — other modules are **forbidden** to import them (enforced automatically by **ArchUnit** or **Spring Modulith**!).
+    answerMarkdown: `A **modular monolith** is a single Spring Boot application organized into well-isolated business modules such as \`users\`, \`orders\`, and \`payments\`.
 
-### 2. Visual Structure
-\`\`\`text
-+------------------- Single Spring Boot JAR -------------------+
-|   [ users ]  ---(public UserApi)--->  [ orders ]             |
-|   [UserRepo]  (BLOCKED from orders!)  [OrderRepo]            |
-|                                           |                  |
-|                                 (OrderPlacedEvent)           |
-|                                           v                  |
-|                                      [ payments ]            |
-+--------------------------------------------------------------+
-                         [ Single Postgres DB ]
-                  (schemas: users_sc | orders_sc | pay_sc)
-\`\`\`
+Each module exposes only a small public interface (or publishes internal events) and keeps its entities and repositories private. Tools like **ArchUnit** or **Spring Modulith** enforce these rules automatically in tests.
 
-### 3. Why Senior Engineers Love It
-1. **Zero network overhead**: calls are fast in-memory Java calls.
-2. **Easy refactoring**: move a boundary with IDE rename, not 6 cross-repo PRs.
-3. **Clean extraction path**: if \`payments\` later needs independent scaling, you already have a clean seam — just wrap \`PaymentApi\` in HTTP/Kafka!`,
-    codeSnippet: `// ✅ ALLOWED: Orders calls Users' public API interface
+It works well as a starting point because you keep fast in-memory calls, simple ACID transactions, and one deployment—and if one module later needs its own scale or team, you already have a clean boundary to extract into a microservice.`,
+    codeSnippet: `// Allowed: orders calls users' public interface
 class OrderService {
     private final UserApi userApi;
 }
 
-// ❌ BLOCKED by ArchUnit / Spring Modulith test!
+// Blocked by ArchUnit / Spring Modulith
 class OrderService {
-    private final UserRepository userRepo; // Breaks module boundary!
+    private final UserRepository userRepo; // breaks boundary
 }`,
     codeLang: 'java',
     tags: ['Microservices', 'Architecture', 'Foundation'],
@@ -181,32 +144,21 @@ class OrderService {
     questionId: 'MS-MVM-004',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'What happens if you split code into separate servers, but still have to deploy them all together?',
+    hint: 'Separate deployments on paper, but tightly coupled in reality.',
     mentalModel:
-      'A distributed monolith happens when services are physically deployed separately but remain tightly coupled via shared databases, shared domain JARs, or synchronous call chains — forcing lockstep deployments. It combines the operational pain of microservices with the coupling of a monolith.',
+      'A distributed monolith consists of separately deployed services that are still tightly coupled through shared databases, shared domain JARs, or lockstep releases—combining the complexity of microservices with the rigidity of a monolith.',
     question: 'What is a **Distributed Monolith** — and why is it the WORST architecture possible?',
-    answerMarkdown: `### 1. How Teams Accidentally Build One
-A company splits a big monolith into 10 separate JARs because *"microservices are modern"*, **but**:
-- All 10 services still connect to the **same database tables**.
-- They share a giant \`common-domain.jar\` containing entities and business logic.
-- Changing one field forces **all 10 teams to release together on Friday night**.
+    answerMarkdown: `A **distributed monolith** happens when a system is split into multiple deployed services, yet they cannot change, deploy, or run independently.
 
-### 2. Why It's Worse Than BOTH Alternatives
-\`\`\`text
-Architecture          Deploy Independence   Ops Simplicity
-----------------------------------------------------------
-🟢 Monolith               ❌ No                ✅ Yes
-🔵 True Microservices     ✅ Yes               ❌ No
-🔴 Distributed Monolith   ❌ No                ❌ No   <-- WORST!
-\`\`\`
+Common signs include:
+- Deploying Service A forces you to redeploy Services B and C at the same time (lockstep releases).
+- Multiple services read and write the exact same database tables.
+- A shared \`common-domain.jar\` forces every service to upgrade together.
+- Services call each other in long synchronous chains or cycles (\`A -> B -> A\`).
 
-### 3. Red Flags to Call Out in Interviews
-- **"Lockstep release"**: *"Deploy OrderService first, then PaymentService within 2 minutes, then UserService!"*
-- **Cross-service SQL JOINs**: OrderService runs \`SELECT * FROM payment_db.invoices\`.
-- **Circular HTTP calls**: \`A -> B -> C -> A\`.`,
-    codeSnippet: `// Classic Distributed Monolith symptom:
-// Developer edits 1 field in common-models.jar
-// -> must rebuild, retest, and redeploy ALL 8 services together!`,
+It is considered the worst outcome because you pay the full **network latency and operational cost** of microservices without gaining **independent deployability or fault isolation**.`,
+    codeSnippet: `// Sign of a distributed monolith:
+// Changing 1 field in common-models.jar forces rebuilding & deploying 6 services together`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Foundation'],
   }),
@@ -214,9 +166,9 @@ Architecture          Deploy Independence   Ops Simplicity
     questionId: 'MS-MVM-005',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'What is the #1 defining promise of microservices that lockstep deployments violate?',
+    hint: 'Which option breaks independent deployability?',
     mentalModel:
-      'Independent deployability is the defining test of true microservices. If deploying one service forces coordinated redeploys of other services, the services are tightly coupled into a distributed monolith.',
+      'Independent deployability is the defining test of microservices. Requiring simultaneous redeploys of other services signals tight coupling typical of a distributed monolith.',
     question: 'Which of the following is the strongest sign that a team has built a **Distributed Monolith**?',
     options: [
       { id: 'A', text: 'Each service has its own PostgreSQL schema' },
@@ -225,14 +177,12 @@ Architecture          Deploy Independence   Ops Simplicity
       { id: 'D', text: 'Services use different programming languages' },
     ],
     correctAnswers: ['C'],
-    answerMarkdown: `### Correct Answer: **C**
+    answerMarkdown: `**Correct answer: C.**
 
-- **Why C is right**: The core value of microservices is **independent deployability** — Team A should be able to deploy at 2 PM without waking up Team B or Team C. Lockstep releases prove hidden tight coupling!
-- **Why A is wrong**: Separate schemas/databases actually *promote* loose coupling.
-- **Why B is wrong**: Async Kafka events *decouple* services in time.
-- **Why D is wrong**: Polyglot services are completely normal in microservices.`,
-    codeSnippet: `// Litmus test: "Can I deploy OrderService at 2 PM without telling any other team?"
-// YES -> True microservice | NO -> Distributed monolith!`,
+The main promise of microservices is deploying one service independently without coordinating with other teams. Lockstep releases prove hidden tight coupling between services.
+
+Separate schemas (A), async Kafka messaging (B), and multiple languages (D) are all normal practices in healthy microservices.`,
+    codeSnippet: `// Litmus test: Can Team A deploy at 2 PM without coordinating with Team B?`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'MCQ'],
   }),
@@ -240,23 +190,19 @@ Architecture          Deploy Independence   Ops Simplicity
     questionId: 'MS-MVM-006',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Think about startup speed, domain clarity, team size, and DevOps maturity.',
+    hint: 'Consider team size, product stage, scale, and DevOps readiness.',
     mentalModel:
-      'A monolith is the better choice when the team is small, domain boundaries are still evolving, scale is modest, or the organization lacks mature DevOps automation. You ship features faster and avoid premature distributed-systems overhead.',
+      'A monolith is usually better when the team is small, business requirements are changing quickly, scale is modest, or you lack mature DevOps tooling for distributed systems.',
     question: 'When is a **Monolith** actually BETTER than Microservices?',
-    answerMarkdown: `### The "Monolith First" Principle
-Even Martin Fowler (who literally helped define microservices) recommends starting with a monolith in most new projects!
+    answerMarkdown: `A monolith is the stronger choice when:
+- **The team is small** (roughly 1–10 developers) and can easily coordinate in one repository.
+- **The domain is still evolving** (MVPs/startups), where refactoring code in one project is far faster than changing network contracts.
+- **Load is predictable and modest**—a single well-tuned app with PostgreSQL handles thousands of requests per second comfortably.
+- **DevOps maturity is limited**, since microservices require automated CI/CD, container orchestration, centralized logging, metrics, and tracing from day one.
 
-### 4 Situations Where a Monolith Wins Easily
-1. **🟢 Small team (1–10 developers)**: No need to split communication into separate orgs yet.
-2. **🟢 Unclear / fast-changing domain (Startup / MVP)**: Moving a method between packages takes **5 seconds**; moving an API between microservices takes **days**!
-3. **🟢 Predictable / modest scale**: A single modern server with Postgres handles **thousands of requests/sec** easily — Stack Overflow ran on a monolith for years!
-4. **🟢 Limited DevOps maturity**: Microservices need automated CI/CD, Docker/K8s, centralized logs, metrics, and tracing from day one.
-
-### Interview Gold
-Saying *"I'd start with a Modular Monolith and only extract services when scale or team boundaries justify the cost"* signals **real senior judgment** instead of resume-driven development!`,
-    codeSnippet: `// Premature microservices = spending 70% of sprint on Kubernetes/YAML
-// Modular monolith        = spending 90% of sprint shipping real user value!`,
+Starting with a monolith avoids spending engineering time on infrastructure before the product actually needs it.`,
+    codeSnippet: `// Refactoring a boundary in a monolith: rename package (minutes)
+// Refactoring across microservices:     new API, contract tests, dual deploy (days)`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Foundation'],
   }),
@@ -264,35 +210,22 @@ Saying *"I'd start with a Modular Monolith and only extract services when scale 
     questionId: 'MS-MVM-007',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'What happens if Service B reads Service A’s table directly and Service A renames a column?',
+    hint: 'No service should directly query or join another service’s database tables.',
     mentalModel:
-      'Database-per-service ensures each microservice exclusively owns its schema and data. Other services access that data only through public APIs or events, which preserves independent evolution, fault isolation, and the freedom to pick the right database technology per service.',
+      'Database-per-service means each microservice exclusively owns its data and schema. Other services access that data only through public APIs or events, preserving schema autonomy, fault isolation, and storage flexibility.',
     question: 'What is the **Database-per-Service** pattern, and why is it mandatory in true microservices?',
-    answerMarkdown: `### 1. The Rule
-Every microservice gets its **own private database** (or, to save cloud cost on small teams, its own isolated Postgres **schema with separate DB credentials**). **No other service is allowed to query its tables directly.**
+    answerMarkdown: `In **database-per-service**, each microservice owns its private database (or at minimum its own isolated schema with separate credentials). Other services cannot directly \`SELECT\`, \`JOIN\`, or modify its tables.
 
-### 2. Visual Comparison
-\`\`\`text
-❌ SHARED DB (Fragile!)               ✅ DATABASE PER SERVICE (Decoupled!)
-[Order]  [Payment]  [Shipping]        [Order]    [Payment]   [Shipping]
-   \\        |         /                  |           |           |
-   [ ONE giant DB table ]            [OrderDB]  [PayDB]     [ShipDB]
-(Rename 1 column -> ALL 3 crash!)    (Each evolves freely via APIs/events!)
-\`\`\`
+This is required for three reasons:
+1. **Independent schema changes:** \`OrderService\` can rename columns or add indexes without breaking \`PaymentService\`.
+2. **Fault isolation:** A heavy reporting query cannot lock or slow down checkout tables.
+3. **Storage freedom:** One service can use PostgreSQL while another uses Elasticsearch or Redis.
 
-### 3. The 3 Big Benefits
-1. **Schema freedom**: \`OrderService\` can rename columns, add indexes, or migrate schemas without coordinating with anyone.
-2. **Fault isolation**: A slow analytics query on Reporting's DB cannot lock Orders' checkout table!
-3. **Polyglot persistence**: Use Postgres for Payments, Elasticsearch for Search, Redis for Cart.
+The trade-off is losing cross-service SQL joins, which you replace with API calls, CQRS read views, or small event-synced data snapshots.`,
+    codeSnippet: `-- Avoid: OrderService reading PaymentService's database directly
+SELECT * FROM payment_db.payments WHERE order_id = 42;
 
-### 4. The Honest Trade-Off
-You lose cross-service SQL \`JOIN\`s! You replace them with **API Composition**, **CQRS read projections**, or storing a small **event-synced snapshot**.`,
-    codeSnippet: `-- ❌ FORBIDDEN: OrderService directly joins PaymentService's table
-SELECT o.id, p.status
-FROM orders o
-JOIN payment_db.payments p ON p.order_id = o.id;
-
--- ✅ RIGHT: OrderService stores its own payment_status updated via PaymentCompleted event
+-- Prefer: OrderService keeps payment_status updated via PaymentCompleted event
 SELECT id, payment_status FROM orders WHERE id = 42;`,
     codeLang: 'sql',
     tags: ['Microservices', 'Architecture', 'Foundation'],
@@ -301,28 +234,17 @@ SELECT id, payment_status FROM orders WHERE id = 42;`,
     questionId: 'MS-MVM-008',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Think about how company org charts end up showing up in software architecture.',
+    hint: 'Software architecture tends to mirror the company org chart.',
     mentalModel:
-      'Conway’s Law observes that software architecture naturally mirrors a company’s team communication structure. The Inverse Conway Maneuver deliberately organizes small cross-functional teams around business domains so the resulting microservices stay clean and loosely coupled.',
+      'Conway’s Law states that systems end up mirroring the communication structure of the teams building them. Organizing small cross-functional teams around business domains naturally produces cleaner microservice boundaries.',
     question: 'What is **Conway\'s Law**, and how does it shape microservices architecture?',
-    answerMarkdown: `### 1. The Quote
-> *"Organizations which design systems are constrained to produce designs which are copies of the communication structures of these organizations."* — Melvin Conway (1967)
+    answerMarkdown: `**Conway's Law** states that organizations design systems that mirror their communication structures.
 
-### 2. Concrete Example
-- **Horizontal Silo Teams** (UI team, Backend team, DBA team): Every single feature has to pass through **3 separate teams** — producing a 3-layer architecture with slow handoffs!
-- **Vertical Product Teams** (**Inverse Conway Maneuver**): Checkout Team owns its **API + DB + UI + On-call**. Payments Team owns its **API + DB + On-call**. Result? **Clean, autonomous microservices!**
+If a company is split into horizontal silos (UI team, backend team, DBA team), every feature requires handoffs across all three teams, naturally pushing the design toward tightly coupled layers.
 
-\`\`\`text
-BAD (Horizontal Silos)         GOOD (Vertical Domain Teams)
-[  Frontend Team   ]           [Checkout]  [Payments]  [Shipping]
-[  Backend Team    ]           |   UI   |  |   UI   |  |   UI   |
-[     DBA Team     ]           |  API   |  |  API   |  |  API   |
-(Every feature = 3 queues!)    |   DB   |  |   DB   |  |   DB   |
-\`\`\``,
-    codeSnippet: `// Inverse Conway Maneuver:
-// Step 1: Form autonomous domain teams (e.g., Team Orders, Team Payments)
-// Step 2: Give each team full ownership of their service + DB + CI/CD
-// Result: Clean boundaries naturally emerge!`,
+The **Inverse Conway Maneuver** flips this: organize small, vertical teams around business domains—for example, a Checkout team that owns its UI, API, database, and on-call alerts. Service boundaries then align cleanly with team ownership.`,
+    codeSnippet: `Siloed teams:   [UI Team] -> [Backend Team] -> [DBA Team]  (slow handoffs)
+Domain teams:   [Checkout: UI+API+DB]  [Payments: UI+API+DB]`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Foundation'],
   }),
@@ -330,65 +252,32 @@ BAD (Horizontal Silos)         GOOD (Vertical Domain Teams)
     questionId: 'MS-MVM-009',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'On Black Friday, does Admin Reporting get the same traffic spike as Product Search?',
+    hint: 'Only scale the service experiencing the traffic spike.',
     mentalModel:
-      'Microservices let you scale each capability independently according to its actual load and resource profile—CPU-heavy, memory-heavy, or high-QPS—instead of paying to replicate the entire application uniformly like a monolith.',
+      'Microservices allow scaling each service independently based on its actual traffic and hardware needs instead of replicating the entire application like a monolith.',
     question: 'What is **independent scaling**, and how does it save money in microservices?',
-    answerMarkdown: `### 1. Real Black Friday Traffic Numbers
-Suppose your e-commerce site gets slammed on Black Friday:
-- **Product Search**: **100,000 req/s** (CPU + Elasticsearch heavy) 🔥
-- **Checkout / Orders**: **5,000 req/s** (DB write heavy)
-- **Admin Reports**: **10 req/s** (occasional PDF exports)
+    answerMarkdown: `Different features rarely share the same load. During a flash sale, **Product Search** might receive 100,000 req/s, **Checkout** 5,000 req/s, and **Admin Reports** 10 req/s.
 
-### 2. Cost & Efficiency Difference
-\`\`\`text
-MONOLITH (must scale the ENTIRE box):
-  [Search + Checkout + Admin] x 50 huge pods  -->  wasting RAM on 49 idle Admin copies!
-
-MICROSERVICES (scale ONLY what is hot):
-  [Search]   x 50 pods  (right-sized!)
-  [Orders]   x  8 pods  (right-sized!)
-  [Admin]    x  1 pod   (tiny!)
-\`\`\`
-
-### 3. Hardware Specialization Too!
-You can run **Recommendation/ML** on GPU nodes, **Search** on high-RAM nodes, and **Orders** on balanced compute nodes — impossible inside a single monolith JAR!`,
-    codeSnippet: `# Kubernetes HPA scales ONLY product-search automatically during spikes:
-kind: HorizontalPodAutoscaler
-metadata:
-  name: search-service-hpa
-spec:
-  minReplicas: 3
-  maxReplicas: 50
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          averageUtilization: 70`,
-    codeLang: 'yaml',
+In a monolith, scaling to handle Search forces you to run 50 full copies of Checkout and Admin Reports too. With microservices, you run 50 pods of Search, 8 of Orders, and 1 of Admin—and you can even place ML or PDF services on specialized CPU/memory node types.`,
+    codeSnippet: `Monolith:      [Search + Orders + Admin] x 50 pods
+Microservices: [Search] x 50 | [Orders] x 8 | [Admin] x 1`,
+    codeLang: 'text',
     tags: ['Microservices', 'Architecture'],
   }),
   q({
     questionId: 'MS-MVM-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of watertight compartments on a ship.',
+    hint: 'Contain crashes to one service instead of taking the whole platform down.',
     mentalModel:
-      'Fault isolation limits the blast radius of a crash or memory leak to one service instead of taking down the whole platform. When combined with timeouts, bulkheads, and circuit breakers, non-critical failures degrade gracefully while core revenue flows keep running.',
+      'Fault isolation limits the blast radius of a bug or memory leak to a single service. To actually achieve it, synchronous calls must still be protected with timeouts, circuit breakers, and bulkheads.',
     question: 'What is **Fault Isolation** (blast radius) in Monolith vs Microservices?',
-    answerMarkdown: `### 1. The Ship Compartment Analogy
-If a ship has **one giant hull** (Monolith), a single hole sinks the whole ship. If it has **watertight compartments** (Microservices), flooding one room leaves the rest floating!
+    answerMarkdown: `In a monolith, all modules share one JVM process. An \`OutOfMemoryError\` or infinite loop in an invoice PDF generator can crash the entire process—taking login, search, and checkout down with it.
 
-### 2. Real Outage Example
-- **🟢 Monolith**: A buggy report query leaks memory -> \`OutOfMemoryError\` -> JVM crashes -> **Login, Search, Cart, and Checkout ALL go down!**
-- **🔵 Microservices**: \`InvoicePdfService\` hits OOM and restarts -> **Customers keep browsing and placing orders normally!** Invoices wait safely in Kafka and generate 2 minutes later when the pod recovers.
+In microservices, running \`InvoicePdfService\` separately contains the crash. Customers keep placing orders while invoices wait safely in a queue until the pod restarts.
 
-### 3. Crucial Caveat!
-Fault isolation is **NOT automatic** in microservices! If \`Checkout\` calls \`Recommendations\` **synchronously without a timeout or circuit breaker**, a slow \`Recommendations\` service can *still* freeze \`Checkout\`! Always pair microservices with **timeouts + circuit breakers + async decoupling**.`,
-    codeSnippet: `// ❌ Synchronous without protection: still cascades!
-// ✅ Protected: Checkout keeps working even when Recommendations is DOWN
-@CircuitBreaker(name = "recommendations", fallbackMethod = "defaultTrending")
+One catch: fault isolation is **not automatic**. If checkout calls a failing service synchronously without timeouts or a circuit breaker, threads still back up and cascade the outage.`,
+    codeSnippet: `@CircuitBreaker(name = "recommendations", fallbackMethod = "trendingFallback")
 public List<ProductDto> getRecommendations(Long userId) {
     return recClient.fetchForUser(userId);
 }`,
@@ -399,29 +288,19 @@ public List<ProductDto> getRecommendations(Long userId) {
     questionId: 'MS-MVM-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Remember: a network call can vanish, hang, duplicate, or arrive out of order.',
+    hint: 'Never assume a network call behaves like a local Java method call.',
     mentalModel:
-      'When you replace in-memory calls with network calls, you face the Fallacies of Distributed Computing—assuming the network is reliable, zero-latency, secure, or unchanging will cause production outages. Every remote call must explicitly handle timeouts, retries, idempotency, and partial failures.',
+      'The Fallacies of Distributed Computing warn that networks are unreliable, have real latency, are insecure by default, and change topology constantly—so every remote call needs timeouts, retries, security, and service discovery.',
     question: 'What are the **Fallacies of Distributed Computing** (the top traps developers forget when leaving a monolith)?',
-    answerMarkdown: `### Why Microservices Bugs Surprise Monolith Developers
-In a monolith, calling a Java method takes **10 nanoseconds** and never drops halfway. Across the network, **everything that can fail, eventually will!**
+    answerMarkdown: `Moving from in-memory calls to network calls introduces failure modes that never happen inside a single JVM. The most important assumptions **not** to make are:
 
-| Fallacy (What People Wrongly Assume) | Reality in Production | What You Must Build |
-|---|---|---|
-| 1. *"The network is reliable"* | Packets drop, pods restart mid-call | **Retries + Circuit Breaker + DLQ** |
-| 2. *"Latency is zero"* | 10 sequential calls × 30ms = **300ms+** | **Parallel calls, batching, caching, gRPC** |
-| 3. *"Bandwidth is infinite"* | Returning 50MB JSON kills pods | **Pagination, compression, projections** |
-| 4. *"The network is secure"* | Compromised pod can spoof headers | **TLS / mTLS + JWT validation** |
-| 5. *"Topology doesn't change"* | Pod IPs change on every deploy/scale | **Service Discovery (K8s DNS / Consul)** |
-
-### Golden Rule
-Write every remote client call as if the downstream server **will** hang for 30 seconds or return \`503\` at 3 AM tonight!`,
-    codeSnippet: `// Every production inter-service call checklist:
-// [x] Connect timeout (1-2s) & Read timeout (2-5s)
-// [x] Retry ONLY transient errors (with backoff + jitter)
-// [x] Circuit breaker + honest fallback
-// [x] Idempotency key for write retries
-// [x] traceId header propagated for debugging`,
+- **The network is reliable:** Packets drop and pods restart mid-request, so plan for timeouts, retries, and circuit breakers.
+- **Latency is zero:** Ten sequential 30 ms HTTP calls add 300 ms right away—batch or parallelize where possible.
+- **Bandwidth is infinite:** Always paginate list endpoints and trim large payloads.
+- **The network is secure:** Authenticate and encrypt internal calls (TLS/mTLS, JWT).
+- **Topology doesn't change:** Pod IPs rotate constantly, so use service discovery instead of hardcoded addresses.`,
+    codeSnippet: `// Remote call baseline:
+// timeout + retry (transient only) + circuit breaker + idempotency + traceId`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture'],
   }),
@@ -429,39 +308,29 @@ Write every remote client call as if the downstream server **will** hang for 30 
     questionId: 'MS-MVM-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Put a router in front of the old monolith and move one feature at a time.',
+    hint: 'Put an API Gateway in front of the monolith and migrate one route at a time.',
     mentalModel:
-      'The Strangler Fig pattern migrates a legacy monolith incrementally by placing an API Gateway in front of it and gradually routing specific paths to newly extracted microservices. It avoids the huge risk of a big-bang rewrite while delivering value from day one.',
+      'The Strangler Fig pattern migrates a monolith incrementally by routing specific paths through an API Gateway to newly extracted microservices while the legacy app handles everything else.',
     question: 'What is the **Strangler Fig Pattern** for migrating a Monolith to Microservices safely?',
-    answerMarkdown: `### 1. Why "Big-Bang Rewrites" Almost Always Fail
-Stopping all feature work for 18 months to rewrite a monolith from scratch usually runs over budget, misses subtle legacy edge cases, and fails at cutover!
+    answerMarkdown: `Big-bang rewrites are risky because they halt feature work and often fail during cutover. The **Strangler Fig pattern** replaces the monolith piece by piece:
 
-### 2. How Strangler Fig Works (Step by Step)
-1. **Place an API Gateway** (Nginx / Spring Cloud Gateway / Kong) in front of the monolith.
-2. **Pick ONE small, isolated feature** (e.g., \`Notifications\`) and build it as a new microservice.
-3. **Flip the route** for \`/api/notifications/**\` to the new service; all other traffic stays on the monolith!
-4. **Verify in prod** (canary 5% → 100%).
-5. **Repeat** until the monolith shrinks away or only stable boring modules remain!
+1. Place an API Gateway or reverse proxy in front of the monolith.
+2. Extract one isolated capability (for example, Notifications) into a new service.
+3. Route \`/api/notifications/**\` to the new service while all other paths stay on the monolith.
+4. Repeat gradually until the monolith shrinks to a manageable core or retires completely.
 
 \`\`\`text
-                    +---- /api/notifications/** ---> 🔵 New Notification Svc
-Client -> [Gateway] +---- /api/search/**        ---> 🔵 New Search Svc
-                    +---- /api/**               ---> 🟢 Legacy Monolith (shrinking!)
+Client -> [API Gateway]
+            ├── /api/notifications/** -> New Notification Service
+            └── /api/**               -> Legacy Monolith
 \`\`\``,
-    codeSnippet: `spring:
-  cloud:
-    gateway:
-      routes:
-        # Phase 1: strangle Notifications out of the monolith
-        - id: notifications-new
-          uri: lb://notification-service
-          predicates:
-            - Path=/api/notifications/**
-        # Everything else keeps running safely on legacy monolith
-        - id: legacy-monolith
-          uri: http://legacy-monolith:8080
-          predicates:
-            - Path=/api/**`,
+    codeSnippet: `routes:
+  - id: notifications-new
+    uri: lb://notification-service
+    predicates: [Path=/api/notifications/**]
+  - id: monolith-fallback
+    uri: http://legacy-monolith:8080
+    predicates: [Path=/api/**]`,
     codeLang: 'yaml',
     tags: ['Microservices', 'Architecture'],
   }),
@@ -469,30 +338,18 @@ Client -> [Gateway] +---- /api/search/**        ---> 🔵 New Search Svc
     questionId: 'MS-MVM-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Not every data problem fits neatly in a relational table.',
+    hint: 'Match each service’s database and language to its actual workload.',
     mentalModel:
-      'Polyglot persistence lets each microservice choose the database engine that best matches its access pattern—such as PostgreSQL for ACID orders, Elasticsearch for full-text search, and Redis for sub-millisecond sessions. Polyglot programming extends that freedom to languages, though teams should standardize carefully to keep operations manageable.',
+      'Polyglot persistence lets each service pick the storage engine that fits its access pattern, while polyglot programming allows different languages per service. Both should be standardized sensibly to keep operations manageable.',
     question: 'What is **Polyglot Persistence** and **Polyglot Programming** in microservices?',
-    answerMarkdown: `### 1. Polyglot Persistence (Right Database per Job)
-Because each service owns its own data, every team picks the **best database for its exact workload**:
+    answerMarkdown: `**Polyglot persistence** means each service uses the database best suited for its workload instead of forcing everything into one engine:
+- **PostgreSQL** for ACID transactions like orders and payments.
+- **Elasticsearch** for full-text product search.
+- **Redis** for low-latency sessions, carts, and rate limiting.
 
-| Service | Best Database | Why? |
-|---|---|---|
-| **Orders / Payments** | **PostgreSQL** | Strict ACID transactions & relational integrity |
-| **Product Search** | **Elasticsearch / OpenSearch** | Typo-tolerant full-text search & facets |
-| **Cart / Sessions / Rate Limit** | **Redis** | Sub-millisecond in-memory reads/writes + TTL |
-| **Audit / Clickstream / Metrics** | **Cassandra / ClickHouse** | Massive append-only write throughput |
-
-### 2. Polyglot Programming (Right Language per Job)
-- Core APIs in **Java / Spring Boot**
-- ML recommendations in **Python**
-- Ultra-lean network proxy / CLI tooling in **Go**
-
-### ⚠️ Watch the Ops Tax!
-Don't adopt 6 languages and 7 databases just because you can! Every extra DB/language requires hiring, patching, backups, and on-call expertise. Standardize on **2–3 proven choices**.`,
-    codeSnippet: `// Practical company standard:
-// Languages: Java (core APIs) + Python (ML)
-// Databases: Postgres (primary ACID) + Redis (cache) + Elasticsearch (search)`,
+**Polyglot programming** extends this to languages—for example, core APIs in Java and ML ranking in Python. In practice, most teams standardize on 2–3 languages and databases so hiring, monitoring, and on-call support remain manageable.`,
+    codeSnippet: `// Practical stack:
+// Java (APIs) + Python (ML) | Postgres (ACID) + Redis (cache) + Elasticsearch (search)`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture'],
   }),
@@ -500,31 +357,25 @@ Don't adopt 6 languages and 7 databases just because you can! Every extra DB/lan
     questionId: 'MS-MVM-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Remember the 3 pillars: Logs, Metrics, and Distributed Traces.',
+    hint: 'One user request crosses many services, so you need Logs, Metrics, and Traces.',
     mentalModel:
-      'In a monolith one stack trace tells the whole story, whereas a single microservice request hops across many pods. Production microservices require the three pillars of observability—centralized structured logs, Prometheus/Grafana metrics, and OpenTelemetry distributed tracing linked by a shared traceId.',
+      'Microservices require three pillars of observability—centralized structured logs, metrics, and distributed tracing sharing a common traceId—so you can pinpoint which hop failed or slowed down.',
     question: 'How does **observability** differ between a Monolith and Microservices?',
-    answerMarkdown: `### 1. Why Debugging Changes Completely
-In a monolith, when checkout fails, you open **one log file** and read **one stack trace**.
-In microservices, one button click might hop through:
-\`Gateway -> Order -> Inventory -> Payment -> Kafka -> Notification\` (across **30 pods**!).
+    answerMarkdown: `In a monolith, a single log file and stack trace usually explain what went wrong. In microservices, one request can hop across several services and dozens of pods, so you need all three pillars working together:
 
-### 2. The 3 Pillars of Observability
-1. **📝 Centralized Structured Logs (ELK / Grafana Loki)**: Every pod ships JSON logs tagged with \`service\`, \`pod\`, and \`traceId\`.
-2. **📈 Metrics (Prometheus + Grafana)**: Track **RED** metrics per service: **R**ate (req/s), **E**rrors (%), **D**uration (p50/p95/p99 latency).
-3. **🧵 Distributed Tracing (OpenTelemetry + Jaeger/Tempo)**: Follows **one single \`traceId\`** across every HTTP/gRPC/Kafka hop and draws a visual waterfall showing **exactly which service was slow or failed**!
+- **Centralized logs** (ELK / Loki): Structured JSON logs from every pod collected in one searchable place.
+- **Metrics** (Prometheus + Grafana): Request rate, error percentage, and latency percentiles (p95/p99) per service.
+- **Distributed tracing** (OpenTelemetry + Jaeger/Tempo): Carries a shared \`traceId\` across HTTP, gRPC, and Kafka so you can see the full request timeline.
 
 \`\`\`text
-traceId = 9f8a21b4
-  [Gateway]     |---------------------------------------| 420ms
-    [Order]       |-----------------------------------| 390ms
-      [Inventory]   |-----|                               40ms
-      [Payment]           |-----------------------|      310ms  <-- BOTTLENECK!
+traceId=a9f2
+  Gateway   |-----------------------| 420ms
+    Order     |-------------------|   390ms
+      Payment   |--------------|      310ms  <- slow hop
 \`\`\``,
-    codeSnippet: `# Spring Boot 3 automatically injects traceId & spanId into every log line:
-logging:
+    codeSnippet: `logging:
   pattern:
-    level: "%5p [\${spring.application.name},trace=%X{traceId:-},span=%X{spanId:-}]"`,
+    level: "%5p [trace=%X{traceId:-},span=%X{spanId:-}]"`,
     codeLang: 'yaml',
     tags: ['Microservices', 'Architecture'],
   }),
@@ -532,25 +383,16 @@ logging:
     questionId: 'MS-MVM-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Amazon’s famous rule about team size and end-to-end ownership.',
+    hint: 'Small autonomous teams (6–10 people) owning their services end to end.',
     mentalModel:
-      'The Two-Pizza Team rule says each microservice team should be small enough to feed with two pizzas—roughly 6 to 10 people—owning their services end-to-end from code and tests to CI/CD, database, and production on-call.',
+      'The Two-Pizza Team rule keeps teams small—around 6 to 10 people—with full end-to-end ownership of their services, including code, database, deployments, and production on-call.',
     question: 'What is the **Two-Pizza Team** rule for microservices sizing?',
-    answerMarkdown: `### 1. Where It Comes From
-Popularized by Amazon, the rule keeps teams small (**~6–10 people**) so communication stays fast instead of drowning in meetings!
+    answerMarkdown: `Popularized by Amazon, the **Two-Pizza Team** rule says a team should be small enough to be fed by two pizzas—roughly **6 to 10 people**.
 
-### 2. "You Build It, You Run It"
-Each Two-Pizza Team owns a coherent set of microservices **end-to-end**:
-- ✅ Writes the code & automated tests
-- ✅ Owns the database schema & migrations
-- ✅ Deploys via its own CI/CD pipeline
-- ✅ Gets paged if it breaks at 3 AM (creates instant motivation for good quality & alerts!)
-
-### 3. Why It Beats Shared Teams
-When *everybody* owns a service, *nobody* owns it — tech debt piles up and alerts get ignored.`,
-    codeSnippet: `// Communication paths grow as n*(n-1)/2:
-//  6 people =  15 paths (fast!)
-// 20 people = 190 paths (slow, meetings everywhere!)`,
+The goal is fast communication and clear end-to-end ownership ("you build it, you run it"): the same team writes the code, owns the database schema, runs CI/CD, and supports production alerts. When teams grow larger or share ownership vaguely, coordination slows and bugs fall through the cracks.`,
+    codeSnippet: `// Communication links grow as n*(n-1)/2:
+//  6 people =  15 paths
+// 20 people = 190 paths`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture'],
   }),
@@ -558,26 +400,20 @@ When *everybody* owns a service, *nobody* owns it — tech debt piles up and ale
     questionId: 'MS-MVM-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'You can’t easily spin up 25 microservices on a developer laptop for every test.',
+    hint: 'Avoid spinning up all 25 services for every test; use Testcontainers and contract tests.',
     mentalModel:
-      'Testing microservices relies on fast unit tests, real-dependency integration tests with Testcontainers, and consumer-driven contract tests like Pact to catch breaking API changes in CI without spinning up the entire fleet of services.',
+      'Microservices testing relies on fast unit tests, per-service integration tests with Testcontainers, and consumer-driven contract tests like Pact to catch breaking API changes without maintaining brittle full-system environments.',
     question: 'How does **testing** become harder in Microservices compared to a Monolith?',
-    answerMarkdown: `### 1. Why End-to-End Tests Don't Scale
-In a monolith, one \`@SpringBootTest\` tests the whole flow. In microservices, spinning up **25 services + 4 DBs + Kafka** for every PR is slow, flaky, and expensive!
+    answerMarkdown: `In a monolith, a single integration test suite can exercise most flows end to end. In microservices, running 20 services locally or in CI for every pull request is slow, expensive, and flaky.
 
-### 2. The Modern Microservices Testing Strategy
-\`\`\`text
-          /  Few E2E Smoke Tests   \\      (only critical user journeys!)
-         /  Contract Tests (Pact)   \\     (verify API JSON compatibility in CI!)
-        / Integration (Testcontainers)\\  (real Postgres/Kafka in Docker per service)
-       /     Fast Unit Tests (70%+)    \\  (milliseconds, mock external clients)
-\`\`\`
-- **Unit tests**: Verify business rules fast.
-- **Testcontainers**: Spin up a *real* ephemeral Postgres/Redis/Kafka container for *this service only*.
-- **Contract tests (Pact / Spring Cloud Contract)**: Consumer writes expected JSON shape -> Provider runs it in CI -> **catches renamed fields before deploy!**`,
-    codeSnippet: `// Consumer-side Pact expectation:
-// "When OrderService calls GET /users/1, response MUST contain numeric 'id' and string 'email'"
-// Provider (UserService) runs this contract on EVERY pull request!`,
+Teams solve this with layered testing:
+- **Unit tests** for core business rules (fast, isolated).
+- **Integration tests with Testcontainers** to run a real Postgres, Redis, or Kafka container for that service only.
+- **Contract tests (Pact / Spring Cloud Contract)** where consumers define the JSON fields they rely on and providers verify them automatically in CI—catching breaking changes before deployment.
+- **A small set of E2E smoke tests** for only the most critical user journeys.`,
+    codeSnippet: `// Contract test idea:
+// OrderService expects GET /users/1 to include numeric "id" and string "email".
+// UserService verifies that contract on every pull request.`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture'],
   }),
@@ -585,54 +421,36 @@ In a monolith, one \`@SpringBootTest\` tests the whole flow. In microservices, s
     questionId: 'MS-MVM-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Compare Rolling, Blue-Green, and Canary deployments.',
+    hint: 'Expose a new version to a small slice of users first before rolling out fully.',
     mentalModel:
-      'Smaller, independent microservices make progressive delivery strategies—Rolling, Blue-Green, and Canary—safer and faster. Canary releases expose a new version to a small percentage of live traffic first, allowing automatic rollback before most users are affected.',
+      'Independent services make Rolling, Blue-Green, and Canary deployments lower risk. Canary rollouts send a small percentage of live traffic to v2 first so issues can be caught and rolled back quickly.',
     question: 'What is **Zero-Downtime / Canary Deployment**, and why is it safer in microservices?',
-    answerMarkdown: `### The 3 Modern Deployment Strategies
+    answerMarkdown: `Zero-downtime strategies let you release changes without dropping user requests:
+- **Rolling update:** Replaces old pods with new pods gradually (Kubernetes default).
+- **Blue-Green:** Runs old (Blue) and new (Green) environments side by side and switches traffic all at once for instant rollback.
+- **Canary:** Routes a small slice (e.g., 5%) of live traffic to v2 first, monitors error rates and latency, and ramps up only if healthy.
 
-1. **🔄 Rolling Update**: Replaces pods one by one (\`v1 -> v2\`). Simple, default in Kubernetes!
-2. **🟢🔵 Blue-Green**: Keeps full **Blue (v1)** and **Green (v2)** running side-by-side; switches load balancer 100% instantly! Instant rollback, 2x temp compute cost.
-3. **🐤 Canary Deployment**: Sends **5% of real traffic** to \`v2\` first, watches error rate/p99 latency for 10 minutes, then ramps \`5% -> 25% -> 100%\`!
-
-\`\`\`text
-Canary Rollout:
-  v1 (proven) <--- 95% traffic
-  v2 (new)    <---  5% traffic  --(error spike?)--> auto-rollback in seconds!
-\`\`\`
-
-### Why Safer in Microservices?
-Deploying a small \`NotificationService\` change affects **one narrow feature** — far safer than deploying a 500,000-line monolith!`,
-    codeSnippet: `# Spring Cloud Gateway weighted canary routing:
-predicates:
-  - Path=/api/orders/**
-  - Weight=orders, 5   # Send only 5% traffic to v2!`,
-    codeLang: 'yaml',
+Because each microservice is small and focused, a bad release affects one narrow area and can be rolled back in seconds instead of reverting an entire monolith.`,
+    codeSnippet: `// Canary traffic split:
+// v1 (stable): 95%  |  v2 (new): 5%  -> roll back instantly if errors rise`,
+    codeLang: 'text',
     tags: ['Microservices', 'Architecture'],
   }),
   q({
     questionId: 'MS-MVM-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Technical plumbing is fine to share; business entities and rules are not.',
+    hint: 'Share technical utilities like logging or JWT parsing, not domain entities.',
     mentalModel:
-      'Sharing thin technical libraries like logging or JWT utilities is helpful, but sharing domain entities or business rules in a common JAR creates lockstep recompiles and redeploys across services, recreating a distributed monolith.',
+      'Sharing domain models or business logic in a common JAR forces lockstep upgrades across services. Limit shared libraries strictly to stable technical utilities like logging, tracing, or JWT helpers.',
     question: 'What is the **Shared Library** trap in microservices?',
-    answerMarkdown: `### 1. The Temptation
-Developers hate duplicating code (*DRY!*), so they create \`company-common.jar\` and dump \`OrderEntity\`, \`UserDTO\`, \`TaxCalculator\`, and \`StatusEnum\` into it!
+    answerMarkdown: `It is tempting to put shared entities, DTOs, and business calculators into a \`company-common.jar\` to avoid duplicating code.
 
-### 2. What Goes Wrong 6 Months Later
-- Team A adds one field to \`common.jar\` -> bumps \`v1.4 -> v2.0\`.
-- Now **all 12 microservices** must upgrade, retest, and redeploy together — **lockstep coupling!**
+The problem shows up as the system grows: changing one field in the shared library forces every consuming service to bump the version, retest, and redeploy together—recreating a distributed monolith.
 
-### 3. Clear Line: What to Share vs Keep Private
-| ✅ Safe to Share (Technical Plumbing) | ❌ Never Share (Domain Logic) |
-|---|---|
-| Structured logging starter | JPA \`@Entity\` classes |
-| Tracing / Correlation-ID filter | Business rule calculators (tax, discount) |
-| JWT verification utility | Internal DB models or repositories |`,
-    codeSnippet: `// ✅ OK:   logging-spring-boot-starter, jwt-validator-lib
-// ❌ TRAP: acme-shared-domain-entities.jar`,
+A good boundary is: **share technical plumbing** (logging, tracing filters, JWT validators), **duplicate domain models** inside each service.`,
+    codeSnippet: `// Safe to share:  logging-starter, tracing-config, jwt-validator
+// Avoid sharing:  OrderEntity.java, shared-pricing-rules.jar`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture'],
   }),
@@ -640,25 +458,22 @@ Developers hate duplicating code (*DRY!*), so they create \`company-common.jar\`
     questionId: 'MS-MVM-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Storage is cheap; runtime coupling to another team’s database is expensive.',
+    hint: 'Trade a small amount of duplicated data for autonomy and uptime.',
     mentalModel:
-      'Because microservices cannot join across databases, teams deliberately duplicate minimal read-only snapshots (like customerName on an Order) synchronized via domain events. We trade a little disk space and brief eventual consistency for speed, resilience, and autonomy.',
+      'Without cross-database SQL joins, services often store small read-only snapshots (such as customerName on an order) synced via domain events—accepting minor duplication for fast local reads and higher availability.',
     question: 'What is **data duplication vs cross-service joins** in microservices?',
-    answerMarkdown: `### 1. Why Monolith Thinking Breaks Here
-In a monolith you write \`SELECT * FROM orders JOIN users ON ...\`. In microservices, **\`orders\`** and **\`users\`** live in **different databases**!
+    answerMarkdown: `Since each microservice owns its own database, you cannot run a SQL \`JOIN\` between \`orders\` and \`users\`.
 
-### 2. Your 3 Options (From Best to Most Coupled)
-1. **Event-synced local copy (Best for hot reads!)**: \`OrderService\` stores \`customerId\` + \`customerNameSnapshot\` updated by \`UserUpdated\` Kafka events — **1 fast local SQL query, stays UP even if UserService is down!**
-2. **API Composition**: Call \`UserService\` live via HTTP (always fresh, but slower & couples availability!).
-3. **CQRS Read View**: Separate query service merges events from multiple services into one flat read DB.
+There are three common replacements:
+- **Local snapshot / event-synced copy:** \`OrderService\` stores \`customerId\` plus a minimal \`customerName\` updated via \`UserUpdated\` events. Reads are a fast local query and keep working even if \`UserService\` is down.
+- **API composition:** Call \`UserService\` live at request time (always fresh, but slower and couples availability).
+- **CQRS read view:** Build a dedicated query table from events emitted by multiple services.
 
-### Key Insight
-Duplicating a tiny read-only field is **not a sin** in microservices — it's how you achieve **autonomy and high availability**!`,
-    codeSnippet: `-- OrderService's OWN table keeps a minimal snapshot (NO cross-DB join!)
-CREATE TABLE orders (
+Small, intentional duplication is normal in microservices—it buys independence and resilience.`,
+    codeSnippet: `CREATE TABLE orders (
     id BIGINT PRIMARY KEY,
     customer_id BIGINT NOT NULL,
-    customer_name_snapshot VARCHAR(120), -- synced via UserUpdated event (or captured at checkout!)
+    customer_name_snapshot VARCHAR(120), -- synced via UserUpdated or order-time copy
     total NUMERIC(12,2) NOT NULL
 );`,
     codeLang: 'sql',
@@ -668,9 +483,9 @@ CREATE TABLE orders (
     questionId: 'MS-MVM-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'Think of the tree that gradually grows around an older tree.',
+    hint: 'Gradual feature-by-feature replacement via an API Gateway.',
     mentalModel:
-      'The Strangler Fig pattern incrementally replaces a legacy monolith by routing one path or feature at a time through an API Gateway to newly built microservices, drastically lowering migration risk.',
+      'The Strangler Fig pattern incrementally moves individual routes from a legacy monolith to new microservices behind an API Gateway.',
     question: 'Which migration strategy replaces a legacy monolith incrementally by routing one feature at a time through an API Gateway?',
     options: [
       { id: 'A', text: 'Big-Bang Rewrite' },
@@ -679,14 +494,11 @@ CREATE TABLE orders (
       { id: 'D', text: 'Bulkhead Pattern' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Correct Answer: **B — Strangler Fig Pattern**
+    answerMarkdown: `**Correct answer: B — Strangler Fig Pattern.**
 
-- **Strangler Fig**: Incremental, low-risk, zero feature freeze — prove each extracted service in production before moving the next!
-- **Big-Bang Rewrite**: High-risk 12–18 month rewrite that often stalls or fails at cutover.
-- **Two-Phase Commit**: Distributed transaction locking protocol (unrelated to migration).
-- **Bulkhead**: Resilience isolation pattern (prevents one slow pool from starving others).`,
-    codeSnippet: `Gateway -> /notifications/**  (new microservice)
-        -> /**                (legacy monolith)`,
+It lets you extract and validate one capability at a time while keeping the legacy application running safely for the remaining traffic. A big-bang rewrite carries far higher cutover risk, while two-phase commit and bulkhead solve unrelated distributed-systems problems.`,
+    codeSnippet: `Gateway -> /notifications/** -> new service
+        -> /**               -> legacy monolith`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'MCQ'],
   }),
@@ -694,20 +506,15 @@ CREATE TABLE orders (
     questionId: 'MS-MVM-021',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'With 4 engineers, how much time would 18 Kubernetes deployments eat up?',
+    hint: 'Think about how much time 4 engineers would lose maintaining 18 deployments.',
     mentalModel:
-      'I would strongly advise starting with a modular monolith. For a 4-person MVP, 18 microservices would drain most of their velocity on infrastructure and distributed debugging before product-market fit or real domain boundaries even exist.',
+      'Recommend starting with a modular monolith. For a four-person MVP, 18 microservices would spend most of their time on infrastructure and cross-service coordination before domain boundaries or traffic justify splitting.',
     question: 'Scenario: A 4-person startup building an MVP wants to launch 18 microservices on Kubernetes on day one. What would you advise as a senior architect?',
-    answerMarkdown: `### 1. The Honest Cost Check
-With **4 developers** owning **18 microservices** = **4.5 services per person!**
-- 18 repos/pipelines, 18 Dockerfiles, 18 monitoring dashboards, 18 configs, distributed tracing, Saga patterns — **before they even have 100 paying customers!**
+    answerMarkdown: `With four engineers managing 18 services, every developer owns 4–5 deployments, pipelines, dashboards, and network contracts before the product even has stable requirements.
 
-### 2. My Recommended Plan
-1. **Day 1**: Build **1 clean Modular Monolith** (Spring Boot + Spring Modulith/ArchUnit) + **1 managed Postgres DB** (AWS RDS). Deploy on simple managed platform (ECS/App Runner/Fly.io).
-2. **Enforce clean boundaries now**: Keep \`users\`, \`orders\`, \`billing\`, \`notifications\` separated by interfaces & internal events.
-3. **Extract later, driven by data**: Only split out a microservice when a specific module hits a **real bottleneck** (e.g., high-CPU video processing, PCI-isolated payments, or 30+ devs stepping on each other).`,
-    codeSnippet: `Day 1 (4 devs):   1 Modular Monolith  -> ship MVP in 6 weeks!
-Year 2 (40 devs): Extract Search, Payments, Notifications where metrics prove it!`,
+I would recommend starting with a **modular monolith** backed by a single managed PostgreSQL database. Keep modules cleanly separated by domain interfaces (checked with ArchUnit or Spring Modulith), ship the MVP quickly, and extract a service only when a real bottleneck—like independent scaling, compliance isolation, or team growth—justifies the operational cost.`,
+    codeSnippet: `Day 1 (4 devs):   1 modular monolith (fast iteration)
+Later (30+ devs): extract Search, Payments, Notifications where metrics require it`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -715,24 +522,18 @@ Year 2 (40 devs): Extract Search, Payments, Notifications where metrics prove it
     questionId: 'MS-MVM-022',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Look for the 3 hidden couplings: shared DB, shared JAR, and breaking API changes.',
+    hint: 'Audit for shared databases, shared domain JARs, and breaking API changes.',
     mentalModel:
-      'Lockstep releases prove the system is a distributed monolith. I would audit for shared database tables, shared domain JARs, and breaking API changes—then break those couplings with database ownership, contract tests (Pact), and backward-compatible expand-and-contract evolution.',
+      'Lockstep releases mean you have a distributed monolith. Identify shared DB tables, shared domain JARs, and breaking API changes, then decouple with expand-and-contract evolution, contract tests, and strict per-service database ownership.',
     question: 'Scenario: Your company split a monolith into 12 microservices, but every sprint still requires a "coordinated release window" where all 12 services deploy together. How do you diagnose and fix this?',
-    answerMarkdown: `### 1. Diagnose the 3 Classic Culprits
-1. **Shared Database**: Check DB credentials — are multiple services running SQL against the same tables?
-2. **Shared Domain JAR**: Check \`pom.xml\` — are services forced to bump \`company-common.jar\` together?
-3. **Breaking API / Event Changes**: Do teams rename JSON fields without supporting old consumers?
+    answerMarkdown: `Coordinated releases point directly to a **distributed monolith**. Check three areas first:
+1. **Shared database:** Are multiple services querying or writing the same tables?
+2. **Shared domain JAR:** Does changing one common model force all 12 services to rebuild?
+3. **Breaking contracts:** Are teams renaming JSON fields or removing fields without backward compatibility?
 
-### 2. Step-by-Step Fix Roadmap
-- **Week 1–2**: Stop breaking changes immediately using **Expand-and-Contract** (add new field alongside old, remove old only when metrics hit 0%).
-- **Month 1**: Add **Pact / Spring Cloud Contract** tests in CI so PRs fail if a change breaks another service.
-- **Month 2–3**: Enforce **one DB user/schema per service**, replacing cross-service SQL joins with APIs or Kafka events.
-- **Ongoing metric**: Track **independent deploys per week** — success means any single team deploys anytime on a Tuesday afternoon with zero coordination!`,
-    codeSnippet: `// Expand & Contract removes lockstep deploys:
-// Release 1 (Service A): return { "phone": "999", "mobile": "999" }  (both!)
-// Release 2 (Service B): switch to reading "mobile"
-// Release 3 (Service A): drop "phone" once v1 usage == 0%`,
+To fix it, adopt **expand-and-contract** API changes (add new fields alongside old ones before removing old ones), add **Pact contract tests** in CI, and gradually revoke cross-service DB access in favor of APIs or events. Track independent deploys per week to confirm progress.`,
+    codeSnippet: `// Expand-and-contract evolution:
+// 1. Add new field alongside old   2. Migrate callers   3. Remove old at 0% usage`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -740,24 +541,17 @@ Year 2 (40 devs): Extract Search, Payments, Notifications where metrics prove it
     questionId: 'MS-MVM-023',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Avoid naive dual-writes from Java code; think about CDC (Debezium).',
+    hint: 'Avoid writing to two databases directly from application code.',
     mentalModel:
-      'During a Strangler Fig transition, never dual-write from application code because partial failures silently corrupt data. Instead, use Change Data Capture (like Debezium) to stream legacy database changes into the new service DB reliably, verify parity, then flip the source of truth.',
+      'Avoid naive dual-writes during migration because partial failures silently drift the two databases. Use Change Data Capture (like Debezium) to stream committed changes from the legacy DB to the new service DB, verify parity, then switch writes.',
     question: 'Scenario: During a monolith-to-microservices migration using Strangler Fig, both the legacy monolith and the new `OrderService` need consistent access to order data during the transition. How do you handle the database?',
-    answerMarkdown: `### 1. Why Naive Dual-Write Fails
-If the monolith runs \`legacyRepo.save(order)\` **and** \`newOrderClient.save(order)\`:
-- One succeeds, the other times out -> **silent data drift** that takes weeks to clean up!
+    answerMarkdown: `Avoid having application code write to both databases directly—if one write succeeds and the other times out, the data silently drifts out of sync.
 
-### 2. Safe Production Pattern: CDC (Debezium)
-\`\`\`text
-Legacy Monolith -> [Legacy Postgres WAL] -> [Debezium CDC] -> [Kafka] -> [New OrderService DB]
-\`\`\`
-1. Keep Legacy DB as the **single source of truth** initially.
-2. **Debezium** streams every committed insert/update/delete cleanly into Kafka → New \`OrderService DB\`.
-3. Run a **shadow read comparison** verifying 99.999% data parity.
-4. Flip writes to **New \`OrderService\`** (and reverse-sync back to legacy temporarily only if legacy still needs reads).`,
-    codeSnippet: `// Safe migration rule:
-// Always have ONE source of truth for writes at any moment in time!`,
+A safer approach is **Change Data Capture (CDC)** with a tool like **Debezium**:
+1. Keep the legacy database as the single source of truth for writes.
+2. Stream committed changes from its transaction log (WAL/binlog) via Kafka into the new \`OrderService\` database.
+3. Compare reads for parity, then switch writes to the new service once confident.`,
+    codeSnippet: `Legacy DB (WAL/binlog) -> Debezium CDC -> Kafka -> New OrderService DB`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -765,23 +559,17 @@ Legacy Monolith -> [Legacy Postgres WAL] -> [Debezium CDC] -> [Kafka] -> [New Or
     questionId: 'MS-MVM-024',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Pick the component that is heavy, isolated, async-friendly, and hurting checkout.',
+    hint: 'Pick the component causing outages that also needs no synchronous wait from checkout.',
     mentalModel:
-      'I would extract the PDF Invoice Generator first because it has a radically different resource profile, causes OOM blast radius for revenue-critical checkout, and is naturally asynchronous via an OrderCompleted event—giving the highest reliability win for the lowest coupling cost.',
+      'Extract the PDF Invoice Generator first because it has bursty CPU/memory usage that crashes revenue-critical checkout, and it naturally runs asynchronously via an OrderCompleted event.',
     question: 'Scenario: An e-commerce monolith has a **PDF Invoice Generator** that occasionally spikes CPU to 100% and OOM-crashes the entire app, taking Checkout down too. Which single service should you extract first?',
-    answerMarkdown: `### Why PDF Invoice Generator Is the PERFECT First Extraction
-1. **Huge blast-radius payoff**: It's actively knocking down revenue-generating Checkout!
-2. **Different resource profile**: Needs bursty CPU/RAM for PDF rendering; Checkout needs low steady latency.
-3. **Zero sync dependency**: Customers do **not** need to wait for PDF generation to finish placing an order!
-4. **Tiny interface**: Just consume one \`OrderCompleted\` event from Kafka/SQS, generate PDF, upload to S3, send email link!
+    answerMarkdown: `Extract the **PDF Invoice Generator** first. It checks every box for a high-value initial extraction:
+- Its resource spikes are actively hurting critical checkout availability.
+- It uses a different CPU/memory profile than normal API requests.
+- Customers do not need to wait synchronously for PDF rendering to complete an order.
 
-### After Extraction
-\`\`\`text
-[Monolith: Checkout] --OrderCompleted--> [SQS / Kafka] --> [InvoicePdfService (isolated pods)]
-   (stays 🟢 99.99% UP!)                                    (if OOM -> restarts & retries safely!)
-\`\`\``,
-    codeSnippet: `// Bonus benefit: If InvoicePdfService crashes mid-PDF,
-// the message stays in SQS/Kafka and auto-retries when the pod restarts!`,
+Checkout simply publishes an \`OrderCompleted\` event to a queue/Kafka, and the isolated invoice worker renders and uploads the PDF asynchronously—retrying automatically if a pod crashes.`,
+    codeSnippet: `Checkout -> OrderCompleted event -> Kafka/SQS -> InvoicePdfService (isolated pods)`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -789,30 +577,21 @@ Legacy Monolith -> [Legacy Postgres WAL] -> [Debezium CDC] -> [Kafka] -> [New Or
     questionId: 'MS-MVM-025',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Look at sequential HTTP hops adding up latency.',
+    hint: 'Sequential HTTP hops add up RTT, TLS, and JSON serialization overhead.',
     mentalModel:
-      'Twelve sequential HTTP calls multiply network RTT, TLS, and JSON parsing overhead into hundreds of milliseconds. Fix it by parallelizing independent calls, batching N+1 HTTP lookups, switching hot internal links to gRPC, or replacing live fan-out with a pre-built CQRS/cached read view.',
+      'The extra latency usually comes from sequential HTTP call chains. Parallelize independent calls, eliminate HTTP N+1 loops with batch endpoints, cache hot data, or serve reads from a pre-built CQRS projection.',
     question: 'Scenario: After migrating from a monolith to microservices, your `GET /order-details` API latency jumped from **15ms to 420ms** even though DB queries are still fast! Why?',
-    answerMarkdown: `### 1. Where the Missing 405ms Went
-In the monolith, calling \`user\`, \`product\`, \`shipping\`, and \`payment\` took **15ms** total in memory.
-Now, **10–12 sequential HTTP calls** × ~35ms each (TCP/TLS + JSON serialize/deserialize + network RTT) = **420ms**!
+    answerMarkdown: `In a monolith, calling user, payment, and shipping logic happens in memory in microseconds. Across microservices, 10–12 sequential HTTP calls each add network round-trip time, TLS, and JSON serialization—easily turning 15 ms into 420 ms.
 
-### 2. Fix Ladder (From Easiest to Fastest)
-1. **Parallelize independent calls** (\`CompletableFuture\` / \`WebClient.zip\`): \`100 + 120 + 80 = 300ms\` drops to **\`max(100, 120, 80) = 120ms\`**!
-2. **Eliminate HTTP N+1**: Replace loops of \`GET /products/{id}\` with **1** \`POST /products/batch\`.
-3. **Cache hot read data** (Redis for product titles/user names).
-4. **Use gRPC/Protobuf** for ultra-hot internal calls.
-5. **CQRS read view**: Pre-join via Kafka events -> **~5ms single DB read!**`,
-    codeSnippet: `// ❌ Sequential: 100ms + 120ms + 80ms = 300ms
-var user = userClient.get(uid);
-var ship = shipClient.get(oid);
-var pay  = payClient.get(oid);
-
-// ✅ Parallel (CompletableFuture / Virtual Threads): ~120ms!
+Fix it in order of simplicity:
+1. Run independent calls **in parallel** (\`CompletableFuture\` or \`WebClient.zip\`).
+2. Replace loops of per-item HTTP calls with **batch endpoints**.
+3. Cache frequently read reference data in Redis, or use **gRPC** for hot internal links.
+4. For heavy read screens, maintain a flat **CQRS read view** updated via events.`,
+    codeSnippet: `// Parallel independent calls cut total time from sum to max:
 var fUser = CompletableFuture.supplyAsync(() -> userClient.get(uid));
 var fShip = CompletableFuture.supplyAsync(() -> shipClient.get(oid));
-var fPay  = CompletableFuture.supplyAsync(() -> payClient.get(oid));
-CompletableFuture.allOf(fUser, fShip, fPay).join();`,
+CompletableFuture.allOf(fUser, fShip).join();`,
     codeLang: 'java',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -820,27 +599,18 @@ CompletableFuture.allOf(fUser, fShip, fPay).join();`,
     questionId: 'MS-MVM-026',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'You control every caller in a monolith, not in microservices.',
+    hint: 'In microservices, external callers cannot all upgrade in the same deploy.',
     mentalModel:
-      'In a monolith a column rename is a single atomic refactor and deploy. In microservices you must protect independent callers with expand-and-contract: add the new field alongside the old one, migrate consumers over time, verify old usage hits zero, and remove the old field in a later release.',
+      'A monolith can rename a column and update every caller in one release. In microservices, use expand-and-contract: expose both old and new fields, migrate callers over time, and remove the old field only once usage reaches zero.',
     question: 'Scenario: Your team wants to rename a column `user_phone` to `mobile_number` in a monolith vs in microservices. Walk through the difference.',
-    answerMarkdown: `### 🟢 In a Monolith (1 Deploy)
-1. Rename field + DB column.
-2. Compiler flags every single caller immediately!
-3. Run tests and deploy.
+    answerMarkdown: `In a **monolith**, the compiler finds every reference to the field. You update the code and schema together and ship in one release (still using a safe migration if doing zero-downtime deploys).
 
-### 🔵 In Microservices (Expand-and-Contract — Zero Downtime!)
-External consumers (mobile apps, other teams) **won't update at the same instant**!
-1. **Expand (DB + API)**: Add nullable \`mobile_number\`; populate **both** \`user_phone\` and \`mobile_number\` in JSON responses & DB writes.
-2. **Backfill**: Copy historical \`user_phone\` values into \`mobile_number\`.
-3. **Migrate**: Notify consumers to read \`mobile_number\`; track metrics on \`user_phone\` usage.
-4. **Contract**: Once old usage drops to **0%**, drop \`user_phone\` cleanly!`,
-    codeSnippet: `// Phase 1 (Expand): return BOTH fields so old & new clients work seamlessly!
-{
-  "id": 10,
-  "user_phone": "+91-9876543210",
-  "mobile_number": "+91-9876543210"
-}`,
+In **microservices**, independent clients (mobile apps, other teams, partners) cannot all update simultaneously. Use **expand-and-contract**:
+1. Add \`mobile_number\` and return **both** \`user_phone\` and \`mobile_number\` in the response.
+2. Backfill historical rows and notify consumers to migrate.
+3. Monitor traffic until \`user_phone\` usage hits zero, then remove it.`,
+    codeSnippet: `// Expand phase: return both fields until old consumers migrate
+{ "id": 10, "user_phone": "+91-9876543210", "mobile_number": "+91-9876543210" }`,
     codeLang: 'json',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -848,29 +618,21 @@ External consumers (mobile apps, other teams) **won't update at the same instant
     questionId: 'MS-MVM-027',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: '@Transactional only works inside ONE database.',
+    hint: '@Transactional only covers one database—use compensating actions instead.',
     mentalModel:
-      'Cross-service consistency replaces a single ACID @Transactional with the Saga pattern and eventual consistency. Each service commits its own local transaction and publishes events; if a later step fails, compensating actions undo earlier reservations.',
+      'Replace a single ACID @Transactional across services with the Saga pattern and eventual consistency: each service commits locally and triggers compensating actions (like releasing reserved stock) if a later step fails.',
     question: 'Scenario: Two microservices (`Order` and `Inventory`) need to keep stock counts accurate when a user buys an item. In a monolith you used `@Transactional`. What replaces it in microservices?',
-    answerMarkdown: `### Why \`@Transactional\` Can't Cross Two Services
-\`OrderService\` and \`InventoryService\` have **separate databases** — Spring's \`JpaTransactionManager\` cannot roll back another microservice's Postgres DB!
+    answerMarkdown: `Because \`OrderService\` and \`InventoryService\` own separate databases, a single \`@Transactional\` annotation cannot roll both back together.
 
-### The Replacement: **Saga Pattern**
-\`\`\`text
-HAPPY PATH:
-  1. Order created as PENDING (Orders DB local tx)
-  2. Inventory reserves stock -> StockReserved
-  3. Payment charges card     -> PaymentCharged
-  4. Order marked CONFIRMED   ✅
+Replace it with the **Saga pattern**:
+1. Create the order in \`PENDING\` status (local transaction).
+2. Reserve inventory; if that succeeds, charge payment.
+3. Mark the order \`CONFIRMED\`.
+4. If payment fails, run a **compensating action** to release the reserved stock and mark the order \`CANCELLED\`.
 
-FAILURE PATH (if Payment declines!):
-  3. Payment emits PaymentFailed ❌
-  4. Inventory runs COMPENSATING action: ReleaseStock (+1 back!)
-  5. Order marked CANCELLED
-\`\`\`
-Always pair every Saga step with **idempotency keys** and the **Outbox Pattern** so messages never get lost or double-applied!`,
-    codeSnippet: `// Forward steps:      ReserveStock -> ChargePayment -> ConfirmOrder
-// Compensating steps: ReleaseStock <- RefundPayment <- CancelOrder`,
+Make every step idempotent so retried messages never double-reserve or double-release stock.`,
+    codeSnippet: `Forward:       CreateOrder(PENDING) -> ReserveStock -> ChargePayment -> Confirm
+Compensate:    CancelOrder          <- ReleaseStock <- PaymentFailed`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -878,21 +640,18 @@ Always pair every Saga step with **idempotency keys** and the **Outbox Pattern**
     questionId: 'MS-MVM-028',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Stabilize first, modularize second, extract one pilot service third.',
+    hint: 'Add tests and observability first, modularize inside, then extract one low-risk service.',
     mentalModel:
-      'I would propose a four-phase zero-freeze roadmap: first add observability and characterization tests around the monolith, second modularize it internally, third stand up an API Gateway and extract one low-risk high-value pilot service via Strangler Fig, and fourth extract remaining services only where business value justifies it.',
+      'Pitch an incremental roadmap with no feature freeze: add API characterization tests and monitoring first, untangle modules inside the monolith, then extract one isolated pilot service via Strangler Fig and expand only where justified.',
     question: 'Scenario: A legacy monolith has 150 tables and zero tests. Management wants it moved to microservices with **zero feature freeze**. How do you pitch a realistic roadmap?',
-    answerMarkdown: `### Step-by-Step Roadmap Executives Actually Approve
+    answerMarkdown: `Without tests or monitoring, extracting services blindly will cause production outages. A practical zero-freeze plan runs in four stages:
 
-1. **Phase 1 — Safety Net (Weeks 1–4)**: Add **high-level API characterization tests** (record real inputs/outputs) + centralized logging/metrics. *Never extract code you can't verify!*
-2. **Phase 2 — Untangle Internally (Months 1–3)**: Group the 150 tables into clear **domain packages** inside the monolith; block bad imports with ArchUnit.
-3. **Phase 3 — Pilot Extraction (Month 4)**: Put an **API Gateway** in front, extract **1** loosely coupled, high-pain service (like Notifications or PDF Export) to prove CI/CD, K8s, monitoring, and on-call!
-4. **Phase 4 — Value-Driven Extraction (Ongoing)**: Keep extracting *only* high-scale / fast-changing domains. **Leave stable, boring modules inside the monolith!**`,
-    codeSnippet: `Measure success by:
-  [x] Faster deploy frequency
-  [x] Fewer production outages
-  [x] Shorter incident recovery time
-(NOT "0 lines left in the monolith"!)`,
+1. **Add a safety net:** Write API-level characterization tests around critical flows and add centralized logs/metrics.
+2. **Modularize internally:** Group code into clear domain packages inside the monolith and block cross-module shortcuts with ArchUnit.
+3. **Run one pilot extraction:** Put an API Gateway in front and extract one low-risk, isolated capability (such as notifications) to prove CI/CD, deployments, and alerting.
+4. **Extract selectively:** Move only fast-changing or high-scale domains next; leave stable, low-traffic modules in the monolith.`,
+    codeSnippet: `// Track real outcomes: deploy frequency, incident count, recovery time
+// — not simply "number of microservices created"`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -900,24 +659,19 @@ Always pair every Saga step with **idempotency keys** and the **Outbox Pattern**
     questionId: 'MS-MVM-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'One ID carried across every HTTP call, Kafka message, and log line.',
+    hint: 'Attach one shared traceId across every service call and log line.',
     mentalModel:
-      'The missing piece is distributed tracing with correlated structured logs. Using OpenTelemetry or Micrometer Tracing to propagate a single traceId across gateways, REST calls, Kafka headers, and JSON logs turns a four-hour grep hunt into a ten-second waterfall lookup.',
+      'You are missing distributed tracing with correlated structured logs. Propagating one traceId through OpenTelemetry or Micrometer Tracing lets engineers find the exact failing or slow service in seconds instead of grepping 15 pods.',
     question: 'Scenario: A new engineer joins your team and complains that a single customer bug now takes **4 hours** to trace instead of 10 minutes in the monolith. What tooling is missing?',
-    answerMarkdown: `### What's Happening Today
-Without a shared **\`traceId\`**, engineers have to manually SSH/grep through 15 separate services guessing which timestamp belongs to Customer X!
+    answerMarkdown: `Without a shared correlation identifier, engineers have to guess which log lines across 15 services belong to the same request.
 
-### The Fix Stack (3 Pieces)
-1. **OpenTelemetry / Micrometer Tracing** (built into Spring Boot 3!): Generates one unique \`traceId\` at the API Gateway and forwards it automatically in \`traceparent\` HTTP & Kafka headers!
-2. **Structured JSON Logs -> ELK / Grafana Loki**: Every log line prints \`traceId\` so **one search** shows logs from all 15 services in exact chronological order!
-3. **Trace UI (Jaeger / Grafana Tempo)**: Click the \`traceId\` to view a visual timeline highlighting which exact service threw the error or took 3 seconds!`,
+Add **distributed tracing and correlated logging**:
+- Use **OpenTelemetry / Micrometer Tracing** (built into Spring Boot 3) to generate one \`traceId\` at the gateway and propagate it across HTTP and Kafka headers.
+- Include \`traceId\` and \`spanId\` in every structured JSON log sent to **ELK or Grafana Loki**.
+- View the trace waterfall in **Jaeger or Grafana Tempo** to spot the failing or slow hop immediately.`,
     codeSnippet: `logging:
   pattern:
-    level: "%5p [trace=%X{traceId:-},span=%X{spanId:-}]"
-management:
-  tracing:
-    sampling:
-      probability: 1.0 # 1.0 in dev; tune (e.g. 0.1) in high-volume prod!`,
+    level: "%5p [trace=%X{traceId:-},span=%X{spanId:-}]"`,
     codeLang: 'yaml',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),
@@ -925,24 +679,20 @@ management:
     questionId: 'MS-MVM-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Micro means cohesive business capability, not literally 100 lines of code.',
+    hint: 'Size services by business capability, not by line count.',
     mentalModel:
-      'Services that are too small—called nanoservices—add network latency, operational sprawl, and constant cross-service refactoring without delivering real autonomy. Right-size each service to a cohesive DDD Bounded Context.',
+      'Overly tiny nanoservices add network latency, repository sprawl, and constant cross-service PRs. Right-size each service to a cohesive business capability (Bounded Context) owned by one team.',
     question: 'Scenario: Should **every** service in a microservices architecture be tiny ("nanoservice" — 100 lines of code, 1 endpoint)? What goes wrong if services are too small?',
-    answerMarkdown: `### "Micro" Does NOT Mean "Tiny"!
-A good microservice is sized around a **cohesive business capability** (Bounded Context) — NOT a single endpoint or table!
+    answerMarkdown: `No. "Micro" refers to a **focused business responsibility**, not a tiny line count.
 
-### What Breaks When You Build Nanoservices
-- **Latency explodes**: One screen has to hop across 15 tiny services!
-- **Operational sprawl**: 80 repos, 80 CI/CD pipelines, 80 alert rules, 80 Docker images for 20 developers!
-- **Refactor nightmare**: One tiny feature change requires coordinating PRs in 6 repos!
+Splitting into nanoservices causes:
+- High latency because simple screens must hop through many services.
+- Heavy operational sprawl (dozens of extra pipelines, alerts, configs, and dashboards).
+- Constant multi-repo PRs whenever a small business rule changes.
 
-### Good Sizing Test
-Can **one Two-Pizza Team** clearly explain this service's business purpose in **one sentence** and deploy it **independently**? If yes, it's right-sized!`,
-    codeSnippet: `// ❌ Nanoservices (way too small):
-//    CreateUserEmailService | ValidatePhoneService | SaveZipCodeService
-// ✅ Right-sized microservices:
-//    UserProfileService | OrderService | PaymentService | NotificationService`,
+A service is well sized when one small team owns it, its purpose fits in one sentence, and it can be deployed independently.`,
+    codeSnippet: `// Too small:    GetUserEmailService, ValidatePhoneService
+// Right-sized:  UserProfileService, OrderService, PaymentService`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture', 'Scenario'],
   }),

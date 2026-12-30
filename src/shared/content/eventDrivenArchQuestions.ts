@@ -1,7 +1,7 @@
 import type { Question } from '../types.js';
 
-const TS = '2026-12-30T12:10:00.000Z';
-const BATCH = 'MS-EDA-30';
+const TS = '2026-12-30T13:15:00.000Z';
+const BATCH = 'MS-EDA-30-V3';
 const CONCEPT = 'microservices.architecture-and-communication.event-driven-architecture';
 
 function q(
@@ -63,18 +63,19 @@ export const EVENT_DRIVEN_ARCH_QUESTIONS: Question[] = [
     questionId: 'MS-EDA-001',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Services publish facts about what happened instead of calling every interested service directly.',
+    mentalModel:
+      'In Event-Driven Architecture, a service publishes immutable domain events to a broker like Kafka whenever state changes, and any interested service subscribes independently—allowing new consumers without modifying the producer.',
     question: 'What is **Event-Driven Architecture (EDA)**?',
-    answerMarkdown: `### Newspaper Publisher Analogy!
-
-Instead of Service A calling Services B, C, and D directly, Service A simply **publishes a fact (Event)** to a broker (e.g., **Kafka**) — *"OrderPlaced!"* — and **doesn't even know who is listening**!
+    answerMarkdown: `In **Event-Driven Architecture (EDA)**, services communicate by publishing **events**—facts describing something that just happened, like \`OrderPlaced\`—to a broker such as Kafka, rather than calling every downstream service directly.
 
 \`\`\`text
-                          /---> [Inventory Service]  (reserves stock)
-[Order] --OrderPlaced--> [Kafka] ---> [Email Service] (sends receipt)
-                          \\---> [Analytics Service]  (updates dashboard)
+                         /--> [Inventory Service]
+[Order] --OrderPlaced--> [Kafka] --> [Email Service]
+                         \\--> [Analytics Service]
 \`\`\`
 
-Adding a new subscriber (\`FraudService\`) requires **ZERO code changes** to \`OrderService\`!`,
+Because the producer does not know who is listening, you can add a new consumer (like \`FraudService\`) without changing \`OrderService\` at all.`,
     codeSnippet: `{
   "eventId": "evt-8821",
   "eventType": "OrderPlaced",
@@ -90,13 +91,15 @@ Adding a new subscriber (\`FraudService\`) requires **ZERO code changes** to \`O
     questionId: 'MS-EDA-002',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Producer emits, broker stores and routes, consumers react.',
+    mentalModel:
+      'EDA has three core roles: producers emit immutable events, the broker durably stores and distributes them, and consumers subscribe and process them independently.',
     question: 'What are the 3 core components of an Event-Driven Architecture?',
-    answerMarkdown: `### Producer -> Broker -> Consumer
-
-1. **Event Producer**: Detects a state change and emits an immutable event (\`OrderService\`).
-2. **Event Broker / Backbone**: Durably stores & routes events (**Apache Kafka**, AWS EventBridge, RabbitMQ).
-3. **Event Consumer**: Subscribes to topics and reacts independently (\`Email\`, \`Shipping\`, \`Analytics\`).`,
-    codeSnippet: `Producer (emits fact) -> Broker (stores & fans out) -> Consumers (react independently)`,
+    answerMarkdown: `Every event-driven system rests on three pieces:
+- **Producer:** Detects a state change and emits an event (e.g., \`OrderService\`).
+- **Event broker:** Durably stores events and routes them to subscribers (e.g., Apache Kafka, AWS EventBridge, RabbitMQ).
+- **Consumer:** Subscribes to relevant topics and reacts at its own pace (e.g., \`EmailService\`, \`AnalyticsService\`).`,
+    codeSnippet: `Producer -> Event Broker (Kafka / EventBridge / RabbitMQ) -> Consumers`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'Foundation'],
   }),
@@ -104,15 +107,17 @@ Adding a new subscriber (\`FraudService\`) requires **ZERO code changes** to \`O
     questionId: 'MS-EDA-003',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Notification (thin), ECST (fat), Event Sourcing, and CQRS.',
+    mentalModel:
+      'The four EDA patterns are Event Notification (minimal ID only), Event-Carried State Transfer (full snapshot so consumers avoid callbacks), Event Sourcing (append-only event log as source of truth), and CQRS (separate write and read models).',
     question: 'What are the **4 classic EDA patterns** (Martin Fowler)?',
-    answerMarkdown: `### Don't Confuse These 4!
-
-1. **Event Notification** (*"Thin event"*): Just sends \`{ orderId: 42 }\` — consumers call back if they need details.
-2. **Event-Carried State Transfer (ECST)** (*"Fat event"*): Sends full snapshot (\`orderId, customer, items, total\`) — consumers keep a local copy and **never call back**!
-3. **Event Sourcing**: Store **every event forever** as the source of truth (instead of overwriting current row state — like a **bank ledger**!).
-4. **CQRS**: Separate **write model** from **read projections** updated by events!`,
-    codeSnippet: `Thin Event (Notification):  { "orderId": 42 }
-Fat Event  (ECST):          { "orderId": 42, "status": "PAID", "total": 99.0, "items": [...] }`,
+    answerMarkdown: `EDA is an umbrella covering four distinct patterns:
+- **Event Notification (thin event):** Carries minimal info like \`{ "orderId": 42 }\`; consumers call back if they need details.
+- **Event-Carried State Transfer (ECST / fat event):** Includes full data needed by consumers so they maintain a local copy and never call back.
+- **Event Sourcing:** Stores the full sequence of immutable events as the primary source of truth (like an accounting ledger) instead of overwriting rows.
+- **CQRS:** Separates write models from read projections fed by events.`,
+    codeSnippet: `Thin (Notification): { "orderId": 42 }
+Fat  (ECST):         { "orderId": 42, "status": "PAID", "total": 99.0 }`,
     codeLang: 'json',
     tags: ['Microservices', 'Event-Driven Architecture', 'Foundation'],
   }),
@@ -120,13 +125,15 @@ Fat Event  (ECST):          { "orderId": 42, "status": "PAID", "total": 99.0, "i
     questionId: 'MS-EDA-004',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Events state past facts; commands request future actions.',
+    mentalModel:
+      'Name events in past tense because they record facts that already happened (OrderPlaced). Commands use imperative verbs because they ask a target service to act and may be rejected (PlaceOrder).',
     question: 'How is an **Event** named differently from a **Command**?',
-    answerMarkdown: `### Past Tense Fact vs Imperative Order
+    answerMarkdown: `Use **past tense** for events because they describe something that has already happened and cannot be rejected (\`OrderPlaced\`, \`PaymentFailed\`, \`UserRegistered\`).
 
-- **Event** (immutable fact that already happened): \`OrderPlaced\`, \`PaymentFailed\`, \`UserRegistered\`.
-- **Command** (request to do something — could be rejected!): \`PlaceOrder\`, \`ChargePayment\`, \`SendEmail\`.`,
-    codeSnippet: `// ✅ Event names (past tense): OrderPlaced, InvoicePaid, ShipmentDispatched
-// ❌ Wrong event names:         DoPayment, SendOrderEmail (those are commands!)`,
+Use **imperative verbs** for commands because they ask a specific service to do something that might still fail validation (\`PlaceOrder\`, \`ChargePayment\`, \`SendEmail\`).`,
+    codeSnippet: `// Events (past tense):   OrderPlaced, InvoicePaid, ShipmentDispatched
+// Commands (imperative): PlaceOrder, ChargeCard, SendEmail`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'Foundation'],
   }),
@@ -134,6 +141,9 @@ Fat Event  (ECST):          { "orderId": 42, "status": "PAID", "total": 99.0, "i
     questionId: 'MS-EDA-005',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
+    hint: 'Consumers keep a local copy using the full payload carried inside the event.',
+    mentalModel:
+      'Event-Carried State Transfer (ECST) embeds the needed state directly inside the event so consumers avoid synchronous callback requests to the producer.',
     question: 'An event containing all the data consumers need (so consumers do NOT have to call the producer back over REST) is called:',
     options: [
       { id: 'A', text: 'Thin Notification Event' },
@@ -142,10 +152,10 @@ Fat Event  (ECST):          { "orderId": 42, "status": "PAID", "total": 99.0, "i
       { id: 'D', text: 'Service Registry' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Event-Carried State Transfer (ECST)
+    answerMarkdown: `**Correct answer: B — Event-Carried State Transfer (ECST).**
 
-"Fat" events let consumers maintain their own local read copy — eliminating synchronous callback traffic and boosting resilience!`,
-    codeSnippet: `// Trade-off: bigger event payload vs zero callback REST dependency!`,
+By carrying a snapshot of the relevant fields, ECST eliminates callback HTTP traffic and lets consumers keep working even when the producer is temporarily unavailable.`,
+    codeSnippet: `// Trade-off: larger message payloads vs fewer runtime HTTP dependencies`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'MCQ'],
   }),
@@ -153,19 +163,14 @@ Fat Event  (ECST):          { "orderId": 42, "status": "PAID", "total": 99.0, "i
     questionId: 'MS-EDA-006',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Append immutable events like a bank ledger instead of overwriting rows.',
+    mentalModel:
+      'Event Sourcing stores every state change as an append-only event rather than mutating a row in place, providing a complete audit trail and time-travel replay. Use it for audit-heavy domains like ledgers, not simple CRUD.',
     question: 'What is **Event Sourcing**, and when is it worth the complexity?',
-    answerMarkdown: `### Append-Only Ledger Instead of Overwriting Rows!
+    answerMarkdown: `Instead of overwriting \`balance = 150\` in place (losing history), **Event Sourcing** appends every change as an immutable event: \`AccountOpened(0)\`, \`Deposited(+200)\`, \`Withdrew(-50)\`. Current state is computed by replaying those events (accelerated with periodic snapshots).
 
-- **Traditional DB**: \`UPDATE accounts SET balance = 150\` (history lost!).
-- **Event Sourcing**: Never overwrite! Append immutable events:
-  1. \`AccountOpened(0)\`
-  2. \`Deposited(+200)\`
-  3. \`Withdrew(-50)\`
-  -> Current balance = **\`200 - 50 = 150\`**!
-
-**Best for:** **Bank ledgers, accounting, audit-heavy fintech, shopping carts, Git-style version history!** Overkill for simple CRUD apps!`,
-    codeSnippet: `// Replay events = rebuild exact state at ANY point in history!
-// Use periodic SNAPSHOTS every N events so replay stays fast!`,
+It shines in audit-heavy domains like banking ledgers, accounting, and bookings where history matters. For simple CRUD applications, it usually adds unnecessary complexity.`,
+    codeSnippet: `// Snapshot at event #100 + replay only events #101..#120 = fast current state`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -173,13 +178,14 @@ Fat Event  (ECST):          { "orderId": 42, "status": "PAID", "total": 99.0, "i
     questionId: 'MS-EDA-007',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Decentralized event reactions vs a central workflow coordinator.',
+    mentalModel:
+      'Choreography lets services react to each other’s events with no central controller (good for simple flows). Orchestration uses a dedicated coordinator to direct steps explicitly (easier to observe for 5+ steps).',
     question: 'What is **Choreography** vs **Orchestration** in EDA?',
-    answerMarkdown: `### Decentralized vs Centralized Flow
-
-- **Choreography**: Services react purely to each other's events (**no central coordinator**). Great for 2–3 simple steps!
-- **Orchestration**: A dedicated **Saga Orchestrator** sends commands and listens for replies. Much easier to monitor, retry, and debug for **5+ complex steps**!`,
-    codeSnippet: `Choreography (simple):  OrderPlaced -> Payment -> Inventory -> Shipping
-Orchestration (complex): [OrderSaga] coordinates Payment, Inventory, Shipping explicitly`,
+    answerMarkdown: `- **Choreography:** No central coordinator. Each service listens for an event and publishes the next one. Works well for simple 2–3 step flows, keeping services loosely coupled.
+- **Orchestration:** A central coordinator (like \`OrderSaga\`) sends commands, tracks workflow state, and handles retries/compensations explicitly. Much easier to reason about and debug once workflows exceed a few steps.`,
+    codeSnippet: `Choreography:  OrderPlaced -> Payment -> Paid -> Shipping
+Orchestration: [OrderSaga] directs Payment, Inventory, and Shipping`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -187,14 +193,16 @@ Orchestration (complex): [OrderSaga] coordinates Payment, Inventory, Shipping ex
     questionId: 'MS-EDA-008',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Include ID, type, version, timestamp, and traceId alongside the business payload.',
+    mentalModel:
+      'A standard event envelope carries eventId (deduplication), eventType (routing), schemaVersion (evolution), occurredAt (event time), and traceId (distributed tracing).',
     question: 'Why must every **Event Envelope** include `eventId`, `eventType`, `version`, `occurredAt`, and `traceId`?',
-    answerMarkdown: `### Production-Ready Event Anatomy
-
-- **\`eventId\` (UUID)**: Enables **idempotency / deduplication**!
-- **\`eventType\`**: Helps routers & consumers pick the handler.
-- **\`schemaVersion\`**: Supports safe schema evolution (\`v1\` vs \`v2\`).
-- **\`occurredAt\`**: True business timestamp (ISO-8601 UTC).
-- **\`traceId\`**: Connects distributed traces across services!`,
+    answerMarkdown: `Wrapping payloads in a consistent metadata envelope makes events reliable in production:
+- **\`eventId\`:** Lets consumers detect and skip duplicates safely.
+- **\`eventType\`:** Identifies what happened for routing and deserialization.
+- **\`schemaVersion\`:** Supports safe evolution when fields change.
+- **\`occurredAt\`:** Records the actual business event time in UTC.
+- **\`traceId\`:** Connects producer and consumer spans in distributed tracing.`,
     codeSnippet: `public record EventEnvelope<T>(
     UUID eventId,
     String eventType,
@@ -210,13 +218,12 @@ Orchestration (complex): [OrderSaga] coordinates Payment, Inventory, Shipping ex
     questionId: 'MS-EDA-009',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Retained event logs let you re-run consumers from an earlier offset.',
+    mentalModel:
+      'Because Kafka retains historical events on disk, teams can reset offsets to reprocess data after fixing a bug or backfill brand-new services cleanly.',
     question: 'What is the **Event Replay** superpower in Kafka/EDA?',
-    answerMarkdown: `### Time Travel for Bugs & New Services!
-
-Because Kafka keeps events durably (days/weeks/forever):
-- Fix a bug in \`AnalyticsService\`, reset its consumer offset to 3 days ago, and **recompute every metric cleanly**!
-- Launch a brand-new \`FraudService\` and backfill it from historical events with zero ETL scripts!`,
-    codeSnippet: `// Reset consumer group offset -> replay 7 days of events cleanly!`,
+    answerMarkdown: `Unlike queues that delete messages once acknowledged, Kafka retains events for a configured period (days, weeks, or indefinitely). If a bug miscalculated analytics for two days, you can fix the consumer, reset its group offset, and recompute cleanly. You can also launch a brand-new consumer group to backfill historical data automatically.`,
+    codeSnippet: `// Resetting a consumer group offset replays retained history cleanly`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -224,15 +231,18 @@ Because Kafka keeps events durably (days/weeks/forever):
     questionId: 'MS-EDA-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Validate Avro/Protobuf/JSON event changes before producers publish them.',
+    mentalModel:
+      'A Schema Registry validates event schema changes against compatibility rules—typically BACKWARD so new consumers can still read older events stored in Kafka.',
     question: 'What is **Schema Registry** (Avro / Protobuf / JSON Schema) and **compatibility modes**?',
-    answerMarkdown: `### Preventing Producer Changes From Breaking Consumers
+    answerMarkdown: `A **Schema Registry** stores versioned event schemas and checks compatibility before allowing changes:
+- **BACKWARD** (safest common default): New consumers can read old events.
+- **FORWARD:** Old consumers can read new events.
+- **FULL:** Both backward and forward compatible.
 
-A Schema Registry checks every event schema change before publishing:
-- **BACKWARD**: New consumer can read **old** events (safest default!).
-- **FORWARD**: Old consumer can read **new** events.
-- **FULL**: Both backward AND forward compatible!`,
-    codeSnippet: `// Safe change in BACKWARD mode: add optional field with a default value!
-// Blocked change: delete required field or change string -> int!`,
+This prevents a producer change from silently breaking downstream consumers or failing replays of older Kafka records.`,
+    codeSnippet: `// Backward-compatible: add optional field with a default value
+// Breaking:            rename field or change type`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -240,15 +250,17 @@ A Schema Registry checks every event schema change before publishing:
     questionId: 'MS-EDA-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Keep internal domain details separate from stable public events.',
+    mentalModel:
+      'Domain events stay internal to one service, while integration events are clean, versioned contracts published onto Kafka for other services—never publish raw JPA entities.',
     question: 'What is **Event Storming vs Domain Events vs Integration Events**?',
-    answerMarkdown: `### Keep Internal Events Private!
+    answerMarkdown: `- **Domain event:** Internal signal within a single service (may carry internal model details).
+- **Integration event:** Public, versioned contract published to Kafka/EventBridge for **other** services to consume.
+- **Event Storming:** The collaborative workshop used to discover both.
 
-- **Domain Event** (internal inside one service): Fine-grained, may hold internal fields.
-- **Integration Event** (published on Kafka for **other services**): Clean, stable, versioned public contract!
-
-Never blindly dump internal Hibernate entities directly onto Kafka!`,
-    codeSnippet: `// ✅ Publish clean Integration Event DTO (OrderPlacedV1)
-// ❌ NEVER serialize @Entity Order straight into Kafka!`,
+Keep internal JPA entities private and map deliberately to clean integration event DTOs before publishing.`,
+    codeSnippet: `// Publish: OrderPlacedV1 record
+// Avoid:   serializing @Entity Order directly to Kafka`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -256,11 +268,12 @@ Never blindly dump internal Hibernate entities directly onto Kafka!`,
     questionId: 'MS-EDA-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Too many undocumented choreographed hops make flows impossible to follow.',
+    mentalModel:
+      'Pinball architecture happens when complex multi-step business flows are spread across undocumented choreographed events. Use orchestration for complex workflows and document events with AsyncAPI.',
     question: 'What is the **Pinball Architecture** (uncontrolled choreography) anti-pattern?',
-    answerMarkdown: `### Spaghetti Events Nobody Understands!
-
-When 15 services trigger chains of events with no central visibility, nobody can answer *"What happens when a user cancels an order?"* without grepping 15 repos! Use **Orchestration** for complex multi-step business workflows and document event catalogs (AsyncAPI)!`,
-    codeSnippet: `// Simple fan-out -> Choreography | Complex business workflow -> Orchestration!`,
+    answerMarkdown: `When 10–15 services bounce events across topics without central oversight, nobody can easily tell what happens after a single user action—debugging means grepping across a dozen repositories. Use **choreography** for simple fan-outs, switch to an **orchestrator** for multi-step business processes, and document event contracts using AsyncAPI.`,
+    codeSnippet: `// Simple fan-out -> Choreography | Complex workflow -> Orchestration`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -268,11 +281,12 @@ When 15 services trigger chains of events with no central visibility, nobody can
     questionId: 'MS-EDA-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Tail the database transaction log (WAL/binlog) instead of polling or modifying legacy code.',
+    mentalModel:
+      'CDC tools like Debezium read database transaction logs (WAL/binlog) and stream committed changes to Kafka without dual-write bugs or legacy code edits.',
     question: 'What is **Change Data Capture (CDC)** (e.g., **Debezium**), and how does it turn a legacy DB into an event source?',
-    answerMarkdown: `### Stream Every DB Change Without Touching Legacy Code!
-
-Debezium tails Postgres/MySQL's **transaction log (WAL / Binlog)** and emits every \`INSERT/UPDATE/DELETE\` as a Kafka event with **zero dual-write bugs** and zero code changes to the legacy app!`,
-    codeSnippet: `Postgres WAL --> [Debezium CDC] --> Kafka Topic ("db.public.orders") --> Consumers`,
+    answerMarkdown: `**Debezium** attaches to a database's transaction log (PostgreSQL WAL or MySQL binlog) and turns every committed \`INSERT\`, \`UPDATE\`, and \`DELETE\` into a Kafka event automatically. Because it reads only committed DB changes, there are no dual-write bugs and no edits required in legacy application code.`,
+    codeSnippet: `Postgres WAL -> Debezium CDC -> Kafka ("db.public.orders") -> Consumers`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -280,12 +294,13 @@ Debezium tails Postgres/MySQL's **transaction log (WAL / Binlog)** and emits eve
     questionId: 'MS-EDA-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Retain only the latest record for each key instead of expiring by age.',
+    mentalModel:
+      'Kafka log compaction keeps the most recent event for every key so new services can rebuild the latest state without storing every historical intermediate update.',
     question: 'What is **Compacting a Topic** (Kafka Log Compaction)?',
-    answerMarkdown: `### Keep Only the **Latest** Value Per Key!
-
-Instead of deleting events after 7 days, **log compaction** retains the **most recent** event for every key (e.g., latest \`UserProfile\` for every \`userId\`) — letting any new service rebuild the full current state from Kafka!`,
+    answerMarkdown: `Normal Kafka topics delete old records after a time limit (for example, 7 days). **Log compaction** instead keeps at least the **latest record per key** indefinitely. That makes it ideal for reference/snapshot topics like \`users\` or \`products\`, letting new consumers reconstruct current state cleanly.`,
     codeSnippet: `Before: [k1:v1] [k2:v1] [k1:v2] [k1:v3]
-After:  [k2:v1] [k1:v3]   (latest value per key kept forever!)`,
+After:  [k2:v1] [k1:v3]`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -293,14 +308,12 @@ After:  [k2:v1] [k1:v3]   (latest value per key kept forever!)`,
     questionId: 'MS-EDA-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Encrypt PII per user and delete that user’s key when requested.',
+    mentalModel:
+      'Crypto-shredding encrypts each user’s PII with a unique key stored separately. Deleting that key on a GDPR request makes all historical copies inside immutable event logs permanently unreadable.',
     question: 'How do you handle **GDPR "Right to Be Forgotten"** in an immutable Event-Sourced / Kafka system?',
-    answerMarkdown: `### Crypto-Shredding!
-
-Events are immutable — you can't easily edit old Kafka logs!
-Instead:
-1. Encrypt each user's PII fields with a **per-user encryption key** stored in a Key Vault.
-2. When the user requests deletion -> **delete their encryption key**! All historical PII inside immutable events becomes permanently unreadable garbage!`,
-    codeSnippet: `// GDPR delete = shred user's encryption key ("Crypto-Shredding")!`,
+    answerMarkdown: `You cannot easily rewrite individual records deep inside immutable Kafka logs. With **crypto-shredding**, each user's personal data (email, phone, address) is encrypted with a **per-user encryption key** kept in a separate key store. When a deletion request arrives, you delete that user's key—rendering every historical copy permanently unreadable.`,
+    codeSnippet: `// GDPR delete = remove user's encryption key (historical PII becomes unreadable)`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -308,11 +321,12 @@ Instead:
     questionId: 'MS-EDA-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'A message with the key and a null value removes the key during compaction.',
+    mentalModel:
+      'A Kafka tombstone is a record with a non-null key and null value, telling log compaction to delete previous entries for that key.',
     question: 'What is **Tombstone Event** in Kafka log compaction?',
-    answerMarkdown: `### Marking a Key as Deleted
-
-Sending a message with **\`key = userId, value = null\`** tells Kafka log compaction to **delete** all earlier records for that key!`,
-    codeSnippet: `kafkaTemplate.send("users-compact", userId.toString(), null); // Tombstone!`,
+    answerMarkdown: `In a compacted topic, sending a record with the **target key and a \`null\` value** acts as a delete marker (tombstone). Consumers see that the entity was deleted, and Kafka eventually removes all earlier records for that key during compaction.`,
+    codeSnippet: `kafkaTemplate.send("users-compact", userId.toString(), null); // tombstone`,
     codeLang: 'java',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -320,12 +334,14 @@ Sending a message with **\`key = userId, value = null\`** tells Kafka log compac
     questionId: 'MS-EDA-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Outbox protects the producer; idempotency protects the consumer.',
+    mentalModel:
+      'The Outbox pattern ensures producers never lose events after DB commits, and idempotent consumers ensure duplicate deliveries never apply side effects twice.',
     question: 'Why are **Idempotency** + **Outbox Pattern** considered the twin pillars of reliable EDA?',
-    answerMarkdown: `### End-to-End Reliability
-
-- **Outbox Pattern** (Producer side): Guarantees the event is **never lost** between DB commit and Kafka publish!
-- **Idempotent Consumer** (Consumer side): Guarantees **duplicate deliveries** never cause double charges or double emails!`,
-    codeSnippet: `Producer [Outbox] ---> Kafka [At-Least-Once] ---> Consumer [Idempotent]`,
+    answerMarkdown: `Together they close the two classic failure gaps in messaging:
+- **Outbox (producer side):** Guarantees committed database writes always emit their corresponding event (no lost messages).
+- **Idempotency (consumer side):** Guarantees retried or replayed deliveries never execute side effects twice (no duplicate charges or emails).`,
+    codeSnippet: `Producer [Outbox] -> Kafka [At-Least-Once] -> Consumer [Idempotent]`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -333,11 +349,13 @@ Sending a message with **\`key = userId, value = null\`** tells Kafka log compac
     questionId: 'MS-EDA-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Tag events with sourceService and skip emitting if state did not actually change.',
+    mentalModel:
+      'Prevent infinite event echo loops by checking a sourceService header to ignore your own emitted events and skipping republication when incoming values match current state.',
     question: 'What is **Event Loop / Infinite Event Echo** in EDA, and how do you avoid it?',
-    answerMarkdown: `### \`Service A\` Emits -> \`Service B\` Emits Back -> \`Service A\` Emits Forever!
-
-Add a **\`sourceService\`** metadata header or check state diff (*"Did the email actually change?"*) before emitting an update event — breaking feedback loops immediately!`,
-    codeSnippet: `if (Objects.equals(existing.getEmail(), event.email())) return; // no change -> no echo!`,
+    answerMarkdown: `If Service A and Service B both consume and re-publish updates for the same entity, one update can ping-pong indefinitely. Stop loops by tagging each event with a \`sourceService\` header (ignoring your own events) and skipping writes/emissions when fields have not actually changed.`,
+    codeSnippet: `if ("user-service".equals(sourceHeader)) return;
+if (Objects.equals(existing.getEmail(), event.email())) return;`,
     codeLang: 'java',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -345,11 +363,12 @@ Add a **\`sourceService\`** metadata header or check state diff (*"Did the email
     questionId: 'MS-EDA-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Think of OpenAPI/Swagger, designed for topics and messages.',
+    mentalModel:
+      'AsyncAPI is a machine-readable YAML specification for documenting Kafka/RabbitMQ topics, event schemas, producers, and consumers—solving discoverability in EDA.',
     question: 'What is **AsyncAPI** in Event-Driven Architecture?',
-    answerMarkdown: `### OpenAPI/Swagger, But for Events!
-
-Documents every Kafka/RabbitMQ topic, event schema, producer, and consumer in a machine-readable YAML spec — solving the biggest pain of EDA: *discoverability*!`,
-    codeSnippet: `// REST APIs -> OpenAPI (Swagger) | Event-driven APIs -> AsyncAPI!`,
+    answerMarkdown: `**AsyncAPI** plays the same role for events and message brokers that **OpenAPI (Swagger)** plays for REST APIs. It documents topic names, message schemas, producers, and consumers in a standard spec so teams can discover and evolve event contracts clearly.`,
+    codeSnippet: `// REST APIs -> OpenAPI | Event-driven APIs -> AsyncAPI`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -357,6 +376,9 @@ Documents every Kafka/RabbitMQ topic, event schema, producer, and consumer in a 
     questionId: 'MS-EDA-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
+    hint: 'Destroy the per-user key instead of trying to edit immutable Kafka segments.',
+    mentalModel:
+      'Crypto-shredding encrypts personal data per user and deletes that user’s key upon deletion request, keeping immutable logs intact while rendering PII unreadable.',
     question: 'Which technique lets you satisfy GDPR "Right to Be Forgotten" inside immutable event logs without rewriting history?',
     options: [
       { id: 'A', text: 'Run SQL DELETE on Kafka topics' },
@@ -365,10 +387,10 @@ Documents every Kafka/RabbitMQ topic, event schema, producer, and consumer in a 
       { id: 'D', text: 'Switch from JSON to XML' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Crypto-Shredding
+    answerMarkdown: `**Correct answer: B — Crypto-Shredding.**
 
-Destroying the user's unique encryption key renders every historic PII field permanently unreadable while keeping the immutable event log intact!`,
-    codeSnippet: `// Delete 1 key -> instantly erases user PII across billions of immutable events!`,
+Deleting the user's unique encryption key immediately makes all historical PII unreadable without mutating immutable event logs.`,
+    codeSnippet: `// Key deleted -> historical encrypted PII can never be decrypted again`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'MCQ'],
   }),
@@ -376,12 +398,13 @@ Destroying the user's unique encryption key renders every historic PII field per
     questionId: 'MS-EDA-021',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
+    hint: 'Include the data consumers need right inside the event payload.',
+    mentalModel:
+      'Switch from thin notification events to Event-Carried State Transfer (ECST) so consumers already have the required order details without calling OrderService back.',
     question: 'Scenario: `OrderService` publishes a **thin** `OrderPlaced { orderId: 42 }` event. Five consumers all immediately call back `GET /orders/42` at once during a sale — **DDoSing `OrderService`!** Fix?',
-    answerMarkdown: `### Switch to Event-Carried State Transfer (ECST)!
-
-Include the needed fields (\`customerId, items, total, status\`) right inside the event payload so consumers process it **locally with zero callback HTTP traffic**!`,
-    codeSnippet: `// Thin event = 5x callback HTTP storm!
-// Fat ECST event = 0 callbacks, total decoupling!`,
+    answerMarkdown: `Thin events amplify load during spikes because every consumer hits the producer's REST API simultaneously. Switch to **Event-Carried State Transfer (ECST)** by including the commonly needed fields (\`customerId\`, \`items\`, \`total\`, \`status\`) inside the event payload so consumers process it without calling back.`,
+    codeSnippet: `// Thin event -> 5 callback HTTP calls per order
+// ECST event -> 0 callbacks`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'Scenario'],
   }),
@@ -389,10 +412,13 @@ Include the needed fields (\`customerId, items, total, status\`) right inside th
     questionId: 'MS-EDA-022',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
+    hint: 'Write the order and outbox row inside the same local DB transaction.',
+    mentalModel:
+      'A crash between the Postgres commit and Kafka send caused lost events (dual-write bug). Use the Transactional Outbox pattern so both persist atomically in Postgres and a relay publishes to Kafka.',
     question: 'Scenario: An `OrderService` saves to Postgres AND calls `kafkaTemplate.send(...)`. Occasionally during restarts, orders exist in Postgres **but NO emails or shipments ever happen!** Why and how do you fix it?',
-    answerMarkdown: `### Dual-Write Failure!
+    answerMarkdown: `This is the classic **dual-write** failure: the pod crashed after committing to Postgres but before Kafka received the event.
 
-The pod crashed **after** Postgres commit and **before** Kafka send! Fix with the **Transactional Outbox Pattern** (insert into \`outbox\` table in the **same** Postgres transaction, then relay asynchronously to Kafka via Debezium/poller!).`,
+Fix it with the **Transactional Outbox pattern**: insert the order row and an \`outbox\` event row in the **same Postgres transaction**, then let a relay job (or Debezium CDC) publish unpublished outbox rows to Kafka reliably.`,
     codeSnippet: `BEGIN;
   INSERT INTO orders (...) VALUES (...);
   INSERT INTO outbox (event_type, payload) VALUES ('OrderPlaced', '{...}');
@@ -404,10 +430,11 @@ COMMIT;`,
     questionId: 'MS-EDA-023',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Start a new consumer group from the earliest retained offset.',
+    mentalModel:
+      'Configure LoyaltyService with a brand-new consumer group ID and auto-offset-reset: earliest so it replays the retained event stream safely (with idempotent writes).',
     question: 'Scenario: Your company launched a brand-new `LoyaltyService` today, and Product wants **all past 6 months of orders** credited retroactively. How does EDA make this effortless?',
-    answerMarkdown: `### Replay Retained Kafka Topic (or Outbox Snapshot)!
-
-Point \`LoyaltyService\` (brand-new consumer group ID) to **\`auto-offset-reset: earliest\`** — it consumes the entire retained event stream safely and builds its DB from scratch (just make sure idempotency is enabled)!`,
+    answerMarkdown: `If the topic retains 6 months of history (or you have an archived event store), launch \`LoyaltyService\` with a new consumer group ID and \`auto-offset-reset: earliest\`. Make sure processing is idempotent and it will compute all historical points cleanly without touching \`OrderService\`.`,
     codeSnippet: `spring:
   kafka:
     consumer:
@@ -420,11 +447,12 @@ Point \`LoyaltyService\` (brand-new consumer group ID) to **\`auto-offset-reset:
     questionId: 'MS-EDA-024',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Ignore events you produced and suppress no-op updates.',
+    mentalModel:
+      'Break the feedback loop by checking a sourceService header to ignore self-emitted events and publishing only when fields actually change.',
     question: 'Scenario: Two services sync user email updates via Kafka, and a bug caused them to bounce `UserUpdated` events back and forth **100,000 times in 2 minutes**! How do you stop it?',
-    answerMarkdown: `### Break the Event Echo Loop!
-
-Check \`sourceService\` header (ignore events you originated) AND skip emitting if the incoming fields equal the current DB state!`,
-    codeSnippet: `if ("user-service".equals(headerSource)) return; // ignore own echo!`,
+    answerMarkdown: `Check a \`sourceService\` header on incoming events and ignore any event that originated from the same service. Also compare incoming values against the current database row and skip updating/re-emitting when nothing actually changed.`,
+    codeSnippet: `if ("user-service".equals(sourceHeader)) return;`,
     codeLang: 'java',
     tags: ['Microservices', 'Event-Driven Architecture', 'Scenario'],
   }),
@@ -432,11 +460,12 @@ Check \`sourceService\` header (ignore events you originated) AND skip emitting 
     questionId: 'MS-EDA-025',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Enforce schema compatibility rules automatically before merge/publish.',
+    mentalModel:
+      'Use a Schema Registry with BACKWARD compatibility checks in CI so breaking field renames are rejected before reaching Kafka.',
     question: 'Scenario: `OrderService` renamed `totalAmount` to `grandTotal` in its Kafka event JSON, and 3 downstream consumers silently read `null`! How do you prevent this permanently?',
-    answerMarkdown: `### Schema Registry + Compatibility Checks in CI!
-
-Enforce **BACKWARD** compatibility via Confluent Schema Registry / Apicurio so breaking field renames fail the PR before ever reaching Kafka!`,
-    codeSnippet: `// Never rename a field in place — add new field, migrate consumers, deprecate old!`,
+    answerMarkdown: `Put a **Schema Registry** (Confluent or Apicurio) in front of Kafka and enforce **BACKWARD compatibility** checks in CI. Breaking renames or deletions fail the build before deployment; evolve events by adding the new field alongside the old one until all consumers migrate.`,
+    codeSnippet: `// Add new field alongside old, migrate consumers, deprecate old later`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'Scenario'],
   }),
@@ -444,11 +473,12 @@ Enforce **BACKWARD** compatibility via Confluent Schema Registry / Apicurio so b
     questionId: 'MS-EDA-026',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Avoid replaying all 50,000 events on every read.',
+    mentalModel:
+      'Persist periodic snapshots (e.g., every 100 events) so recovery only replays the tail, and maintain a flat CQRS read table for instant balance lookups.',
     question: 'Scenario: Your Event-Sourced `BankAccount` has **50,000 events** per account, and loading one account takes 3 seconds! How do you make reads instant?',
-    answerMarkdown: `### Periodic Snapshots + CQRS Read View!
-
-Save a **snapshot** every e.g. 100 events (so replay only reads 0–99 events max!) **AND** project the current balance into a fast read table/Redis for \`O(1)\` GETs!`,
-    codeSnippet: `// Load Snapshot(version=49900) + replay only last 100 events -> < 5ms!`,
+    answerMarkdown: `Use **periodic snapshots** (say, save a snapshot every 100 events) so reloading an account only reads the latest snapshot plus at most 99 recent events. Pair that with a **CQRS read view** updated asynchronously for \`O(1)\` balance reads.`,
+    codeSnippet: `// Load snapshot @ v49900 + replay 100 events -> single-digit ms`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'Scenario'],
   }),
@@ -456,11 +486,12 @@ Save a **snapshot** every e.g. 100 events (so replay only reads 0–99 events ma
     questionId: 'MS-EDA-027',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Centralize complex multi-step flows inside an explicit state machine.',
+    mentalModel:
+      'Replace decentralized choreography with a Saga Orchestrator storing explicit workflow state (STARTED, STOCK_RESERVED, PAID, COMPLETED) so operators can see exactly where any order is stuck.',
     question: 'Scenario: You have **8 services** participating in a complex checkout choreography, and debugging a single stuck order takes hours. What should you switch to?',
-    answerMarkdown: `### Saga Orchestrator!
-
-Replace decentralized choreography with one clear **\`CheckoutOrchestrator\`** storing explicit workflow state (\`STARTED -> STOCK_RESERVED -> PAID -> COMPLETED\`) — one DB row shows the exact step where any order is stuck!`,
-    codeSnippet: `// Orchestrator state table instantly answers: "Which step did Order #42 fail on?"`,
+    answerMarkdown: `Eight-step choreography spreads business flow across too many repositories. Switch to a **Saga Orchestrator** (\`CheckoutOrchestrator\`) backed by a state table showing each order's exact step (\`STARTED -> STOCK_RESERVED -> PAID -> COMPLETED\`), retries, and compensations in one place.`,
+    codeSnippet: `// One DB row immediately answers: "Where is Order #42 stuck?"`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'Scenario'],
   }),
@@ -468,11 +499,13 @@ Replace decentralized choreography with one clear **\`CheckoutOrchestrator\`** s
     questionId: 'MS-EDA-028',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Base business aggregations on when the event happened, not when it was consumed.',
+    mentalModel:
+      'Always use event.occurredAt() (event time) for reporting and aggregations so consumer lag or replays never shift revenue into the wrong day.',
     question: 'Scenario: A Kafka event arrives with a timestamp from **2 hours ago** because a consumer lagged. Should you use `Instant.now()` or `event.occurredAt()` for business reports?',
-    answerMarkdown: `### Always Use \`event.occurredAt()\` (Event Time)!
-
-Using **processing time** (\`Instant.now()\`) shifts yesterday's sales into today's report whenever a consumer lags or replays! Always store & aggregate by **\`event.occurredAt()\`**.`,
-    codeSnippet: `// Event Time = when business fact happened | Processing Time = when consumer read it!`,
+    answerMarkdown: `Always use **\`event.occurredAt()\`** (event time). Using \`Instant.now()\` (processing time) shifts delayed or replayed orders into the wrong hour or day, corrupting revenue reports.`,
+    codeSnippet: `// Event time = when the business fact happened
+// Processing time = when the consumer read the message`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'Scenario'],
   }),
@@ -480,11 +513,12 @@ Using **processing time** (\`Instant.now()\`) shifts yesterday's sales into toda
     questionId: 'MS-EDA-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Read committed changes straight from Oracle’s redo log.',
+    mentalModel:
+      'Use Debezium CDC to stream changes from Oracle’s redo log directly into Kafka with zero modifications to the legacy Java code.',
     question: 'Scenario: You need to migrate a legacy Oracle monolith to Kafka **without modifying a single line** of the legacy Java code. Which tool fits?',
-    answerMarkdown: `### Debezium Change Data Capture (CDC)!
-
-Debezium attaches to Oracle's redo log and streams every row change straight into Kafka topics automatically!`,
-    codeSnippet: `Legacy Oracle -> Debezium CDC -> Kafka -> New Microservices`,
+    answerMarkdown: `Use **Debezium Change Data Capture (CDC)**. It reads Oracle's redo log directly and emits committed row changes to Kafka topics with no code changes in the legacy application.`,
+    codeSnippet: `Legacy Oracle (redo log) -> Debezium CDC -> Kafka -> New Services`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'Scenario'],
   }),
@@ -492,10 +526,11 @@ Debezium attaches to Oracle's redo log and streams every row change straight int
     questionId: 'MS-EDA-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Never serialize JPA entities directly onto Kafka.',
+    mentalModel:
+      'Map entities to a dedicated immutable event DTO record before publishing so lazy proxies and internal schema changes never break Kafka serialization.',
     question: 'Scenario: A developer serialized an entire JPA `@Entity Order` directly to Kafka, and later adding a lazy `@OneToMany` field caused every publish to fail with `LazyInitializationException`. Fix?',
-    answerMarkdown: `### Publish Dedicated Immutable Event DTOs!
-
-Never put JPA \`@Entity\` classes on Kafka! Define a clean immutable **\`OrderPlacedEvent\` record** containing only the public integration contract fields.`,
+    answerMarkdown: `Never publish JPA entities as events—they contain Hibernate proxies and leak internal database structure. Define a clean, immutable **\`OrderPlacedEvent\` record** containing only the public contract fields and map to it before sending.`,
     codeSnippet: `public record OrderPlacedEvent(Long orderId, Long customerId, BigDecimal total) {}`,
     codeLang: 'java',
     tags: ['Microservices', 'Event-Driven Architecture', 'Scenario'],

@@ -1,7 +1,7 @@
 import type { Question } from '../types.js';
 
-const TS = '2026-12-30T12:10:00.000Z';
-const BATCH = 'MS-VER-30';
+const TS = '2026-12-30T13:15:00.000Z';
+const BATCH = 'MS-VER-30-V3';
 const CONCEPT = 'microservices.architecture-and-communication.api-versioning';
 
 function q(
@@ -41,7 +41,7 @@ function q(
     trackId: 'microservices',
     groupName: 'Architecture and communication',
     codeSnippet: '',
-    codeLang: 'java',
+    codeLang: 'text',
     hint: '',
     mentalModel: '',
     followUps: [],
@@ -63,15 +63,15 @@ export const API_VERSIONING_QUESTIONS: Question[] = [
     questionId: 'MS-VER-001',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'You cannot force old mobile apps or partner integrations to upgrade simultaneously.',
+    mentalModel:
+      'API versioning lets you evolve contracts safely while older clients—like mobile apps users have not updated—keep working on the previous version.',
     question: 'Why is **API Versioning** critical in microservices (especially with mobile apps & partners)?',
-    answerMarkdown: `### You Can't Force Every Client to Update Tonight!
+    answerMarkdown: `With a web frontend you deploy backend and frontend together, so breaking changes are easy to coordinate. With microservices, external partners and older iOS/Android builds stay in the wild for months or years.
 
-In a monolith with a web app, you deploy backend + frontend together.
-In microservices, **old iOS/Android app versions stay on users' phones for months or YEARS**! Partner integrations update even slower!
-
-Versioning lets you evolve APIs cleanly **without breaking existing clients**.`,
-    codeSnippet: `v1 clients (old mobile app)  --> GET /api/v1/orders  (still works!)
-v2 clients (new mobile app)  --> GET /api/v2/orders  (new schema!)`,
+Versioning isolates breaking changes behind a new contract so old clients keep working while you move new traffic forward on your own schedule.`,
+    codeSnippet: `v1 clients (older mobile app) -> GET /api/v1/orders  (existing schema)
+v2 clients (latest app)       -> GET /api/v2/orders  (updated schema)`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Foundation'],
   }),
@@ -79,15 +79,20 @@ v2 clients (new mobile app)  --> GET /api/v2/orders  (new schema!)`,
     questionId: 'MS-VER-002',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Think URI path, custom header, query parameter, and Accept media type.',
+    mentalModel:
+      'URI path versioning is the most practical default because it is explicit, easy to route, and CDN-cache friendly; headers and media types keep URLs clean at the cost of extra routing/caching setup.',
     question: 'What are the **4 main REST API Versioning strategies**?',
-    answerMarkdown: `### Know All 4 With Pros & Cons!
+    answerMarkdown: `The four common approaches trade off explicitness, REST purity, and caching simplicity:
 
-| Strategy | Example | Pros | Cons |
-|---|---|---|---|
-| **1. URI Path** (most popular!) | \`/api/v1/orders\` | Crystal clear, browser/cache friendly | URL changes between versions |
-| **2. Header** | \`X-API-Version: 2\` | Clean URLs | Harder to test in browser |
-| **3. Query Param** | \`/orders?version=2\` | Easy to test | Pollutes query strings / caching quirks |
-| **4. Media Type (Accept)** | \`Accept: application/vnd.shop.v2+json\` | Purest REST (content negotiation) | Most verbose / confusing for juniors |`,
+| Strategy | Example | Trade-off |
+|---|---|---|
+| **URI path** | \`/api/v1/orders\` | Easiest to read, route, and cache; URL changes per major version |
+| **Header** | \`X-API-Version: 2\` | Clean URLs; needs \`Vary\` header for CDNs and harder to test in a browser |
+| **Query param** | \`/orders?version=2\` | Easy to pass; mixes version metadata with filter params |
+| **Media type** | \`Accept: application/vnd.shop.v2+json\` | Closest to REST content negotiation; verbose and less intuitive |
+
+Most teams default to URI path versioning for public APIs unless they have a strong reason to keep URLs fixed.`,
     codeSnippet: `@GetMapping("/api/v1/orders/{id}")
 public OrderV1Dto getV1(@PathVariable Long id) { ... }
 
@@ -100,20 +105,17 @@ public OrderV2Dto getV2(@PathVariable Long id) { ... }`,
     questionId: 'MS-VER-003',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Adding optional things is safe; removing, renaming, or tightening rules breaks callers.',
+    mentalModel:
+      'A change is breaking whenever an existing client that worked yesterday would fail to parse the response or have its valid request rejected today.',
     question: 'What is a **Breaking Change** vs a **Non-Breaking (Backward-Compatible) Change**?',
-    answerMarkdown: `### When Do You ACTUALLY Need a New Version (\`v2\`)?
+    answerMarkdown: `You only need a new major version (or a phased migration) when a change breaks existing callers:
+- **Non-breaking (safe without bumping version):** Adding an optional response field, adding an optional query parameter, or introducing a brand-new endpoint.
+- **Breaking (requires versioning or expand-and-contract):** Removing or renaming a field, changing a field's type (e.g., \`int\` to \`string\`), making an optional request field required, or changing status code/error semantics.
 
-- **🟢 Non-Breaking (NO new version needed!)**:
-  - Adding a **new optional** field to response JSON.
-  - Adding a **new optional** query parameter.
-  - Adding a brand-new endpoint.
-- **🔴 Breaking (MUST version or use Expand & Contract!)**:
-  - Removing or **renaming** a field.
-  - Changing a field's **type** (\`int\` → \`string\`, object → array).
-  - Making an optional request field **required**.
-  - Changing HTTP status codes or error semantics.`,
-    codeSnippet: `// ✅ Non-breaking: add optional "nickname" field
-// ❌ Breaking:     rename "name" -> "fullName" or change price from number -> string!`,
+Well-behaved consumers ignore unknown JSON fields (the tolerant reader pattern), which makes additive changes painless.`,
+    codeSnippet: `// Non-breaking: add optional "nickname" field to response
+// Breaking:     rename "name" -> "fullName" or change price number -> object`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Foundation'],
   }),
@@ -121,16 +123,18 @@ public OrderV2Dto getV2(@PathVariable Long id) { ... }`,
     questionId: 'MS-VER-004',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Expose only MAJOR in the URL; MINOR and PATCH stay invisible to callers.',
+    mentalModel:
+      'Semantic Versioning uses MAJOR.MINOR.PATCH to signal impact—for REST URLs, only expose the MAJOR version because minor and patch updates should never break clients.',
     question: 'What is **Semantic Versioning (SemVer)** (`MAJOR.MINOR.PATCH`)?',
-    answerMarkdown: `### Communicating Change Impact at a Glance
+    answerMarkdown: `SemVer communicates the impact of a release with three numbers:
+- **MAJOR (\`1\` -> \`2\`):** Breaking contract changes.
+- **MINOR (\`1.1\` -> \`1.2\`):** New backward-compatible features.
+- **PATCH (\`1.2.1\` -> \`1.2.2\`):** Backward-compatible bug fixes.
 
-- **MAJOR (\`v1\` → \`v2\`)**: Breaking changes!
-- **MINOR (\`1.1\` → \`1.2\`)**: New backward-compatible features.
-- **PATCH (\`1.2.1\` → \`1.2.2\`)**: Bug fixes only.
-
-In REST URLs, expose **only the MAJOR version** (\`/v1/\`, \`/v2/\`) — never \`/v1.4.2/\`!`,
-    codeSnippet: `// GOOD: /api/v1/users, /api/v2/users
-// BAD:  /api/v1.3.7/users (forces clients to update URLs for minor fixes!)`,
+In REST endpoints, put **only the major version** in the path (\`/api/v1/orders\`). Including minor or patch numbers forces clients to update URLs for harmless releases. You can still publish the full SemVer inside your OpenAPI spec.`,
+    codeSnippet: `// Good: /api/v1/orders, /api/v2/orders
+// Avoid: /api/v1.3.7/orders`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Foundation'],
   }),
@@ -138,6 +142,9 @@ In REST URLs, expose **only the MAJOR version** (\`/v1/\`, \`/v2/\`) — never \
     questionId: 'MS-VER-005',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
+    hint: 'Look for the additive change that leaves existing fields untouched.',
+    mentalModel:
+      'Additive, optional fields are backward-compatible because existing clients keep reading the fields they already expect.',
     question: 'Which of the following is a **non-breaking** change to a REST API response?',
     options: [
       { id: 'A', text: 'Renaming field userName to fullName' },
@@ -146,10 +153,10 @@ In REST URLs, expose **only the MAJOR version** (\`/v1/\`, \`/v2/\`) — never \
       { id: 'D', text: 'Removing the status field' },
     ],
     correctAnswers: ['C'],
-    answerMarkdown: `### Additive Changes Are Safe!
+    answerMarkdown: `Adding a new optional field (**C**) is backward-compatible because existing clients continue reading the fields they already know and ignore the new one.
 
-Adding a new optional field preserves compatibility for all Tolerant Reader clients! Removing, renaming, or changing types breaks existing parsers.`,
-    codeSnippet: `// Best API design: prefer additive evolution so you rarely even need v2!`,
+Renaming (**A**), changing a type (**B**), or removing a field (**D**) immediately breaks clients expecting the old shape.`,
+    codeSnippet: `// Prefer additive evolution to avoid unnecessary v2 bumps`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'MCQ'],
   }),
@@ -157,14 +164,18 @@ Adding a new optional field preserves compatibility for all Tolerant Reader clie
     questionId: 'MS-VER-006',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Add the new shape beside the old one, migrate callers, then drop the old shape.',
+    mentalModel:
+      'Expand-and-contract lets you make breaking-style changes with zero downtime by running both old and new fields side by side until old usage drops to zero.',
     question: 'What is the **Expand-and-Contract** pattern for evolving APIs without bumping to `v2`?',
-    answerMarkdown: `### Zero-Breakage 3-Step Migration
+    answerMarkdown: `Instead of creating a whole new API version for a single renamed field, migrate in three safe steps:
+1. **Expand:** Add the new field alongside the old one and populate both in responses (accept either in requests).
+2. **Migrate:** Move consumers to the new field gradually and track metrics on old-field usage.
+3. **Contract:** Once metrics confirm zero callers rely on the old field, remove it.
 
-1. **Expand**: Add the new field **alongside** the old field (keep populating both!).
-2. **Migrate**: Update all consumers gradually to read the new field; monitor usage metrics.
-3. **Contract**: Once old-field usage hits **0%**, safely remove it!`,
-    codeSnippet: `// Phase 1 (Expand): return BOTH old and new fields
-{ "id": 1, "phone": "999", "mobileNumber": "999" }`,
+It keeps one clean API version while protecting every client during the transition.`,
+    codeSnippet: `// Expand phase: return both old and new fields
+{ "id": 1, "phone": "555-0100", "mobileNumber": "555-0100" }`,
     codeLang: 'json',
     tags: ['Microservices', 'API Versioning'],
   }),
@@ -172,12 +183,14 @@ Adding a new optional field preserves compatibility for all Tolerant Reader clie
     questionId: 'MS-VER-007',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Use standard RFC response headers plus per-client traffic metrics.',
+    mentalModel:
+      'Good deprecation combines standard Deprecation, Sunset, and Link headers with active outreach based on metrics showing which clients still hit the old version.',
     question: 'How do you **properly deprecate** an old API version (`Deprecation` & `Sunset` HTTP headers)?',
-    answerMarkdown: `### Communicate Clearly Before Shutting Down!
-
-1. Add standard RFC **\`Deprecation: true\`** and **\`Sunset: Wed, 30 Jun 2027 00:00:00 GMT\`** HTTP headers on every \`v1\` response!
-2. Log which \`clientId\` / API key is still calling \`v1\`.
-3. Email partners ahead of sunset date — then safely retire \`v1\`!`,
+    answerMarkdown: `Give clients clear machine-readable notice well before shutting an endpoint down:
+1. Return \`Deprecation: true\`, a \`Sunset\` HTTP date (RFC 8594), and a \`Link\` header pointing to the successor version.
+2. Track requests by \`clientId\` or API key so you know who is still on \`v1\`.
+3. Notify remaining callers ahead of the sunset date, then retire \`v1\` once traffic drops to zero or the window expires.`,
     codeSnippet: `return ResponseEntity.ok()
     .header("Deprecation", "true")
     .header("Sunset", "Wed, 30 Jun 2027 00:00:00 GMT")
@@ -190,11 +203,14 @@ Adding a new optional field preserves compatibility for all Tolerant Reader clie
     questionId: 'MS-VER-008',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Keep one domain service and make versioned controllers thin DTO adapters.',
+    mentalModel:
+      'Never duplicate business logic per API version—keep a single core service and treat v1 and v2 controllers as thin translation layers mapping DTOs.',
     question: 'How do you avoid **duplicating business logic** between `v1` and `v2` controllers?',
-    answerMarkdown: `### Single Core Service, Thin Versioned Adapters!
+    answerMarkdown: `Copying \`OrderService\` into \`OrderServiceV2\` means every bug fix and rule change has to be maintained twice, which quickly drifts out of sync.
 
-Never copy-paste \`OrderServiceV2\`! Keep **one** canonical internal domain service, and let \`OrderControllerV1\` / \`OrderControllerV2\` simply **map DTOs** between old/new shapes and the shared service!`,
-    codeSnippet: `OrderControllerV1 --(map)--> [Shared OrderService] <--(map)-- OrderControllerV2`,
+Instead, keep one canonical \`OrderService\` (usually modeled after the latest version) and let \`OrderControllerV1\` and \`OrderControllerV2\` only convert incoming/outgoing DTOs at the boundary.`,
+    codeSnippet: `OrderControllerV1 --(V1 mapper)--> OrderService <--(V2 mapper)-- OrderControllerV2`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning'],
   }),
@@ -202,10 +218,13 @@ Never copy-paste \`OrderServiceV2\`! Keep **one** canonical internal domain serv
     questionId: 'MS-VER-009',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Accounts are pinned to a release date header, and older payloads go through transform layers.',
+    mentalModel:
+      'Stripe pins each account to a date-based version and chains lightweight response/request transformers so it can evolve internally while old integrations keep running for years.',
     question: 'How does **Stripe** handle API versioning (date-based versioning)?',
-    answerMarkdown: `### Famous Industry Gold Standard!
+    answerMarkdown: `Stripe identifies versions by release date (e.g., \`2026-10-15\`) and pins each customer account to the version it started with. Internally, Stripe always runs the latest API logic and applies a chain of small transformation modules ("gates") to adapt requests and responses back to the pinned date.
 
-Stripe pins each customer's account to a **date version** (e.g., \`Stripe-Version: 2026-10-15\`) and runs **transformation layers** on top of the latest internal API! That lets Stripe evolve constantly while older integrations keep working for **years**!`,
+This works well for developer platforms with thousands of long-lived integrations, though maintaining transform chains is overkill for most internal microservice teams.`,
     codeSnippet: `GET /v1/charges
 Stripe-Version: 2026-10-15`,
     codeLang: 'text',
@@ -215,16 +234,19 @@ Stripe-Version: 2026-10-15`,
     questionId: 'MS-VER-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Use the headers or produces attribute directly on @GetMapping.',
+    mentalModel:
+      'Spring MVC lets you route the same URL to different controller methods using the headers or produces conditions on mapping annotations.',
     question: 'How do you version **Spring MVC** endpoints using `headers` or `produces` (media type)?',
-    answerMarkdown: `### Spring Built-In Mapping Conditions`,
-    codeSnippet: `// Header versioning:
-@GetMapping(value = "/orders", headers = "X-API-Version=1")
+    answerMarkdown: `Spring MVC supports request-matching conditions right on \`@GetMapping\`/\`@RequestMapping\`, so the same URL path can dispatch to different handlers based on a header or \`Accept\` media type.
+
+Make sure you also return a \`Vary\` header (for header/media-type versioning) so shared caches and CDNs do not mix responses across versions.`,
+    codeSnippet: `@GetMapping(value = "/orders", headers = "X-API-Version=1")
 public List<OrderV1> getV1() { ... }
 
 @GetMapping(value = "/orders", headers = "X-API-Version=2")
 public List<OrderV2> getV2() { ... }
 
-// Media-type versioning:
 @GetMapping(value = "/orders", produces = "application/vnd.shop.v2+json")
 public List<OrderV2> getMediaV2() { ... }`,
     codeLang: 'java',
@@ -234,12 +256,14 @@ public List<OrderV2> getMediaV2() { ... }`,
     questionId: 'MS-VER-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Diff the contract spec against main in CI for REST, gRPC, and Kafka.',
+    mentalModel:
+      'Automate compatibility checks on every pull request—use oasdiff for OpenAPI, buf breaking for Protobuf/gRPC, and Schema Registry rules for Kafka.',
     question: 'How do you **automate breaking-change detection** in CI?',
-    answerMarkdown: `### Catch Breaking Changes on Every PR!
-
-- **REST (OpenAPI)**: Run **\`oasdiff breaking old-spec.yaml new-spec.yaml\`** in GitHub Actions!
-- **gRPC (Protobuf)**: Run **\`buf breaking\`**!
-- **Kafka (Avro/JSON)**: Enforce **Confluent Schema Registry** \`BACKWARD\` compatibility!`,
+    answerMarkdown: `Code reviews routinely miss subtle contract breaks like renaming a JSON field or tightening validation. Run automated schema-diff checks in CI on every PR:
+- **REST (OpenAPI):** \`oasdiff breaking\` compares the PR spec against \`main\`.
+- **gRPC (Protobuf):** \`buf breaking\` catches reused field numbers or type changes.
+- **Kafka (Avro/Protobuf/JSON Schema):** Confluent Schema Registry enforces \`BACKWARD\` compatibility before a schema can be registered.`,
     codeSnippet: `oasdiff breaking openapi-main.yaml openapi-pr.yaml --fail-on ERR`,
     codeLang: 'bash',
     tags: ['Microservices', 'API Versioning'],
@@ -248,11 +272,15 @@ public List<OrderV2> getMediaV2() { ... }`,
     questionId: 'MS-VER-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Supporting too many versions slows teams down and multiplies security work.',
+    mentalModel:
+      'Most teams support N and N-1 at most—roughly two active major versions—backed by a documented 6 to 12 month deprecation window.',
     question: 'How many active API versions should a team support simultaneously?',
-    answerMarkdown: `### Usually **N and N-1** (Max 2–3)!
+    answerMarkdown: `Aim for **N and N-1** (the current version plus the previous one), rarely more than three. Every extra active version multiplies testing, documentation, security patching, and operational overhead.
 
-Supporting \`v1, v2, v3, v4, v5\` drains engineering velocity and multiplies security patching! Publish a clear **deprecation window** (e.g., 6–12 months) and sunset old versions strictly.`,
-    codeSnippet: `// Standard policy: support latest (v2) + previous (v1) only!`,
+Pair that limit with a predictable deprecation policy—for example, 6 to 12 months for external partner APIs, shorter for internal services you control.`,
+    codeSnippet: `// Practical policy: keep latest (v2) + previous (v1) active
+// Deprecate v1 with a published Sunset date before introducing v3`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning'],
   }),
@@ -260,10 +288,13 @@ Supporting \`v1, v2, v3, v4, v5\` drains engineering velocity and multiplies sec
     questionId: 'MS-VER-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'The gateway maps versioned paths to either the same service or separate deployments.',
+    mentalModel:
+      'An API Gateway centralizes version routing, letting you run v1 and v2 either inside one service or as completely separate deployments without exposing that detail to clients.',
     question: 'How does **API Gateway** simplify routing across versioned microservices?',
-    answerMarkdown: `### Route \`/v1\` and \`/v2\` Cleanly at the Edge!
+    answerMarkdown: `The gateway acts as a stable front door. Clients call \`/api/v1/orders\` or \`/api/v2/orders\`, and the gateway forwards each version to the right upstream service.
 
-You can run \`order-service-v1\` and \`order-service-v2\` as completely separate deployments (if major rewrite) and let the Gateway route each path seamlessly!`,
+That gives you flexibility: small changes can live in one service with two controllers, while a major rewrite can run as a completely separate \`order-service-v2\` deployment with zero client URL changes.`,
     codeSnippet: `routes:
   - id: orders-v1
     uri: lb://order-service-v1
@@ -278,10 +309,13 @@ You can run \`order-service-v1\` and \`order-service-v2\` as completely separate
     questionId: 'MS-VER-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Clients select exact fields, so old fields can be marked deprecated without a new URL.',
+    mentalModel:
+      'GraphQL evolves continuously without v1/v2 URLs by adding new fields and marking old ones @deprecated while tracking field-level usage until safe to remove.',
     question: 'How does **GraphQL** avoid traditional `v1`/`v2` versioning?',
-    answerMarkdown: `### Field-Level \`@deprecated\` Evolution!
+    answerMarkdown: `In GraphQL, clients explicitly list the fields they want in each query. Because the server only sends requested fields, you can add new fields without affecting older clients.
 
-Clients query only the fields they ask for, so you add new fields freely and mark old ones \`@deprecated(reason: "Use fullName")\` — tracking which clients still request the deprecated field!`,
+When replacing a field, keep the old one marked \`@deprecated\` with a clear reason, monitor which clients still request it, and delete it only after usage drops to zero.`,
     codeSnippet: `type User {
   name: String @deprecated(reason: "Use fullName instead")
   fullName: String!
@@ -293,12 +327,14 @@ Clients query only the fields they ask for, so you add new fields freely and mar
     questionId: 'MS-VER-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'CDNs cache by URL by default unless told to include the version header in the cache key.',
+    mentalModel:
+      'With header versioning, a CDN can accidentally serve a cached v1 response to a v2 client unless you send Vary: X-API-Version or configure the cache key.',
     question: 'What is the **caching catch** with Header-based versioning vs URI path versioning?',
-    answerMarkdown: `### CDN Cache Keys!
-
-- **URI Path (\`/v1/items\`, \`/v2/items\`)**: CDNs cache each version automatically as distinct URLs!
-- **Header (\`X-API-Version: 2\`)**: CDNs might serve **v1 cached JSON to v2 clients** unless you explicitly set **\`Vary: X-API-Version\`**!`,
-    codeSnippet: `Vary: X-API-Version   # mandatory if using header versioning behind a CDN!`,
+    answerMarkdown: `HTTP caches and CDNs key responses by URL by default:
+- **URI path (\`/v1/items\`, \`/v2/items\`):** Distinct URLs, so caching works out of the box.
+- **Header (\`X-API-Version\`):** Same URL for both versions, so a CDN may serve a cached \`v1\` body to a \`v2\` caller unless you include \`Vary: X-API-Version\` (and confirm your CDN honors it in cache keys).`,
+    codeSnippet: `Vary: X-API-Version`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning'],
   }),
@@ -306,11 +342,16 @@ Clients query only the fields they ask for, so you add new fields freely and mar
     questionId: 'MS-VER-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Old and new pods share the same database during a rolling deployment.',
+    mentalModel:
+      'Database migrations must stay backward-compatible across at least one release because old and new application pods read and write the same schema simultaneously during rolling deploys.',
     question: 'Why should you **also** handle versioning for **database schemas** (Flyway/Liquibase) alongside API versioning?',
-    answerMarkdown: `### Rolling Zero-Downtime Deploys!
+    answerMarkdown: `During a rolling Kubernetes deployment, \`v1\` pods and \`v2\` pods talk to the same database at the same time. If your migration drops or renames a column immediately, every still-running \`v1\` pod starts failing SQL queries.
 
-During a rolling update, **old pod (v1)** and **new pod (v2)** share the same database simultaneously! Always apply **Expand-and-Contract DB migrations** (add nullable column -> deploy code -> backfill -> remove old column in a later release)!`,
-    codeSnippet: `// NEVER drop or rename a DB column in the same deploy that stops using it!`,
+Use expand-and-contract for schema changes too: add the new nullable column first, deploy code that writes both, backfill old rows, switch reads, and drop the old column in a later release.`,
+    codeSnippet: `// Release 1: add nullable postal_code (dual-write zip + postal_code)
+// Release 2: backfill + switch reads to postal_code
+// Release 3: drop old zip column`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning'],
   }),
@@ -318,11 +359,15 @@ During a rolling update, **old pod (v1)** and **new pod (v2)** share the same da
     questionId: 'MS-VER-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Combine additive changes with contract tests; bump only for true breaks.',
+    mentalModel:
+      'For internal services, prefer backward-compatible evolution guarded by contract tests (like Pact), and bump URI paths or Protobuf packages only when a breaking change is unavoidable.',
     question: 'What is the **best** versioning strategy for **internal** microservice-to-microservice APIs?',
-    answerMarkdown: `### Backward Compatibility First + URI/Package Only When Breaking!
-
-Prefer additive evolution + **Pact contract tests**! When a breaking change is truly unavoidable, version the URI (\`/v2/...\`) or Protobuf package (\`orders.v2\`).`,
-    codeSnippet: `// Best version is the one you didn't have to bump because you designed additively!`,
+    answerMarkdown: `Internal teams control both sides, so avoid heavy version sprawl:
+- Make changes **backward-compatible (additive)** whenever possible.
+- Guard interactions with **consumer-driven contract tests** (e.g., Pact) or schema-diff checks in CI so breaks fail before deploy.
+- When a breaking redesign is truly needed, version the URI (\`/v2/...\`) or Protobuf package (\`orders.v2\`) briefly while callers migrate, then delete \`v1\`.`,
+    codeSnippet: `// Internal rule: evolve additively + Pact/oasdiff -> delete old versions fast`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning'],
   }),
@@ -330,14 +375,18 @@ Prefer additive evolution + **Pact contract tests**! When a breaking change is t
     questionId: 'MS-VER-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Define one GroupedOpenApi bean per version path prefix.',
+    mentalModel:
+      'In springdoc-openapi, register separate GroupedOpenApi beans matched by path prefix so consumers can switch cleanly between v1 and v2 docs in Swagger UI.',
     question: 'How do you handle **OpenAPI / Swagger UI** documentation for multiple API versions?',
-    answerMarkdown: `### Grouped OpenAPI Specs
+    answerMarkdown: `Mixing \`v1\` and \`v2\` endpoints in one flat Swagger page confuses consumers. With \`springdoc-openapi\`, register a \`GroupedOpenApi\` bean per version.
 
-In \`springdoc-openapi\`, define separate **\`GroupedOpenApi\`** beans for \`v1\` and \`v2\` so developers pick their version cleanly from a dropdown in Swagger UI!`,
+Swagger UI automatically exposes a dropdown selector so developers can inspect—and download—the OpenAPI spec for only the version they use.`,
     codeSnippet: `@Bean
 GroupedOpenApi v1Api() {
     return GroupedOpenApi.builder().group("v1").pathsToMatch("/api/v1/**").build();
 }
+
 @Bean
 GroupedOpenApi v2Api() {
     return GroupedOpenApi.builder().group("v2").pathsToMatch("/api/v2/**").build();
@@ -349,13 +398,16 @@ GroupedOpenApi v2Api() {
     questionId: 'MS-VER-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Strict clients fail to deserialize unknown enum values added later.',
+    mentalModel:
+      'Adding a new enum value in a response is often a silent breaking change for strict clients—document enums as extensible and handle unknown values safely with a fallback.',
     question: 'What is the **Enum Evolution Trap** in versioned REST APIs?',
-    answerMarkdown: `### Adding a New Enum Value Can Break Strict Clients!
+    answerMarkdown: `Teams often assume adding a new enum value (like \`PARTIALLY_REFUNDED\` to \`OrderStatus\`) is safe. In practice, strictly typed Java, Swift, or Kotlin clients that fail on unknown enum values crash during JSON deserialization.
 
-If \`OrderStatus\` adds \`PARTIALLY_REFUNDED\`, strict Java/Swift/TypeScript clients with exhaustive deserialization may **crash**! Document enums as extensible and tell consumers to handle unknown values gracefully (\`@JsonEnumDefaultValue\`).`,
+Document response enums as open/extensible, use a default fallback such as \`@JsonEnumDefaultValue UNKNOWN\` on Java clients, or map new states to older equivalents for \`v1\` callers.`,
     codeSnippet: `enum OrderStatus {
     PENDING, PAID, SHIPPED,
-    @JsonEnumDefaultValue UNKNOWN // prevents crash on future enum values!
+    @JsonEnumDefaultValue UNKNOWN
 }`,
     codeLang: 'java',
     tags: ['Microservices', 'API Versioning'],
@@ -364,6 +416,9 @@ If \`OrderStatus\` adds \`PARTIALLY_REFUNDED\`, strict Java/Swift/TypeScript cli
     questionId: 'MS-VER-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
+    hint: 'Look for the RFC 8594 response header that carries a shutdown date.',
+    mentalModel:
+      'The Sunset HTTP header (RFC 8594) communicates the exact date a deprecated endpoint will stop responding, usually paired with Deprecation: true.',
     question: 'Which HTTP header informs API clients of the **date** when a deprecated API version will be shut down?',
     options: [
       { id: 'A', text: 'Cache-Control' },
@@ -372,9 +427,9 @@ If \`OrderStatus\` adds \`PARTIALLY_REFUNDED\`, strict Java/Swift/TypeScript cli
       { id: 'D', text: 'Content-Encoding' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### \`Sunset\` Header (RFC 8594)
+    answerMarkdown: `The **\`Sunset\`** header (RFC 8594) tells clients the exact date and time a resource is expected to become unavailable. Pair it with \`Deprecation: true\` and a \`Link\` header pointing to the replacement version.
 
-Pairs with \`Deprecation: true\` and a \`Link\` header pointing to the successor version!`,
+\`Cache-Control\`, \`ETag\`, and \`Content-Encoding\` deal with caching and payload compression, not lifecycle dates.`,
     codeSnippet: `Sunset: Wed, 30 Jun 2027 00:00:00 GMT`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'MCQ'],
@@ -383,10 +438,13 @@ Pairs with \`Deprecation: true\` and a \`Link\` header pointing to the successor
     questionId: 'MS-VER-021',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'The cache key ignored X-API-Version and collapsed both versions under one URL.',
+    mentalModel:
+      'Add Vary: X-API-Version (and verify CDN cache-key rules) whenever the same URL returns different bodies by header, or switch to URI path versioning.',
     question: 'Scenario: You use header versioning (`X-API-Version: 2`) behind Cloudflare CDN, and suddenly **v2 users receive v1 JSON**! Why?',
-    answerMarkdown: `### Missing \`Vary\` Header!
+    answerMarkdown: `The CDN cached the response using only the URL (\`/api/orders\`) as the cache key, ignoring \`X-API-Version\`. The first \`v1\` request warmed the cache, and subsequent \`v2\` requests received that stale \`v1\` body.
 
-The CDN keyed the cache purely by URL (\`/api/orders\`), ignoring \`X-API-Version\`! Add **\`Vary: X-API-Version\`** — or switch to URI path versioning (\`/api/v2/orders\`)!`,
+**Fix:** Return \`Vary: X-API-Version\` and ensure the CDN includes that header in its cache key—or move to URI path versioning (\`/api/v2/orders\`) so every version naturally has its own cache entry.`,
     codeSnippet: `Vary: X-API-Version`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
@@ -395,13 +453,14 @@ The CDN keyed the cache purely by URL (\`/api/orders\`), ignoring \`X-API-Versio
     questionId: 'MS-VER-022',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Roll back first, support both field names, then gate future PRs with oasdiff.',
+    mentalModel:
+      'Stop the bleeding with an immediate rollback, reintroduce compatibility via expand-and-contract (or v2), and add automated OpenAPI breaking-change checks in CI.',
     question: 'Scenario: A developer renames `customer_id` to `userId` in `POST /api/v1/orders` and deploys to prod — 40% of iOS users fail checkout immediately! Fix?',
-    answerMarkdown: `### Immediate Rollback + Expand & Contract!
-
-1. Roll back immediately!
-2. Re-deploy accepting **both** \`customer_id\` and \`userId\` (or launch \`/api/v2/orders\`).
-3. Add **\`oasdiff breaking\`** in CI so breaking changes can never merge into \`main\`!`,
-    codeSnippet: `// Support old + new field together during mobile app adoption window!`,
+    answerMarkdown: `1. **Roll back immediately** to restore checkout for older iOS builds.
+2. **Ship compatibly:** Use expand-and-contract (accept both \`customer_id\` and \`userId\` during the adoption window) or introduce \`POST /api/v2/orders\` for the new field name.
+3. **Prevent repeats:** Add \`oasdiff breaking\` to CI so breaking edits to \`v1\` fail the build automatically before merge.`,
+    codeSnippet: `// Accept both old and new fields until older mobile builds drop below threshold`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
   }),
@@ -409,13 +468,14 @@ The CDN keyed the cache purely by URL (\`/api/orders\`), ignoring \`X-API-Versio
     questionId: 'MS-VER-023',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Measure actual callers by API key before turning anything off.',
+    mentalModel:
+      'Never retire an API blindly—tag metrics by version and client ID, notify remaining callers with Deprecation/Sunset headers, and optionally run short brownouts before removal.',
     question: 'Scenario: Your team wants to retire `/api/v1/payments`, but you don\'t know if **any** enterprise partners still call it. How do you find out safely?',
-    answerMarkdown: `### Instrument Per-Version & Per-Client Metrics + Brownout!
-
-1. Emit metric \`http_requests_total{version="v1", clientId="..."}\` to track remaining callers.
-2. Add \`Deprecation\` & \`Sunset\` headers + reach out directly to top remaining callers.
-3. Optional controlled **brownout** (short scheduled 410 window) before final removal!`,
-    codeSnippet: `// Never shut off an API blindly — measure real caller traffic by API key first!`,
+    answerMarkdown: `1. **Measure first:** Emit a metric or access log tagged with \`version="v1"\` and \`clientId\` / API key to see exactly who still calls it and how often.
+2. **Communicate:** Add \`Deprecation\` and \`Sunset\` headers on \`v1\` responses and reach out directly to the remaining partner contacts.
+3. **Verify safely:** Run a short, announced **brownout** (returning \`410\` briefly during low traffic) so any unnoticed scripts surface before permanent shutdown.`,
+    codeSnippet: `http_requests_total{path="/api/v1/payments", client_id="partner-acme"}`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
   }),
@@ -423,11 +483,14 @@ The CDN keyed the cache purely by URL (\`/api/orders\`), ignoring \`X-API-Versio
     questionId: 'MS-VER-024',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Merge duplicated business logic back into one service behind thin DTO mappers.',
+    mentalModel:
+      'Collapse OrderService and OrderServiceV2 into one shared domain service and keep v1 and v2 strictly as lightweight controller/DTO adapters.',
     question: 'Scenario: A team copy-pasted the entire `OrderService` into `OrderServiceV2` when creating `/api/v2/orders`, and now every bug fix has to be written twice! Refactor?',
-    answerMarkdown: `### Single Service + Versioned DTO Mappers!
+    answerMarkdown: `Keep **one** canonical \`OrderService\` holding all business logic, validation, and repository calls. Refactor \`OrderControllerV1\` and \`OrderControllerV2\` into thin boundary adapters that translate their respective request/response DTOs into the shared service's internal model.
 
-Consolidate all business rules into one canonical \`OrderService\`, and keep \`v1\` / \`v2\` strictly as thin controller/DTO translation layers!`,
-    codeSnippet: `// ControllerV1 (adapter) -> OrderService (single source of truth) <- ControllerV2 (adapter)`,
+Back both versions with contract tests so refactoring never alters \`v1\` behavior.`,
+    codeSnippet: `ControllerV1 (v1 DTO mapper) -> OrderService <- ControllerV2 (v2 DTO mapper)`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
   }),
@@ -435,11 +498,15 @@ Consolidate all business rules into one canonical \`OrderService\`, and keep \`v
     questionId: 'MS-VER-025',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Map new states back for v1 clients and add an UNKNOWN fallback on clients.',
+    mentalModel:
+      'Protect old clients by mapping new server enum values to known legacy values in the v1 adapter while adding an UNKNOWN fallback in client deserializers.',
     question: 'Scenario: A mobile app shipped 8 months ago crashes after you added a **new order status enum `AWAITING_PICKUP`**. How do you prevent this on future releases?',
-    answerMarkdown: `### Default Enum Fallback + Versioned Capabilities!
-
-Keep an \`UNKNOWN\` fallback in mobile/Java enums, and only return new workflow states to clients sending a supporting API version / header!`,
-    codeSnippet: `// For old v1 clients, map AWAITING_PICKUP -> PROCESSING; v2 gets AWAITING_PICKUP!`,
+    answerMarkdown: `Fix both sides so it cannot happen again:
+- **Short-term / server side:** In the \`v1\` response mapper, map \`AWAITING_PICKUP\` to the closest legacy state the old app understands (e.g., \`PROCESSING\`), and expose \`AWAITING_PICKUP\` only on \`v2\` (or when the client sends a capability header).
+- **Long-term / client side:** Configure enum deserializers to fall back to an \`UNKNOWN\` value instead of crashing on new server states.`,
+    codeSnippet: `// v1 mapper: AWAITING_PICKUP -> PROCESSING
+// v2 mapper: AWAITING_PICKUP -> AWAITING_PICKUP`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
   }),
@@ -447,14 +514,20 @@ Keep an \`UNKNOWN\` fallback in mobile/Java enums, and only return new workflow 
     questionId: 'MS-VER-026',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Split the rename into expand, dual-write/backfill, switch reads, and contract.',
+    mentalModel:
+      'Never rename a live DB column in one release—use separate deployments to add the new column, dual-write and backfill it, switch reads, and finally drop the old column.',
     question: 'Scenario: You need to deploy a DB column rename (`zip` -> `postal_code`) with **zero downtime** during a Kubernetes rolling deploy. Walk through the exact releases.',
-    answerMarkdown: `### Expand-and-Contract (3 Small Deploys)!
-
-1. **Deploy 1 (Expand)**: Flyway adds nullable \`postal_code\`; app writes **both** \`zip\` and \`postal_code\`, reads \`postal_code ?? zip\`.
-2. **Backfill**: Copy historical \`zip\` values into \`postal_code\`.
-3. **Deploy 2**: Switch app to read/write **only** \`postal_code\`.
-4. **Deploy 3 (Contract)**: Drop column \`zip\`!`,
-    codeSnippet: `// 1. Add column -> 2. Dual-write & backfill -> 3. Switch reads -> 4. Drop old column!`,
+    answerMarkdown: `Split the rename into small, backward-compatible releases so old and new pods never break:
+1. **Expand migration:** Add nullable \`postal_code\` alongside \`zip\`.
+2. **Deploy 1 (dual-write):** App writes both \`zip\` and \`postal_code\`; reads \`postal_code\` with fallback to \`zip\`.
+3. **Backfill job:** Copy historical \`zip\` values into \`postal_code\`.
+4. **Deploy 2 (cutover):** App reads and writes only \`postal_code\`.
+5. **Contract migration:** Once Deploy 2 is fully rolled out, drop \`zip\`.`,
+    codeSnippet: `1. ADD postal_code (nullable)
+2. Dual-write both + backfill historical rows
+3. Switch app to postal_code only
+4. DROP zip`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
   }),
@@ -462,10 +535,13 @@ Keep an \`UNKNOWN\` fallback in mobile/Java enums, and only return new workflow 
     questionId: 'MS-VER-027',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Microservices exist to evolve independently without lockstep version bumps.',
+    mentalModel:
+      'Version each service or resource independently so a breaking change in Orders does not force fake v2 bumps and churn across Users, Payments, and Catalog.',
     question: 'Scenario: Should you use **one** global version number for all microservices (e.g., bump all 20 APIs to `v2` at once)?',
-    answerMarkdown: `### NO — Version Each Service/Resource Independently!
+    answerMarkdown: `No. A single global version couples all 20 services together and forces teams to republish unchanged endpoints whenever one service makes a breaking change.
 
-Bumping all 20 services together creates artificial coupling! \`OrderService\` can be on **\`v3\`** while \`UserService\` stays comfortably on **\`v1\`**!`,
+Version **per service or API resource** so \`OrderService\` can move to \`v3\` while \`UserService\` stays cleanly on \`v1\`.`,
     codeSnippet: `/api/v3/orders  |  /api/v1/users  |  /api/v2/payments`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
@@ -474,24 +550,34 @@ Bumping all 20 services together creates artificial coupling! \`OrderService\` c
     questionId: 'MS-VER-028',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Translate the flat v1 address into the canonical command object inside the v1 controller.',
+    mentalModel:
+      'Keep your internal domain model in the clean v2 shape and convert v1 flat requests and responses right at the v1 controller boundary.',
     question: 'Scenario: A Spring Boot microservice serves `/api/v1/users` with `String address` and `/api/v2/users` with `{ street, city, zip }`. How do you handle `POST /api/v1/users` cleanly?',
-    answerMarkdown: `### Map at the Controller Boundary!
-
-Parse \`UserV1Request\`, convert into the canonical internal \`CreateUserCommand\` (with best-effort mapping or default), execute \`userService.create(cmd)\`, and map back to \`UserV1Response\`!`,
-    codeSnippet: `// Keep domain model clean (v2 shape); adapt v1 requests/responses at the edge!`,
-    codeLang: 'text',
+    answerMarkdown: `Do not pollute your core domain model with two competing address formats. Keep the canonical internal command/entity in the structured \`v2\` shape, and isolate translation inside the \`v1\` controller/mapper:
+- Parse \`UserV1Request\`, convert \`String address\` into the structured address (e.g., placing it in \`street\` with explicit defaults/parsing if reliable), call the shared \`userService.create(cmd)\`, and format the response back as \`UserV1Response\`.`,
+    codeSnippet: `CreateUserCmd cmd = v1Mapper.toCommand(v1Request); // maps String -> Address
+User created = userService.create(cmd);
+return v1Mapper.toV1Response(created);`,
+    codeLang: 'java',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
   }),
   q({
     questionId: 'MS-VER-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Use the status code that specifically signals permanent retirement.',
+    mentalModel:
+      'Return 410 Gone with a clear migration message and link to v2 so callers immediately know the endpoint was intentionally retired rather than mistyped.',
     question: 'Scenario: An external partner ignores your `Sunset` email and breaks on cutover day. What status code should retired `/api/v1/**` return?',
-    answerMarkdown: `### Return \`410 Gone\` With a Helpful Message!
+    answerMarkdown: `Return **\`410 Gone\`** instead of \`404 Not Found\`. \`404\` makes callers wonder if they hit a typo or routing bug; \`410\` unambiguously tells them the version existed and was intentionally retired.
 
-Instead of a confusing \`404 Not Found\`, return **\`410 Gone\`** with a clear JSON message + link to the \`v2\` migration guide!`,
+Include a brief JSON body naming the retirement date and pointing to the \`v2\` path and migration guide.`,
     codeSnippet: `HTTP/1.1 410 Gone
-{ "error": "API v1 was retired on 2027-06-30. Migrate to /api/v2/orders." }`,
+{
+  "error": "API v1 was retired on 2027-06-30.",
+  "migrateTo": "/api/v2/orders"
+}`,
     codeLang: 'json',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
   }),
@@ -499,11 +585,15 @@ Instead of a confusing \`404 Not Found\`, return **\`410 Gone\`** with a clear J
     questionId: 'MS-VER-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Run dedicated response-schema checks for both v1 and v2 on every build.',
+    mentalModel:
+      'Keep separate automated contract or snapshot tests for every active API version so CI fails immediately if a v2 change leaks into v1 payloads.',
     question: 'Scenario: How do you test that a `v2` API release didn\'t accidentally alter `v1` JSON responses?',
-    answerMarkdown: `### Snapshot / Contract Tests Per Version!
-
-Keep dedicated automated integration/contract tests for **both** \`/api/v1/**\` and \`/api/v2/**\` asserting exact JSON field names and types — failing CI immediately on any accidental drift!`,
-    codeSnippet: `// v1 contract test protects existing mobile apps on every single commit!`,
+    answerMarkdown: `Maintain dedicated integration or contract tests for **both** \`/api/v1/**\` and \`/api/v2/**\`:
+- Assert exact JSON field names, types, and status codes against saved \`v1\` response snapshots (or OpenAPI schemas).
+- Run them on every pull request so any unintended change caused by editing the shared service fails CI before deployment.`,
+    codeSnippet: `// Separate test suites: OrderV1ContractTest + OrderV2ContractTest
+// Both execute against the shared OrderService on every PR`,
     codeLang: 'text',
     tags: ['Microservices', 'API Versioning', 'Scenario'],
   }),

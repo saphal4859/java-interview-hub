@@ -1,7 +1,7 @@
 import type { Question } from '../types.js';
 
-const TS = '2026-12-30T12:45:00.000Z';
-const BATCH = 'MS-GW-30-DEEP';
+const TS = '2026-12-30T13:00:00.000Z';
+const BATCH = 'MS-GW-30-V3';
 const CONCEPT = 'microservices.architecture-and-communication.api-gateway';
 
 function q(
@@ -63,36 +63,27 @@ export const API_GATEWAY_QUESTIONS: Question[] = [
     questionId: 'MS-GW-001',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of a hotel front desk so guests don’t knock on 50 random back-office doors.',
+    hint: 'One single front door that handles routing, auth, rate limiting, and TLS.',
     mentalModel:
-      'An API Gateway is the single entry point for external clients into a microservices system. It hides internal service addresses and centralizes cross-cutting concerns like authentication, rate limiting, TLS termination, CORS, routing, and distributed tracing.',
+      'An API Gateway is the single entry point for external clients into a microservices architecture. It hides internal service locations and centralizes cross-cutting concerns like authentication, rate limiting, CORS, TLS termination, and request tracing.',
     question: 'What is an **API Gateway**, and why do microservices need one?',
-    answerMarkdown: `### 1. Real-World Analogy: Hotel Reception Desk
-Without an API Gateway, every customer (Web, iOS, Android, Partner) would have to memorize **50 separate internal URLs**, handle **50 CORS rules**, and every microservice would copy-paste the exact same JWT + rate-limit code!
+    answerMarkdown: `An **API Gateway** acts as the single front door between external clients (web, mobile, partners) and your internal microservices.
 
-With an **API Gateway**, **100% of external traffic enters through ONE front door**:
+Instead of clients tracking dozens of internal service URLs and every service duplicating auth and throttling code, the gateway handles those shared concerns in one place:
+- Request routing and load balancing
+- JWT authentication and TLS termination
+- Rate limiting and CORS
+- Request logging and \`traceId\` propagation
+
 \`\`\`text
-Web App  ---\\                              /--> /api/users/**  --> [User Service]
-Mobile   ----+--> [    API GATEWAY    ] --+---> /api/orders/** --> [Order Service]
-Partner  ---/     | 🔐 JWT Auth       |    \\--> /api/pay/**    --> [Payment Service]
-                  | 🚦 Rate Limiter   |
-                  | 🌐 CORS + HTTPS   |
-                  | 🧵 traceId inject |
-                  +-------------------+
-\`\`\`
-
-### 2. Why It Saves Massive Effort
-- **Clients stay simple**: They talk to **one** domain (\`https://api.shop.com\`).
-- **Services stay focused**: Microservices focus on business logic instead of duplicating auth, CORS, and throttling!
-- **Safe internal refactoring**: You can split or move backend services behind the Gateway without changing any mobile app URL!`,
+Web    ---\\                         /--> /api/users/**  -> [User Service]
+Mobile ----+--> [ API Gateway ] ---+---> /api/orders/** -> [Order Service]
+Partner---/   (auth, limit, CORS)   \\--> /api/pay/**    -> [Payment Service]
+\`\`\``,
     codeSnippet: `spring:
   cloud:
     gateway:
       routes:
-        - id: user-service
-          uri: lb://user-service
-          predicates:
-            - Path=/api/users/**
         - id: order-service
           uri: lb://order-service
           predicates:
@@ -104,26 +95,20 @@ Partner  ---/     | 🔐 JWT Auth       |    \\--> /api/pay/**    --> [Payment S
     questionId: 'MS-GW-002',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Compare what each layer understands: TCP bytes vs HTTP paths vs full API identity & quotas.',
+    hint: 'Compare what each layer inspects and manages.',
     mentalModel:
-      'A Load Balancer distributes traffic across identical replicas, a Reverse Proxy hides servers and handles TLS/basic routing, and an API Gateway adds API-specific intelligence—JWT auth, per-user rate limiting, versioning, transformation, and circuit breaking.',
+      'A Load Balancer spreads traffic across identical instances, a Reverse Proxy hides backend servers and terminates TLS, and an API Gateway adds API-level features like JWT auth, rate limiting, routing rules, and response aggregation.',
     question: 'What is the difference between a **Reverse Proxy** (Nginx), a **Load Balancer**, and an **API Gateway**?',
-    answerMarkdown: `### Think of Them as Progressive Upgrades
+    answerMarkdown: `Each layer builds on the previous one:
 
-| Component | Layer | What It Understands | Core Responsibility | Examples |
-|---|---|---|---|---|
-| **Load Balancer** | L4 / L7 | IPs, ports (basic HTTP) | Spreads load evenly across healthy copies of **one** service | AWS NLB / ALB |
-| **Reverse Proxy** | L7 | Hostnames, paths, TLS | Hides internal IPs, SSL termination, caching, gzip | Nginx, HAProxy |
-| **API Gateway** | L7 (API-aware!) | **Users, JWTs, quotas, routes, payloads** | **Everything above +** Auth, rate limits per user/API key, circuit breaking, aggregation | Spring Cloud GW, Kong, Apigee, AWS API GW |
+| Component | Typical Layer | Primary Role | Examples |
+|---|---|---|---|
+| **Load Balancer** | L4 / L7 | Distributes traffic evenly across healthy copies of a service | AWS NLB / ALB |
+| **Reverse Proxy** | L7 | Hides internal IPs, terminates HTTPS, handles basic caching/routing | Nginx, HAProxy |
+| **API Gateway** | L7 (API-aware) | Adds JWT auth, per-user rate limits, versioning, circuit breaking, transforms | Spring Cloud GW, Kong, AWS API GW |
 
-### How They Stack Together in Real Production
-\`\`\`text
-Internet -> [Cloud Load Balancer (ALB)] -> [API Gateway Pods] -> [Microservices]
-\`\`\``,
-    codeSnippet: `// Memory trick:
-// Load Balancer = "Spread traffic across identical pods"
-// Reverse Proxy = "Hide servers + terminate HTTPS"
-// API Gateway   = "Manage, secure, throttle, and route APIs!"`,
+In production, they often sit in front of each other: \`Client -> Load Balancer -> API Gateway -> Microservices\`.`,
+    codeSnippet: `Client -> [ALB] -> [API Gateway] -> [Microservices]`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'Foundation'],
   }),
@@ -131,33 +116,24 @@ Internet -> [Cloud Load Balancer (ALB)] -> [API Gateway Pods] -> [Microservices]
     questionId: 'MS-GW-003',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Route = WHERE to go, Predicate = WHEN it matches, Filter = WHAT to change on the way.',
+    hint: 'Where to forward, when to match, and what to transform.',
     mentalModel:
-      'Spring Cloud Gateway routes are built from three pieces: a URI destination, Predicates that decide when an incoming request matches, and Filters that inspect or modify requests and responses before or after forwarding.',
+      'Spring Cloud Gateway configures each route using three pieces: a destination URI, Predicates that match incoming requests, and Filters that modify requests or responses.',
     question: 'What are the 3 core building blocks of **Spring Cloud Gateway**?',
-    answerMarkdown: `### Every Route Reads Like an English Sentence:
-> *"IF (**Predicate**) matches, run (**Filters**), then forward to (**URI**)."*
+    answerMarkdown: `Every Spring Cloud Gateway route combines three simple parts:
+- **Route (URI):** The destination service, such as \`lb://order-service\` (resolved via discovery/load balancing).
+- **Predicate:** The rule deciding whether a request matches (path, HTTP method, header, weight).
+- **Filter:** Logic run before forwarding the request or before returning the response (e.g., \`StripPrefix\`, adding headers, rate limiting, circuit breaking).
 
-1. **🧭 Route (URI)**: Where to send the request (\`lb://order-service\` uses Service Discovery/LoadBalancer!).
-2. **🎯 Predicate**: Condition that must return \`true\` (\`Path=/api/v1/orders/**\`, \`Method=GET,POST\`, \`Header=X-Canary,true\`).
-3. **🛠️ Filter**: Middleware modifying request/response (\`StripPrefix=2\`, \`AddRequestHeader\`, \`RequestRateLimiter\`, \`CircuitBreaker\`).
-
-### Execution Flow
-\`\`\`text
-Request -> Predicate Matches? -> Pre-Filters -> Downstream Service -> Post-Filters -> Response
-\`\`\``,
-    codeSnippet: `spring:
-  cloud:
-    gateway:
-      routes:
-        - id: orders-route
-          uri: lb://order-service           # 1. WHERE to send
-          predicates:                       # 2. WHEN to match
-            - Path=/api/v1/orders/**
-            - Method=GET,POST
-          filters:                          # 3. WHAT to transform
-            - StripPrefix=2                 # /api/v1/orders/42 -> /orders/42
-            - AddRequestHeader=X-Source, gw`,
+Read it as: *"If the predicate matches, run the filters and forward to the URI."*`,
+    codeSnippet: `routes:
+  - id: orders
+    uri: lb://order-service           # destination
+    predicates:
+      - Path=/api/v1/orders/**        # match rule
+      - Method=GET,POST
+    filters:
+      - StripPrefix=2                 # /api/v1/orders/42 -> /orders/42`,
     codeLang: 'yaml',
     tags: ['Microservices', 'API Gateway', 'Foundation'],
   }),
@@ -165,40 +141,33 @@ Request -> Predicate Matches? -> Pre-Filters -> Downstream Service -> Post-Filte
     questionId: 'MS-GW-004',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Does a phone on 4G want the exact same huge JSON payload as a 4K desktop browser?',
+    hint: 'Separate lightweight gateways tailored for mobile, web, and partner clients.',
     mentalModel:
-      'The Backend for Frontend (BFF) pattern gives each client type—Mobile, Web, and Partners—its own focused gateway layer. Mobile gets compact aggregated payloads with fewer round trips, while Web gets rich desktop data, preventing one bloated gateway from slowing every team down.',
+      'The Backend for Frontend (BFF) pattern creates a dedicated lightweight gateway per client type—Mobile, Web, or Partners—so each gets tailored payloads and aggregation without bloating one shared gateway.',
     question: 'What is the **Backend for Frontend (BFF)** pattern?',
-    answerMarkdown: `### 1. The Problem With One Giant Gateway
-- **📱 Mobile app** wants **tiny JSON** and **1 call** for the Home Screen (to save battery & 4G data!).
-- **💻 Web desktop** wants **rich tables, pagination, admin charts**.
-- **🤝 External Partners** want **strict rate quotas & OAuth API keys**.
+    answerMarkdown: `Different clients have very different needs. Mobile apps want small JSON payloads and fewer round trips over cellular networks, web apps want rich dashboard data, and partners need strict API-key quotas.
 
-Stuffing all 3 needs into **one giant gateway** makes every team step on each other!
+With **BFF**, each client type gets its own focused gateway:
 
-### 2. Visual: One Tailored BFF Per Client Type
 \`\`\`text
-iOS / Android  ---> [ Mobile BFF ]  ---\\
-React Web      ---> [ Web BFF    ]  ----+--> [Orders]  [Users]  [Catalog]
-3rd-Party API  ---> [ Partner GW ]  ---/
+iOS / Android -> [Mobile BFF] --\\
+React Web     -> [Web BFF]    ---+--> [Catalog] [Orders] [Users]
+Partners      -> [Partner GW] --/
 \`\`\`
 
-### 3. Huge Real-World Bonus
-The **Mobile team** owns the Mobile BFF and ships new screen aggregations **without begging the Web team or core backend teams**!`,
-    codeSnippet: `// Mobile BFF: returns compact 1.2KB JSON combining 3 services in 1 hop
-{ "greeting": "Hi Sai", "cartCount": 2, "topDeals": [ ... ] }
-
-// Web BFF: returns rich 18KB JSON with filters, breadcrumbs, analytics, admin flags`,
-    codeLang: 'json',
+Each frontend team owns its BFF, so mobile changes never block web or core backend releases.`,
+    codeSnippet: `// Mobile BFF returns compact summary JSON (fewer round trips & bytes)
+// Web BFF returns richer desktop data with filters and admin fields`,
+    codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'Foundation'],
   }),
   q({
     questionId: 'MS-GW-005',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'Each frontend experience gets its own lightweight backend entry point.',
+    hint: 'Each client experience gets its own focused gateway layer.',
     mentalModel:
-      'The Backend for Frontend (BFF) pattern splits a bloated one-size-fits-all gateway into focused gateways tailored separately for Web, Mobile, and Partner clients.',
+      'The Backend for Frontend (BFF) pattern splits a bloated one-size-fits-all gateway into focused gateways tailored separately for web, mobile, and partner clients.',
     question: 'Which architecture pattern solves the problem of an API Gateway becoming a single bloated bottleneck serving Web, Mobile, and Third-Party clients?',
     options: [
       { id: 'A', text: 'Service Registry' },
@@ -207,12 +176,10 @@ The **Mobile team** owns the Mobile BFF and ships new screen aggregations **with
       { id: 'D', text: 'Outbox Pattern' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Correct Answer: **B — Backend for Frontend (BFF)**
+    answerMarkdown: `**Correct answer: B — Backend for Frontend (BFF).**
 
-- **BFF**: Tailors payloads, aggregation, and auth policies per client experience (Web vs iOS/Android vs Partners) — popularized by SoundCloud & Netflix!
-- **Service Registry**: Tracks live pod IPs.
-- **Two-Phase Commit / Outbox**: Distributed data consistency patterns.`,
-    codeSnippet: `// Mobile Team owns Mobile BFF | Web Team owns Web BFF -> zero cross-team blocking!`,
+Separating gateways per client type keeps each one small, fast, and owned by the team serving that client. Service Registry tracks instance IPs, while Two-Phase Commit and Outbox handle distributed data consistency.`,
+    codeSnippet: `// Web Team owns Web BFF | Mobile Team owns Mobile BFF`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'MCQ'],
   }),
@@ -220,25 +187,17 @@ The **Mobile team** owns the Mobile BFF and ships new screen aggregations **with
     questionId: 'MS-GW-006',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'If every team puts business rules in the Gateway, what does the Gateway turn into?',
+    hint: 'Keep the gateway focused on traffic concerns, not domain rules or databases.',
     mentalModel:
-      'Never put business logic in an API Gateway—keep it thin and focused on cross-cutting traffic concerns. Putting domain rules or DB queries in the gateway turns it into a single point of failure and deployment bottleneck for every team.',
+      'No—keep business logic out of the API Gateway. Putting domain rules or DB queries there turns it into a deployment bottleneck and single point of failure for every service behind it.',
     question: 'Should you put **business logic** inside the API Gateway?',
-    answerMarkdown: `### Short Answer: **NO! Keep It "Smart Pipe, Dumb Endpoints? No — Thin Gateway!"**
+    answerMarkdown: `No. Keep the API Gateway **thin** and focused strictly on cross-cutting traffic concerns:
+- **Good in the gateway:** routing, JWT validation, rate limiting, CORS, TLS, logging, tracing, basic circuit breaking.
+- **Avoid in the gateway:** database queries, pricing/discount calculations, and multi-step business workflows.
 
-| ✅ BELONGS in API Gateway | ❌ NEVER Put in API Gateway |
-|---|---|
-| Routing & load balancing | Database queries / JPA repositories |
-| JWT verification & TLS | Tax, discount, or pricing rules |
-| Rate limiting & CORS | Multi-step payment/order workflows |
-| Logging, metrics, \`traceId\` | Heavy PDF/image processing |
-| Basic circuit breaker | Customer-specific business validation |
-
-### Why?
-Every single request in your entire company passes through the Gateway! If it slows down or gets redeployed constantly for business changes, **every team's uptime suffers**!`,
-    codeSnippet: `// Litmus test: "Would this code still make sense if we replaced our business product?"
-// YES (auth, CORS, rate limit, tracing) -> Gateway!
-// NO  (discounts, order rules)           -> Microservice!`,
+Because every request passes through the gateway, mixing business logic into it forces frequent redeploys and increases the blast radius of any bug.`,
+    codeSnippet: `// Good test: would this code still apply if we replaced the product domain?
+// Yes -> gateway  |  No -> microservice`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -246,26 +205,16 @@ Every single request in your entire company passes through the Gateway! If it sl
     questionId: 'MS-GW-007',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'An API Gateway spends 99% of its time waiting on network responses—not crunching CPU.',
+    hint: 'A gateway spends almost all of its time waiting on downstream network I/O.',
     mentalModel:
-      'Spring Cloud Gateway runs on non-blocking Netty via WebFlux so a handful of event-loop threads can efficiently proxy tens of thousands of concurrent network connections with low memory overhead—whereas blocking Tomcat threads would exhaust quickly.',
+      'Spring Cloud Gateway runs on non-blocking Netty so a small pool of event-loop threads can proxy thousands of concurrent connections efficiently with much lower memory overhead than blocking Tomcat threads.',
     question: 'Why is **Spring Cloud Gateway** built on **WebFlux (Netty non-blocking I/O)** instead of traditional Tomcat blocking threads?',
-    answerMarkdown: `### 1. What an API Gateway Actually Does All Day
-A Gateway does almost **zero CPU work** — it mostly **waits** for downstream microservices to reply over the network!
+    answerMarkdown: `An API Gateway does very little CPU work—it mostly forwards requests and waits on downstream responses.
 
-### 2. Thread-Per-Request vs Event Loop
-\`\`\`text
-TOMCAT (Blocking — 1 thread per request):
-  1,000 slow requests  =  1,000 parked threads  =  ~1 GB RAM just sitting idle!
+With a blocking thread-per-request server like Tomcat, thousands of slow downstream calls park thousands of threads and consume large amounts of memory. **Netty's non-blocking event loop** handles those concurrent connections using only a handful of threads.
 
-NETTY / WEBFLUX (Non-blocking Event Loop):
-  1,000 slow requests  =  8 event-loop threads  =  tiny RAM, ultra-high throughput!
-\`\`\`
-
-### 3. ⚠️ The Golden Rule in Gateway Filters
-**NEVER** call blocking JDBC, \`RestTemplate\`, or \`Thread.sleep()\` inside a Gateway filter! Blocking even 1 Netty event-loop thread freezes **hundreds of unrelated requests** sharing that core!`,
-    codeSnippet: `// ❌ KILLS Gateway throughput: blocking JDBC or Thread.sleep() inside a filter!
-// ✅ ALWAYS reactive/non-blocking inside Spring Cloud Gateway:
+Because those event-loop threads are tiny and shared, never run blocking JDBC calls, \`RestTemplate\`, or \`Thread.sleep()\` inside gateway filters.`,
+    codeSnippet: `// Use reactive APIs inside gateway filters (never blocking calls)
 return reactiveRedisTemplate.opsForValue().get(key)
     .flatMap(val -> chain.filter(exchange));`,
     codeLang: 'java',
@@ -275,24 +224,18 @@ return reactiveRedisTemplate.opsForValue().get(key)
     questionId: 'MS-GW-008',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Validate the signature once at the edge—and always strip fake client headers first!',
+    hint: 'Validate once at the edge, and always remove spoofed client headers first.',
     mentalModel:
-      'The gateway verifies the JWT signature and expiry once at the edge, strips any client-supplied identity headers to prevent spoofing, and injects trusted headers like X-User-Id downstream. High-security environments add zero-trust re-verification or mTLS inside the cluster.',
+      'The gateway validates the JWT once using cached signing keys, strips any client-supplied identity headers, and injects trusted headers like X-User-Id downstream. Sensitive services can also verify the JWT or use mTLS for zero-trust defense.',
     question: 'How does **Centralized JWT Authentication** work at the API Gateway (and what headers are forwarded downstream)?',
-    answerMarkdown: `### Step-by-Step Request Flow
-1. Client sends \`Authorization: Bearer <JWT>\` to the Gateway.
-2. Gateway verifies the **RSA/HMAC signature**, **expiry (\`exp\`)**, and **issuer (\`iss\`)** (using cached public keys from JWKS — **no DB call!**).
-3. **CRITICAL SECURITY STEP**: **Delete** any \`X-User-Id\` / \`X-User-Roles\` header the client tried to sneak in!
-4. Inject verified \`X-User-Id\` and \`X-User-Roles\` headers and forward downstream.
+    answerMarkdown: `On each request, the gateway:
+1. Validates the \`Authorization: Bearer <jwt>\` signature, expiry, and issuer locally (using cached JWKS public keys—no DB lookup).
+2. **Strips** any incoming \`X-User-Id\` or \`X-User-Roles\` headers so callers cannot spoof identity.
+3. Injects verified identity headers from the token claims and forwards downstream.
 
-### Defense-in-Depth (Zero-Trust Upgrade)
-For sensitive financial services, downstream services can **also** verify the original JWT (tiny local CPU check) + **mTLS** so a compromised pod inside the cluster can't spoof headers either!`,
-    codeSnippet: `// Strip spoofed headers FIRST, then inject verified identity!
-ServerHttpRequest cleanReq = exchange.getRequest().mutate()
-    .headers(h -> {
-        h.remove("X-User-Id");      // block attacker spoofing!
-        h.remove("X-User-Roles");
-    })
+In zero-trust setups, downstream services also verify the original JWT (or enforce mTLS) so nothing inside the cluster can forge headers either.`,
+    codeSnippet: `ServerHttpRequest req = exchange.getRequest().mutate()
+    .headers(h -> { h.remove("X-User-Id"); h.remove("X-User-Roles"); })
     .header("X-User-Id", jwt.getSubject())
     .header("X-User-Roles", String.join(",", roles))
     .build();`,
@@ -303,23 +246,21 @@ ServerHttpRequest cleanReq = exchange.getRequest().mutate()
     questionId: 'MS-GW-009',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'In-memory counters break when you run 5 gateway pods—you need a shared store like Redis.',
+    hint: 'Use a shared Redis Token Bucket so all gateway pods enforce one global quota.',
     mentalModel:
-      'Spring Cloud Gateway’s RequestRateLimiter uses a Redis-backed Token Bucket algorithm so rate quotas stay consistent across all gateway replicas, allowing smooth short bursts while blocking abusive spikes before they hit downstream services.',
+      'Spring Cloud Gateway’s RequestRateLimiter uses a Redis-backed Token Bucket algorithm so rate limits stay accurate across multiple gateway replicas while permitting brief bursts.',
     question: 'How do you configure **Redis Rate Limiting** in Spring Cloud Gateway?',
-    answerMarkdown: `### 1. Why Redis (Not Local HashMap)?
-If you run **5 gateway pods** and each keeps its own in-memory counter of \`10 req/sec\`, an attacker actually gets **\`50 req/sec\`**! Redis holds **one atomic shared counter** (via Lua script) across all 5 pods!
+    answerMarkdown: `Spring Cloud Gateway ships with a **Token Bucket** rate limiter backed by **Redis**. Using Redis ensures all gateway pods share one atomic counter—an in-memory counter per pod would let clients send \`limit × podCount\` requests.
 
-### 2. How Token Bucket Works
-- **\`replenishRate: 20\`**: Adds **20 tokens/sec** steadily.
-- **\`burstCapacity: 40\`**: Bucket holds up to **40 tokens** so brief natural bursts still succeed!
-- When empty -> Gateway immediately returns **\`429 Too Many Requests\`** (downstream service never even feels the spike!).`,
+- **\`replenishRate\`:** Steady requests allowed per second.
+- **\`burstCapacity\`:** Maximum tokens allowed during a short burst.
+- **\`key-resolver\`:** Groups limits by user ID, API key, or client IP. Exceeded requests receive \`429 Too Many Requests\`.`,
     codeSnippet: `filters:
   - name: RequestRateLimiter
     args:
-      redis-rate-limiter.replenishRate: 20   # steady req/sec
-      redis-rate-limiter.burstCapacity: 40   # max short burst
-      key-resolver: "#{@userOrIpKeyResolver}" # limit per user/API key!`,
+      redis-rate-limiter.replenishRate: 20
+      redis-rate-limiter.burstCapacity: 40
+      key-resolver: "#{@userKeyResolver}"`,
     codeLang: 'yaml',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -327,28 +268,21 @@ If you run **5 gateway pods** and each keeps its own in-memory counter of \`10 r
     questionId: 'MS-GW-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'One runs on every single route automatically; the other is attached per route.',
+    hint: 'One runs on every route; the other is attached only to chosen routes.',
     mentalModel:
-      'A GlobalFilter executes on every route passing through Spring Cloud Gateway—ideal for auth, correlation IDs, and logging—while a GatewayFilter is configured selectively on individual routes for route-specific rules like StripPrefix or rate limiting.',
+      'A GlobalFilter runs automatically on every route (ideal for auth, correlation IDs, and logging), whereas a GatewayFilter is applied selectively to specific routes (like StripPrefix or route-specific rate limits).',
     question: 'What is **GlobalFilter** vs **GatewayFilter** in Spring Cloud Gateway?',
-    answerMarkdown: `### Clear Comparison
-| Feature | **\`GlobalFilter\`** | **\`GatewayFilter\`** |
-|---|---|---|
-| **Applies to** | **ALL routes** automatically | **Only specific routes** you attach it to |
-| **Ordering** | Implements \`Ordered\` (lower runs first!) | Runs in order listed under \`filters:\` |
-| **Typical uses** | Correlation ID, global JWT check, access logs | \`StripPrefix\`, route rate-limit, header rewrite |`,
+    answerMarkdown: `A **\`GlobalFilter\`** runs automatically on **every route** going through the gateway. It is best for cross-cutting tasks like JWT checks, correlation ID injection, and access logging.
+
+A **\`GatewayFilter\`** is configured only on **specific routes**—for example, stripping a URL prefix or applying a stricter rate limit on \`/api/search/**\`.`,
     codeSnippet: `@Component
-class CorrelationIdFilter implements GlobalFilter, Ordered {
-    @Override
-    public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        String id = Optional.ofNullable(exchange.getRequest().getHeaders().getFirst("X-Correlation-Id"))
-            .orElse(UUID.randomUUID().toString());
-        var req = exchange.getRequest().mutate().header("X-Correlation-Id", id).build();
-        exchange.getResponse().getHeaders().add("X-Correlation-Id", id);
-        return chain.filter(exchange.mutate().request(req).build());
+class TraceFilter implements GlobalFilter, Ordered {
+    public Mono<Void> filter(ServerWebExchange ex, GatewayFilterChain chain) {
+        var req = ex.getRequest().mutate()
+            .header("X-Correlation-Id", UUID.randomUUID().toString()).build();
+        return chain.filter(ex.mutate().request(req).build());
     }
-    @Override
-    public int getOrder() { return -1; } // runs very early!
+    public int getOrder() { return -1; }
 }`,
     codeLang: 'java',
     tags: ['Microservices', 'API Gateway'],
@@ -357,25 +291,15 @@ class CorrelationIdFilter implements GlobalFilter, Ordered {
     questionId: 'MS-GW-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Turn 3 slow mobile internet trips into 1 internet trip + 3 fast parallel internal calls.',
+    hint: 'Combine multiple parallel internal calls into one client response.',
     mentalModel:
-      'API Gateway or BFF aggregation fans out to multiple backend services in parallel over the fast internal network and combines the results into one compact response—cutting mobile latency and battery usage dramatically.',
+      'Gateway or BFF aggregation turns multiple client round trips into one request by calling downstream services in parallel over the fast internal network and returning a single combined payload.',
     question: 'What is **API Gateway Aggregation / Composition**?',
-    answerMarkdown: `### Why It Matters Huge on Mobile
-A single Product Detail screen needs: **Product Info + Reviews + Stock Status**.
-- **Without Aggregation**: Mobile phone makes **3 separate HTTPS trips** over slow cellular (each pays TLS + cell tower latency!).
-- **With Aggregation**: Mobile makes **1 HTTPS trip** to the BFF/Gateway, which fans out **in parallel** inside the fast data center (\`~2ms\` network!) and returns **1 combined JSON**!
+    answerMarkdown: `When a screen needs data from multiple services—such as Product, Reviews, and Stock—making three separate requests over a slow mobile connection adds significant latency.
 
-\`\`\`text
-Mobile --(1 call: GET /product-page/42)--> [ BFF / Gateway ]
-                                             ├── (parallel) Catalog (15ms)
-                                             ├── (parallel) Reviews (22ms)
-                                             └── (parallel) Stock   (10ms)
-       <--(1 combined JSON in ~24ms!)------+
-\`\`\`
-*(Bonus: if Reviews fails, still return Product + Stock with \`reviews: []\` — graceful degradation!)*`,
+With **aggregation**, the client makes one call to the gateway/BFF. Inside the fast internal network, the gateway calls all three services in parallel and returns one merged response. If a non-critical service like Reviews fails, it can still return the product with an empty reviews list.`,
     codeSnippet: `Mono<ProductDto> p = catalogClient.get(id);
-Mono<List<ReviewDto>> r = reviewClient.get(id).onErrorReturn(List.of()); // graceful!
+Mono<List<ReviewDto>> r = reviewClient.get(id).onErrorReturn(List.of());
 Mono<StockDto> s = stockClient.get(id);
 return Mono.zip(p, r, s, ProductPageDto::new);`,
     codeLang: 'java',
@@ -385,18 +309,16 @@ return Mono.zip(p, r, s, ProductPageDto::new);`,
     questionId: 'MS-GW-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Every single request passes through it—so never run just 1 instance!',
+    hint: 'Run multiple stateless replicas across zones with strict timeouts and auto-scaling.',
     mentalModel:
-      'Prevent the gateway from becoming a single point of failure by running multiple stateless replicas across Availability Zones behind a cloud load balancer, enabling auto-scaling, and enforcing strict timeouts and circuit breakers so no slow downstream service can stall the gateway.',
+      'Avoid a gateway single point of failure by running multiple stateless replicas across Availability Zones behind a cloud load balancer, auto-scaling on load, and applying timeouts and circuit breakers.',
     question: 'How do you prevent the API Gateway from becoming a **Single Point of Failure (SPOF)**?',
-    answerMarkdown: `### 4 Production Must-Haves
-1. **Multi-AZ Replicas**: Run **at least 3 stateless Gateway pods** spread across different Availability Zones behind an AWS ALB / cloud LB.
-2. **Auto-Scaling (HPA)**: Scale automatically on CPU / RPS during traffic surges.
-3. **Strict Timeouts + Circuit Breakers**: If \`RecommendationService\` hangs, the Gateway cuts it off in 2s instead of holding connections open!
-4. **Keep It Lightweight**: No heavy business logic or blocking I/O inside the Gateway.`,
-    codeSnippet: `Internet -> [Multi-AZ Cloud LB] -> [GW Pod 1 (AZ-a)]
-                                -> [GW Pod 2 (AZ-b)]
-                                -> [GW Pod 3 (AZ-c)]`,
+    answerMarkdown: `Because all external traffic enters through the gateway, make it resilient:
+- Run **multiple stateless replicas** across at least two or three Availability Zones behind a cloud load balancer.
+- Enable **auto-scaling** (Kubernetes HPA) for sudden traffic spikes.
+- Enforce **short timeouts and circuit breakers** so one stalled backend cannot tie up gateway connections.
+- Keep it thin—no blocking I/O or heavy business logic.`,
+    codeSnippet: `Internet -> [Multi-AZ Cloud LB] -> [GW Pod 1 | GW Pod 2 | GW Pod 3]`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -404,18 +326,19 @@ return Mono.zip(p, r, s, ProductPageDto::new);`,
     questionId: 'MS-GW-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Public HTTPS ends at the Gateway; zero-trust clusters encrypt pod-to-pod with mTLS.',
+    hint: 'Public HTTPS ends at the edge; mTLS encrypts pod-to-pod calls inside.',
     mentalModel:
-      'TLS termination offloads public HTTPS certificates to the API Gateway so management stays centralized. Inside the cluster, service meshes like Istio or Linkerd add mutual TLS (mTLS) so services authenticate and encrypt traffic to each other transparently.',
+      'TLS termination manages public HTTPS certificates centrally at the gateway. Inside the cluster, mTLS (often automated by a service mesh) encrypts traffic and verifies identity in both directions between services.',
     question: 'What is **SSL/TLS Termination** at the API Gateway, and what is **mTLS** inside the cluster?',
-    answerMarkdown: `### Two Layers of Encryption
+    answerMarkdown: `**TLS termination** means the gateway handles public HTTPS certificates and decrypts incoming browser traffic so every backend service doesn't have to manage public certificates separately.
+
+**mTLS (mutual TLS)** secures internal pod-to-pod communication: both the caller and the receiver present certificates to prove their identity and encrypt traffic. Service meshes like Istio or Linkerd rotate these certificates automatically.
+
 \`\`\`text
-Browser --(HTTPS / 1-way TLS)--> [API Gateway] --(mTLS / 2-way TLS)--> [Order Service]
-\`\`\`
-- **TLS Termination (Edge)**: The Gateway manages your public SSL cert (Let's Encrypt / ACM), decrypts HTTPS, and inspects HTTP headers/paths for routing & rate limiting.
-- **mTLS (Mutual TLS inside cluster)**: **Both** caller and receiver prove their identity with X.509 certificates (automatically rotated by **Istio / Linkerd**!). Prevents lateral eavesdropping even inside a private VPC!`,
-    codeSnippet: `// 1-way TLS: only server proves identity to client (normal HTTPS)
-// 2-way mTLS: BOTH services prove identity to each other!`,
+Browser --(HTTPS / TLS)--> [API Gateway] --(mTLS)--> [Order Service]
+\`\`\``,
+    codeSnippet: `// TLS:  server proves identity to client
+// mTLS: both services prove identity to each other`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -423,19 +346,21 @@ Browser --(HTTPS / 1-way TLS)--> [API Gateway] --(mTLS / 2-way TLS)--> [Order Se
     questionId: 'MS-GW-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Match the gateway to your stack: Spring/Java vs enterprise plugins vs AWS serverless vs K8s mesh.',
+    hint: 'Choose based on your stack: Java filters, enterprise plugins, AWS serverless, or K8s mesh.',
     mentalModel:
-      'Choose Spring Cloud Gateway for Java-native custom filters, Kong for rich enterprise API management plugins, AWS API Gateway for serverless/managed ops, and Envoy for ultra-high-throughput Kubernetes and service-mesh environments.',
+      'Spring Cloud Gateway suits Java teams needing custom filters; Kong excels at enterprise API plugins; AWS API Gateway fits managed/serverless workloads; Envoy is ideal for high-throughput Kubernetes and service meshes.',
     question: 'Compare popular API Gateways: **Spring Cloud Gateway**, **Kong**, **AWS API Gateway**, and **Envoy**.',
-    answerMarkdown: `### Quick Selection Guide
+    answerMarkdown: `Choose the gateway that matches your ecosystem and operational needs:
 
-| Gateway | Written In | Sweet Spot | Trade-Off |
-|---|---|---|---|
-| **Spring Cloud Gateway** | Java (Netty) | Spring Boot teams writing custom Java filters | Slightly heavier RAM than C++/Go |
-| **Kong** | Lua/Nginx | Rich enterprise plugin store (OAuth, billing, bots) | Extra infra & DB/DB-less config |
-| **AWS API Gateway** | Managed | Serverless (Lambda) & zero-ops AWS shops | Cost climbs at extreme QPS; 29s hard timeout |
-| **Envoy** | C++ | Ultra-fast K8s / Service Mesh (Istio) edge | YAML config has a steeper learning curve |`,
-    codeSnippet: `// Note: Most enterprise setups stay on ONE gateway — don't stack 3 gateways in series!`,
+| Gateway | Best Fit | Key Strength |
+|---|---|---|
+| **Spring Cloud Gateway** | Java / Spring Boot teams | Write custom filters directly in Java |
+| **Kong** | Enterprise API management | Mature plugin ecosystem (auth, bots, quotas) |
+| **AWS API Gateway** | Serverless / AWS-native apps | Fully managed with Lambda integration |
+| **Envoy** | Kubernetes / Istio service mesh | Very high throughput and low memory footprint |
+
+Pick one gateway layer—stacking multiple gateways adds latency and duplicate configuration.`,
+    codeSnippet: `// Stick to one gateway layer rather than chaining Kong + Spring Cloud GW`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -443,17 +368,16 @@ Browser --(HTTPS / 1-way TLS)--> [API Gateway] --(mTLS / 2-way TLS)--> [Order Se
     questionId: 'MS-GW-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Count the leading URL segments you want chopped off before forwarding.',
+    hint: 'Drops the leading N segments of the incoming path before forwarding.',
     mentalModel:
-      'StripPrefix removes the specified number of leading path segments before forwarding the request downstream, keeping internal microservices decoupled from external versioned URL prefixes.',
+      'StripPrefix removes a specified number of leading URL segments before forwarding the request, letting external paths stay versioned while internal services use clean endpoints.',
     question: 'What does the `StripPrefix` filter do in Spring Cloud Gateway?',
-    answerMarkdown: `### Cleanly Decouple Public URLs From Internal Paths
-External callers see \`/api/v1/orders/42\`, while your \`OrderService\` controller simply maps \`@GetMapping("/orders/{id}")\`!
+    answerMarkdown: `\`StripPrefix=N\` removes the first **N** path segments before forwarding the request to the backend service.
 
-\`StripPrefix=2\` chops off segment #1 (\`api\`) and segment #2 (\`v1\`) before forwarding!`,
-    codeSnippet: `// Incoming URL:  GET /api/v1/orders/42
-// Filter:        StripPrefix=2
-// Forwarded URL: GET /orders/42   (to order-service)`,
+For example, clients can call \`/api/v1/orders/42\` while \`OrderService\` only listens on \`/orders/42\`. Setting \`StripPrefix=2\` drops \`api\` and \`v1\` automatically.`,
+    codeSnippet: `// Incoming:  /api/v1/orders/42
+// StripPrefix=2
+// Forwarded: /orders/42`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -461,22 +385,15 @@ External callers see \`/api/v1/orders/42\`, while your \`OrderService\` controll
     questionId: 'MS-GW-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Avoid "hairpinning" internal traffic back out to the front door!',
+    hint: 'Avoid looping internal traffic back through the public edge.',
     mentalModel:
-      'External (north-south) traffic enters through the API Gateway, while internal service-to-service (east-west) traffic should talk directly via internal DNS or a service mesh to avoid extra latency hops and overloading the gateway.',
+      'Route external (north-south) traffic through the API Gateway, but let internal service-to-service (east-west) calls communicate directly via internal DNS or a service mesh to avoid unnecessary latency and load.',
     question: 'How do you handle **internal service-to-service calls** — should they go back THROUGH the API Gateway?',
-    answerMarkdown: `### North-South vs East-West Traffic
-\`\`\`text
-NORTH-SOUTH (External -> Internal):
-  Mobile/Web ---> [API Gateway] ---> OrderService
+    answerMarkdown: `Usually **no**. Routing internal calls back out through the gateway (hairpinning) adds an extra network hop, increases latency, and doubles gateway load.
 
-EAST-WEST (Service -> Service):
-  OrderService ---(direct internal DNS / mTLS)---> InventoryService   ✅
-  OrderService ---(back through Gateway!)--------> InventoryService   ❌ (hairpin!)
-\`\`\`
-Looping internal calls back through the Gateway wastes a network hop, adds latency, and doubles Gateway load!`,
-    codeSnippet: `// Direct internal call inside Kubernetes:
-http://inventory-service:8080/stock/SKU-1`,
+Use the gateway for **north-south traffic** (external clients entering your system). For **east-west traffic** (service-to-service calls), talk directly using internal DNS (like \`http://inventory-service:8080\`) or through a service mesh with mTLS.`,
+    codeSnippet: `North-South: Client -> [API Gateway] -> OrderService
+East-West:   OrderService -> http://inventory-service:8080 (direct)`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -484,12 +401,13 @@ http://inventory-service:8080/stock/SKU-1`,
     questionId: 'MS-GW-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Stop piling up dead connections at the front door when one downstream service crashes.',
+    hint: 'Trips open on repeated failures and routes straight to a fallback endpoint.',
     mentalModel:
-      'A Circuit Breaker filter at the API Gateway detects when a downstream route is failing or slow and immediately diverts traffic to a fallback endpoint instead of exhausting gateway resources.',
+      'A Circuit Breaker filter at the gateway stops forwarding traffic to a failing route and serves a fallback URI immediately, protecting gateway resources and unrelated services.',
     question: 'How does **Circuit Breaker** work inside Spring Cloud Gateway?',
-    answerMarkdown: `### Protect the Front Door!
-If \`RecommendationService\` hangs, the Gateway's Resilience4j \`CircuitBreaker\` trips **🔴 OPEN** and instantly serves a local/cached fallback endpoint — preventing unrelated services like \`Checkout\` from feeling any slowdown!`,
+    answerMarkdown: `When a downstream service starts timing out or returning errors, the gateway's Circuit Breaker filter trips open and stops sending requests to it temporarily.
+
+Instead of hanging, matching requests are immediately forwarded to a fallback route (such as a cached response or friendly degraded message). That keeps the struggling service from taking down gateway threads used by healthy routes.`,
     codeSnippet: `filters:
   - name: CircuitBreaker
     args:
@@ -502,23 +420,20 @@ If \`RecommendationService\` hangs, the Gateway's Resilience4j \`CircuitBreaker\
     questionId: 'MS-GW-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Send 90% to v1 and 10% to v2 using route weights!',
+    hint: 'Split traffic percentages between v1 and v2 right at the gateway.',
     mentalModel:
-      'Weighted routing lets the API Gateway split traffic between two service versions—such as 90% to v1 and 10% to v2—enabling safe canary releases and instant rollback with zero client changes.',
+      'Weighted routing sends a controlled share of live traffic—like 90% to v1 and 10% to v2—allowing safe canary rollouts and instant rollback without client changes.',
     question: 'What is **Canary / Weighted Routing** at the API Gateway?',
-    answerMarkdown: `### Zero-Risk Rollouts!
-Use the \`Weight\` predicate to send **90%** of real traffic to proven \`v1\` and **10%** to brand-new \`v2\`. Watch error metrics in Grafana — if anything spikes, flip weight to \`100 / 0\` in **seconds**!`,
+    answerMarkdown: `Weighted routing lets the gateway split incoming traffic between two backend versions by percentage. You can send 90% of requests to stable \`v1\` and 10% to \`v2\` while monitoring errors and latency.
+
+If anything looks wrong, flipping the weights back to \`100 / 0\` rolls back traffic immediately with zero changes to client apps.`,
     codeSnippet: `routes:
   - id: orders-v1
     uri: lb://order-service-v1
-    predicates:
-      - Path=/api/orders/**
-      - Weight=orders-group, 90
+    predicates: [Path=/api/orders/**, Weight=orders, 90]
   - id: orders-v2
     uri: lb://order-service-v2
-    predicates:
-      - Path=/api/orders/**
-      - Weight=orders-group, 10`,
+    predicates: [Path=/api/orders/**, Weight=orders, 10]`,
     codeLang: 'yaml',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -526,22 +441,15 @@ Use the \`Weight\` predicate to send **90%** of real traffic to proven \`v1\` an
     questionId: 'MS-GW-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Both layers adding Access-Control-Allow-Origin causes browsers to block the response!',
+    hint: 'Both the gateway and downstream service adding CORS headers causes duplicates.',
     mentalModel:
-      'Configure CORS in exactly one place—ideally the API Gateway. If both the gateway and downstream microservices attach CORS headers, browsers reject the duplicate header values.',
+      'Configure CORS in exactly one place—typically the API Gateway. Duplicate Access-Control-Allow-Origin headers cause browsers to block the response.',
     question: 'How do **CORS** errors happen behind an API Gateway, and how do you fix duplicate header errors?',
-    answerMarkdown: `### The Classic Browser Error
-> \`The 'Access-Control-Allow-Origin' header contains multiple values 'https://app.com, https://app.com'\`
+    answerMarkdown: `Browsers reject responses when \`Access-Control-Allow-Origin\` appears twice (for example, \`https://app.com, https://app.com\`). This happens when **both** the API Gateway and the downstream microservice configure CORS headers.
 
-### Why It Happens & How to Fix It
-Both the **API Gateway** AND the **downstream Spring Boot service** added CORS headers!
-- **Fix 1 (Best)**: Configure CORS **only** on the API Gateway; remove \`@CrossOrigin\` / CORS config from downstream services!
-- **Fix 2 (Safety net)**: Add Spring Cloud Gateway's \`DedupeResponseHeader\` filter!`,
-    codeSnippet: `spring:
-  cloud:
-    gateway:
-      default-filters:
-        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin`,
+Configure CORS **only on the API Gateway** and remove duplicate CORS config from internal services. As a safety net in Spring Cloud Gateway, you can also add \`DedupeResponseHeader\`.`,
+    codeSnippet: `default-filters:
+  - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin`,
     codeLang: 'yaml',
     tags: ['Microservices', 'API Gateway'],
   }),
@@ -549,9 +457,9 @@ Both the **API Gateway** AND the **downstream Spring Boot service** added CORS h
     questionId: 'MS-GW-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'Netty only runs a tiny number of event-loop threads (usually equal to CPU cores)!',
+    hint: 'Netty relies on a small shared event-loop thread pool.',
     mentalModel:
-      'Blocking a Netty event-loop thread with JDBC or Thread.sleep stalls every other request multiplexed onto that thread, collapsing gateway throughput.',
+      'Blocking a Netty event-loop thread stalls every other request sharing that thread, collapsing gateway throughput.',
     question: 'Why should you avoid calling blocking JDBC or `Thread.sleep()` inside a Spring Cloud Gateway filter?',
     options: [
       { id: 'A', text: 'Netty rejects any Java class using java.sql' },
@@ -560,10 +468,10 @@ Both the **API Gateway** AND the **downstream Spring Boot service** added CORS h
       { id: 'D', text: 'It disables SSL termination' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Correct Answer: **B**
+    answerMarkdown: `**Correct answer: B.**
 
-On an 8-core pod, Netty runs ~8 event-loop threads serving **thousands** of concurrent requests. If even 1 filter blocks for 2 seconds, **hundreds of unrelated requests freeze completely**!`,
-    codeSnippet: `// Always use reactive non-blocking APIs (WebClient, ReactiveRedisTemplate) in Gateway filters!`,
+Spring Cloud Gateway runs on a small pool of non-blocking Netty threads (often roughly matching CPU cores). Blocking even one thread holds up every other request assigned to that loop.`,
+    codeSnippet: `// Always use reactive non-blocking calls inside Gateway filters`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'MCQ'],
   }),
@@ -571,22 +479,19 @@ On an 8-core pod, Netty runs ~8 event-loop threads serving **thousands** of conc
     questionId: 'MS-GW-021',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Never trust identity headers sent by the public internet!',
+    hint: 'Always strip incoming identity headers before setting verified values.',
     mentalModel:
-      'Prevent identity spoofing by explicitly stripping incoming X-User-Id and X-User-Roles headers at the gateway before validating the JWT and re-injecting the verified values from the token claims.',
+      'Unconditionally remove client-supplied X-User-Id and X-User-Roles headers at the gateway, verify the JWT signature, and then inject fresh headers solely from the validated token claims.',
     question: 'Scenario: An attacker sends a forged HTTP header `X-User-Id: 1` (admin) directly to your public API Gateway. How do you prevent identity spoofing?',
-    answerMarkdown: `### Step 1: Never Trust Client Headers!
-If your Gateway simply passes through \`X-User-Id\` when missing/present, an attacker sends \`X-User-Id: 1\` and **becomes Admin instantly**!
+    answerMarkdown: `Never trust internal identity headers arriving from the public internet. In the gateway's authentication filter:
+1. Unconditionally **remove** \`X-User-Id\`, \`X-User-Roles\`, and similar internal headers.
+2. Verify the JWT signature, expiry, and issuer.
+3. Re-inject those headers using **only** the verified JWT claims.
 
-### Step 2: Strip First, Verify, Then Inject
-1. **Unconditionally remove** \`X-User-Id\`, \`X-User-Roles\`, \`X-Internal-*\` on every incoming external request.
-2. Validate the **cryptographic JWT signature**.
-3. Inject fresh trusted headers extracted **solely from the verified JWT claims**.
-4. *(Bonus defense)* Block direct public network access to downstream pods so traffic **must** pass through the Gateway!`,
-    codeSnippet: `// ALWAYS remove attacker-controlled headers BEFORE injecting verified ones!
-exchange.getRequest().mutate()
+Also ensure downstream services are in a private network and cannot be reached directly from the internet.`,
+    codeSnippet: `exchange.getRequest().mutate()
     .headers(h -> { h.remove("X-User-Id"); h.remove("X-User-Roles"); })
-    .header("X-User-Id", verifiedClaims.getSubject());`,
+    .header("X-User-Id", claims.getSubject());`,
     codeLang: 'java',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
   }),
@@ -594,19 +499,14 @@ exchange.getRequest().mutate()
     questionId: 'MS-GW-022',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Move the 7 sequential calls from the slow cellular network into the fast data center.',
+    hint: 'Turn seven cellular round trips into one request fanned out inside the data center.',
     mentalModel:
-      'Introduce a Mobile BFF endpoint that aggregates the seven downstream calls in parallel over the internal network, trims unused fields, and returns one compact response—cutting cellular round trips from seven to one.',
+      'Add a Mobile BFF endpoint that calls the seven downstream services in parallel over the internal network, trims unused fields, and returns a single compact payload.',
     question: 'Scenario: Your mobile app makes 7 separate HTTPS calls just to render the Home Screen, and users on 3G report 4-second load times. How does an API Gateway / BFF solve this?',
-    answerMarkdown: `### Why Mobile Suffers
-Each HTTPS call over 3G/4G pays **~200–500ms** of radio latency! \`7 × 400ms = 2.8–4 seconds\` just waiting on the airwaves!
+    answerMarkdown: `On 3G/4G networks, each HTTPS round trip can take hundreds of milliseconds, so seven separate requests quickly add up to several seconds.
 
-### BFF Fix
-1. Add **\`GET /mobile/v1/home\`** in the **Mobile BFF**.
-2. Call those 7 internal services **in parallel** (\`Mono.zip\` / Virtual Threads) inside the data center (~15ms each -> **~25ms total**!).
-3. Strip desktop-only fields so JSON drops from 80KB -> **4KB**.
-4. **Result**: 4,000ms -> **~250ms**!`,
-    codeSnippet: `Mobile --(1 HTTPS call, 4KB JSON)--> [Mobile BFF] --(7 parallel internal calls, ~25ms)--> Services`,
+Create a single \`GET /mobile/home\` endpoint on a **Mobile BFF**. It calls all seven services **in parallel** over the fast internal network, drops desktop-only fields, and returns one small JSON payload—typically bringing total load time down to a fraction of a second.`,
+    codeSnippet: `Mobile --(1 HTTPS call)--> [Mobile BFF] --(7 parallel internal calls)--> Services`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
   }),
@@ -614,18 +514,14 @@ Each HTTPS call over 3G/4G pays **~200–500ms** of radio latency! \`7 × 400ms 
     questionId: 'MS-GW-023',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
-    hint: 'Think about what one synchronous HTTP call does to Netty’s tiny thread pool!',
+    hint: 'A synchronous HTTP call inside a GlobalFilter blocks Netty’s shared event loop.',
     mentalModel:
-      'The synchronous logging SDK blocked Netty’s small event-loop thread pool, stalling all routes sharing those threads—even unrelated services. Replace it with non-blocking async log shipping or buffered fire-and-forget writes.',
+      'The synchronous logging SDK blocked Netty’s small event-loop thread pool, stalling unrelated routes across the gateway. Replace it with non-blocking async log shipping or stdout JSON logs.',
     question: 'Scenario: After adding a third-party logging SDK that makes a synchronous HTTP call inside a Spring Cloud Gateway `GlobalFilter`, p99 latency jumps from **15ms to 2,500ms** across **ALL** services! Why?',
-    answerMarkdown: `### Diagnosis: Event-Loop Starvation!
-Because \`GlobalFilter\` runs on **every single route**, every request paused its Netty event-loop thread waiting for the logging vendor's HTTP call! With only ~8 threads on an 8-core pod, **all routes backed up in seconds**!
+    answerMarkdown: `Because a \`GlobalFilter\` runs on every route, the synchronous SDK call blocked Netty's small event-loop threads across the entire gateway. Once those threads stalled, even healthy unrelated routes queued up behind them.
 
-### Immediate Fix
-1. Roll back or disable the synchronous HTTP call!
-2. Switch to **local stdout JSON logging** (collected out-of-band by FluentBit/Promtail — **zero** HTTP latency on your Gateway!) or a truly non-blocking async appender.`,
-    codeSnippet: `// Best practice in K8s:
-// App writes JSON to stdout (microseconds!) -> DaemonSet (FluentBit) ships logs async!`,
+Remove the synchronous HTTP call and write structured JSON logs locally to \`stdout\` (picked up asynchronously by a collector like FluentBit or Promtail), or use a truly non-blocking client.`,
+    codeSnippet: `// In Kubernetes: write JSON to stdout -> log agent ships asynchronously`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
   }),
@@ -633,21 +529,15 @@ Because \`GlobalFilter\` runs on **every single route**, every request paused it
     questionId: 'MS-GW-024',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Two fixes needed: align timeouts AND make POST /orders safe to retry!',
+    hint: 'Fix both the timeout mismatch and duplicate POST handling.',
     mentalModel:
-      'A shorter gateway timeout caused a 504 even though OrderService succeeded, and retrying without an Idempotency-Key created a duplicate order. Align gateway timeout above downstream timeout and require an Idempotency-Key on write APIs.',
+      'The gateway timed out before OrderService finished, and retrying POST /orders without an Idempotency-Key created a duplicate. Set gateway timeouts above downstream timeouts and enforce Idempotency-Key on write APIs.',
     question: 'Scenario: A user reports `POST /api/orders` succeeded in the database, but the client got **504 Gateway Timeout** and retried — creating a **duplicate order**! What went wrong?',
-    answerMarkdown: `### Timeline of the Duplicate Order Bug
-\`\`\`text
-t=0.0s: Client sends POST /orders
-t=2.0s: Gateway timeout expires -> returns 504 to Client!
-t=2.8s: OrderService finishes saving Order #101 (SUCCESS in DB!)
-t=3.0s: Client retries POST /orders -> creates DUPLICATE Order #102! 💥
-\`\`\`
+    answerMarkdown: `The gateway timeout (say 2s) expired while \`OrderService\` was still processing (say 2.8s). The gateway returned \`504\`, the service finished saving Order #101 anyway, and the client retried—creating duplicate Order #102.
 
-### Two-Part Permanent Fix
-1. **Align Timeouts**: \`Gateway timeout (e.g. 5s) > OrderService timeout (3s)\`.
-2. **Enforce \`Idempotency-Key\`**: Client sends a UUID per checkout click; \`OrderService\` stores it uniquely in Postgres and returns **Order #101** on retry instead of creating #102!`,
+Fix both parts:
+1. Align timeouts so the gateway timeout is slightly longer than downstream service timeouts.
+2. Require an **\`Idempotency-Key\`** header on \`POST /orders\`, stored uniquely in the DB so retries return the original order instead of creating another one.`,
     codeSnippet: `POST /api/orders
 Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000`,
     codeLang: 'text',
@@ -657,21 +547,15 @@ Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000`,
     questionId: 'MS-GW-025',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: '5 pods × 100 local req/min = 500 req/min!',
+    hint: 'Each pod kept its own local counter instead of sharing Redis.',
     mentalModel:
-      'Each pod kept its own in-memory counter, multiplying the effective quota by the replica count. Move rate-limit state into a shared Redis cluster using atomic Lua scripts so all gateway pods enforce one global limit.',
+      'In-memory rate limiters count per pod, so scaling to 5 pods multiplies the allowed limit by 5. Switch to a shared Redis-backed rate limiter so all gateway replicas enforce one global quota.',
     question: 'Scenario: You scale Spring Cloud Gateway from 1 pod to 5 pods, and suddenly your **in-memory** rate limiter lets users send **5x** the allowed quota! Why?',
-    answerMarkdown: `### The Math
-Local RAM is **not shared** between Kubernetes pods:
-- Pod 1 allows 100 req/min
-- Pod 2 allows 100 req/min ...
-- Pod 5 allows 100 req/min
--> **Total allowed = \`500 req/min\` (5x limit!)**
+    answerMarkdown: `Each gateway pod keeps its own separate memory, so five pods enforcing "100 req/min" locally allow a total of **500 req/min** across the cluster.
 
-### Fix
-Use Spring Cloud Gateway's built-in **Redis-backed \`RequestRateLimiter\`** (executes an atomic Lua token-bucket script in Redis so all 5 pods share **one exact limit**!).`,
-    codeSnippet: `// Local Map:   100 * N_pods (broken on scale-out!)
-// Shared Redis: exactly 100 across ALL pods! ✅`,
+Move rate-limiting state into **Redis** using Spring Cloud Gateway's \`RequestRateLimiter\` (which executes an atomic Lua token-bucket script), ensuring one consistent limit regardless of pod count.`,
+    codeSnippet: `// Local memory:  100 x 5 pods = 500 req/min
+// Shared Redis:  100 total across all pods`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
   }),
@@ -679,18 +563,14 @@ Use Spring Cloud Gateway's built-in **Redis-backed \`RequestRateLimiter\`** (exe
     questionId: 'MS-GW-026',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Never assume the Gateway is the ONLY caller inside a cluster!',
+    hint: 'Do not assume every caller enters through the gateway.',
     mentalModel:
-      'Relying solely on gateway-injected headers breaks for internal calls and violates zero-trust security. Propagate the original Bearer JWT (or authenticate service calls with OAuth2 client credentials / mTLS) so every service verifies callers independently.',
+      'Propagate the original Bearer JWT for user requests and use OAuth2 client credentials or mTLS for internal calls so every service can verify callers independently.',
     question: 'Scenario: Your `OrderService` receives a request from inside the cluster (skipping the gateway) and crashes because `X-User-Id` is missing. How do you handle internal traffic cleanly?',
-    answerMarkdown: `### Why Gateway-Only Auth Is Fragile
-Inside Kubernetes, internal services and scheduled jobs call \`http://order-service:8080\` directly — skipping the Gateway completely!
+    answerMarkdown: `Internal services and background jobs often call \`OrderService\` directly rather than going through the public gateway. Relying solely on gateway-injected headers makes those calls brittle.
 
-### Zero-Trust Fix
-- Forward the original **Bearer JWT** for user-initiated calls (downstream validates signature cheaply via cached JWKS public key!).
-- Use **OAuth2 Client Credentials** (machine token) for service-to-service/cron calls!
-- Optionally layer **mTLS** via Istio/Linkerd so identity is verified cryptographically on every hop!`,
-    codeSnippet: `// Defense in depth: Gateway verifies at edge + downstream verifies JWT/mTLS too!`,
+Follow defense in depth: forward the original **Bearer JWT** for user-driven calls (validated locally via cached JWKS keys) and use **OAuth2 Client Credentials** (or **mTLS**) for service-to-service calls.`,
+    codeSnippet: `// Verify at the gateway AND validate JWT/mTLS inside sensitive services`,
     codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
   }),
@@ -698,23 +578,17 @@ Inside Kubernetes, internal services and scheduled jobs call \`http://order-serv
     questionId: 'MS-GW-027',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Never leak Java class names, SQL snippets, or stack traces to public callers.',
+    hint: 'Hide internal details and return a reference ID linked to your logs.',
     mentalModel:
-      'Return sanitized RFC-7807 ProblemDetail error responses containing a generic message and correlationId so users can report bugs while full stack traces stay strictly inside internal logs.',
+      'Return a clean RFC-7807 ProblemDetail error containing a generic message and correlationId, while keeping full stack traces strictly inside internal logs.',
     question: 'Scenario: A microservice returns `500 Internal Server Error` with a huge Java stack trace. How should the API Gateway protect external clients?',
-    answerMarkdown: `### Why Stack Traces Are a Security Risk
-Exposing \`org.postgresql.util.PSQLException: relation "users" ...\` leaks your **DB engine, table names, framework versions, and internal code paths** to attackers!
+    answerMarkdown: `Returning raw stack traces exposes internal class names, SQL queries, and library versions to potential attackers.
 
-### Clean Production Response
-Return a sanitized **RFC-7807 \`ProblemDetail\`** with a unique **\`correlationId\`**:
-- Client shares \`correlationId: "a9f2-31b0"\` with support.
-- Engineer searches \`traceId = a9f2-31b0\` in Grafana/ELK and instantly sees the full private stack trace!`,
+Return a sanitized **RFC-7807 \`ProblemDetail\`** JSON response with a generic message and a \`correlationId\`. Keep the full stack trace inside centralized logs tied to that ID so support can look it up quickly.`,
     codeSnippet: `{
-  "type": "about:blank",
   "title": "Internal Server Error",
   "status": 500,
-  "detail": "Something went wrong. Reference ID: a9f2-31b0",
-  "correlationId": "a9f2-31b0"
+  "detail": "Something went wrong. Reference: a9f2-31b0"
 }`,
     codeLang: 'json',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
@@ -723,45 +597,34 @@ Return a sanitized **RFC-7807 \`ProblemDetail\`** with a unique **\`correlationI
     questionId: 'MS-GW-028',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Never pump 50 MB video streams through your API Gateway RAM!',
+    hint: 'Let clients upload large files straight to object storage via a signed URL.',
     mentalModel:
-      'Offload large binary uploads directly to object storage using short-lived pre-signed S3 URLs. The gateway only signs a tiny 1 KB JSON response, protecting RAM and bandwidth for normal API traffic.',
+      'Use short-lived pre-signed S3 URLs so large video bytes go directly from the client to object storage, keeping the API Gateway lean for normal API traffic.',
     question: 'Scenario: Clients upload 50 MB videos directly through your Spring Cloud Gateway, spiking gateway RAM and causing 503s for normal JSON APIs. Better design?',
-    answerMarkdown: `### Before vs After
-\`\`\`text
-❌ BAD:   Mobile --(50 MB video)--> [API Gateway] ---> [MediaService] ---> S3
-          (chokes Gateway RAM, stalls normal JSON APIs!)
-
-✅ GOOD:  1. Mobile --(1 KB POST /upload-url)--> [Gateway] -> returns S3 Pre-Signed URL
-          2. Mobile --(50 MB direct!)----------> [S3 / GCS Bucket]
-          3. S3 event -> Kafka -> async video transcoding worker!
-\`\`\`
-Zero video bytes ever touch your Gateway or Spring Boot pods!`,
-    codeSnippet: `// Gateway returns short-lived (5 min) pre-signed PUT URL:
-{ "uploadUrl": "https://bucket.s3.amazonaws.com/vid-42.mp4?X-Amz-Signature=..." }`,
-    codeLang: 'json',
+    answerMarkdown: `Do not stream large binary uploads through the API Gateway. Instead:
+1. Client sends a tiny request to the gateway/backend asking for an upload URL.
+2. Backend returns a short-lived **pre-signed S3/GCS URL**.
+3. Client uploads the 50 MB video **directly to object storage**, completely bypassing your gateway pods.`,
+    codeSnippet: `Client -> Gateway (1 KB request for signed URL)
+Client -> S3 directly (50 MB video upload)`,
+    codeLang: 'text',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
   }),
   q({
     questionId: 'MS-GW-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    question: 'Scenario: You need to support WebSocket connections (`/ws/**`) for live chat through Spring Cloud Gateway. Does it work?',
-    hint: 'Use the WebSocket load-balanced URI scheme `lb:ws://`.',
+    hint: 'Use the `lb:ws://` URI scheme.',
     mentalModel:
-      'Yes—Spring Cloud Gateway natively proxies WebSocket upgrades using the lb:ws:// or lb:wss:// URI scheme, forwarding frames transparently to your chat service.',
-    answerMarkdown: `### Built-In Support!
-Simply point the route URI to **\`lb:ws://chat-service\`** (or \`lb:wss://\` for TLS). Spring Cloud Gateway handles the HTTP \`101 Switching Protocols\` upgrade automatically!
+      'Yes—Spring Cloud Gateway supports WebSockets natively via the lb:ws:// or lb:wss:// URI scheme.',
+    question: 'Scenario: You need to support WebSocket connections (`/ws/**`) for live chat through Spring Cloud Gateway. Does it work?',
+    answerMarkdown: `Yes. Configure the route URI with **\`lb:ws://chat-service\`** (or \`lb:wss://\` over TLS), and Spring Cloud Gateway proxies the WebSocket upgrade automatically.
 
-> ⚠️ Note: Remember WebSockets are stateful long-lived TCP connections — use Redis Pub/Sub behind multiple chat pods so messages reach users connected to any pod!`,
-    codeSnippet: `spring:
-  cloud:
-    gateway:
-      routes:
-        - id: chat-websocket
-          uri: lb:ws://chat-service
-          predicates:
-            - Path=/ws/**`,
+Since WebSockets stay pinned to one pod, add Redis Pub/Sub behind multiple chat pods so messages reach users connected to any instance.`,
+    codeSnippet: `routes:
+  - id: chat-ws
+    uri: lb:ws://chat-service
+    predicates: [Path=/ws/**]`,
     codeLang: 'yaml',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
   }),
@@ -769,24 +632,16 @@ Simply point the route URI to **\`lb:ws://chat-service\`** (or \`lb:wss://\` for
     questionId: 'MS-GW-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Auth endpoints must be open so users can actually get a token in the first place!',
+    hint: 'Skip JWT validation only for an explicit allowlist of public paths.',
     mentalModel:
-      'Maintain an explicit public-path allowlist inside the Gateway GlobalFilter (such as /auth/login, /auth/refresh, /public/**, and /actuator/health) while denying everything else by default without a valid JWT.',
+      'Maintain an explicit public-path allowlist inside the GlobalFilter for endpoints like /auth/login, /auth/refresh, and /actuator/health, and reject everything else by default without a valid JWT.',
     question: 'Scenario: Public health/login endpoints (`/auth/login`, `/actuator/health`) are blocked with `401` by your Gateway\'s JWT `GlobalFilter`. How do you fix it?',
-    answerMarkdown: `### Secure Default: Allowlist Only Public Paths
-1. Define a **small, explicit list** of unauthenticated path prefixes.
-2. Inside \`GlobalFilter\`, skip JWT verification **only** if the request path matches that allowlist.
-3. Every other route **fails closed (\`401 Unauthorized\`)** if missing/invalid token!`,
-    codeSnippet: `private static final List<String> PUBLIC_PATHS = List.of(
-    "/auth/login",
-    "/auth/refresh",
-    "/public/",
-    "/actuator/health"
-);
+    answerMarkdown: `Keep authentication **fail-closed** by default, and bypass JWT checks only for a small, explicit allowlist of public path prefixes such as \`/auth/login\`, \`/auth/refresh\`, \`/public/\`, and \`/actuator/health\`.`,
+    codeSnippet: `private static final List<String> PUBLIC_PATHS =
+    List.of("/auth/login", "/auth/refresh", "/public/", "/actuator/health");
 
-String path = exchange.getRequest().getURI().getPath();
 if (PUBLIC_PATHS.stream().anyMatch(path::startsWith)) {
-    return chain.filter(exchange); // bypass JWT check safely!
+    return chain.filter(exchange);
 }`,
     codeLang: 'java',
     tags: ['Microservices', 'API Gateway', 'Scenario'],

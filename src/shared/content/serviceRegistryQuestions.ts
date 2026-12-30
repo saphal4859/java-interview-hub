@@ -1,7 +1,7 @@
 import type { Question } from '../types.js';
 
-const TS = '2026-12-30T12:10:00.000Z';
-const BATCH = 'MS-REG-30';
+const TS = '2026-12-30T13:10:00.000Z';
+const BATCH = 'MS-REG-30-V3';
 const CONCEPT = 'microservices.architecture-and-communication.service-registry';
 
 function q(
@@ -63,21 +63,19 @@ export const SERVICE_REGISTRY_QUESTIONS: Question[] = [
     questionId: 'MS-REG-001',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'A live key-value directory mapping service names to healthy pod addresses.',
+    mentalModel:
+      'A Service Registry is a live directory storing each service name along with the IP addresses, ports, health status, and metadata of its running instances.',
     question: 'What is a **Service Registry**, and what exact data does it store?',
-    answerMarkdown: `### Live Directory of Healthy Service Instances
-
-A **Service Registry** is a highly available key-value directory mapping each **service name** to the live **IP addresses, ports, health status, and metadata** of its running instances!
+    answerMarkdown: `A **service registry** is the central directory that tracks every running microservice instance. For each logical service name, it stores instance IP addresses, ports, health status, last heartbeat timestamp, and optional metadata tags (such as version or availability zone).
 
 \`\`\`text
-"order-service"   -> [ 10.0.1.12:8080 (UP, zone-a), 10.0.2.45:8080 (UP, zone-b) ]
-"payment-service" -> [ 10.0.1.99:8080 (UP, zone-a) ]
-"email-service"   -> [ 10.0.3.14:8080 (UP, zone-c) ]
-\`\`\``,
-    codeSnippet: `// Examples of Service Registries:
-// - Netflix Eureka  (Java/Spring, AP)
-// - HashiCorp Consul (multi-language, CP, health checks + KV)
-// - etcd / CoreDNS  (Kubernetes native, CP)
-// - Apache ZooKeeper (older, CP)`,
+"order-service"   -> [10.0.1.12:8080 (UP, zone-a), 10.0.2.45:8080 (UP, zone-b)]
+"payment-service" -> [10.0.1.99:8080 (UP, zone-a)]
+\`\`\`
+
+Common registries include **Netflix Eureka**, **HashiCorp Consul**, **etcd** (used by Kubernetes), and **ZooKeeper**.`,
+    codeSnippet: `// Registry examples: Eureka (AP) | Consul (CP) | etcd / K8s (CP) | ZooKeeper (CP)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Foundation'],
   }),
@@ -85,17 +83,16 @@ A **Service Registry** is a highly available key-value directory mapping each **
     questionId: 'MS-REG-002',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Register, renew/heartbeat, fetch/lookup, and deregister.',
+    mentalModel:
+      'Every service registry supports four lifecycle actions: registering new instances, renewing leases via heartbeats, fetching healthy instances for callers, and deregistering exiting instances.',
     question: 'What are the 4 core operations every Service Registry supports?',
-    answerMarkdown: `### Lifecycle of a Service Entry
-
-1. **Register**: Pod announces *"I am \`order-service\` at \`10.0.1.12:8080\`"*.
-2. **Renew / Heartbeat**: Pod proves *"I'm still alive!"* every X seconds.
-3. **Fetch / Lookup**: Callers query *"Give me healthy IPs for \`payment-service\`"*.
-4. **Deregister**: Pod cleanly removes itself on shutdown (or gets evicted if heartbeats stop!).`,
-    codeSnippet: `Startup  -> REGISTER
-Running  -> HEARTBEAT (every 30s in Eureka)
-Calling  -> LOOKUP healthy instances
-Shutdown -> DEREGISTER`,
+    answerMarkdown: `Every instance follows the same four-step lifecycle:
+1. **Register:** On startup, the service records its name, IP, port, and metadata.
+2. **Renew (heartbeat):** Periodically proves it is still alive so its lease does not expire.
+3. **Fetch / Lookup:** Callers query for healthy instances of a target service.
+4. **Deregister:** On graceful shutdown, the instance removes itself (or gets evicted if heartbeats stop).`,
+    codeSnippet: `Startup -> REGISTER | Running -> HEARTBEAT | Calling -> LOOKUP | Shutdown -> DEREGISTER`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Foundation'],
   }),
@@ -103,17 +100,19 @@ Shutdown -> DEREGISTER`,
     questionId: 'MS-REG-003',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Compare CAP choice, consensus model, and language ecosystem.',
+    mentalModel:
+      'Eureka is AP and Java-focused; Consul is CP with Raft, active health checks, and polyglot DNS/HTTP APIs; etcd is CP and powers Kubernetes natively; ZooKeeper is an older CP coordinator.',
     question: 'Compare **Eureka**, **Consul**, **etcd (Kubernetes)**, and **ZooKeeper**.',
-    answerMarkdown: `### Registry Comparison Matrix
-
-| Registry | CAP | Consensus | Language Focus | Extras |
+    answerMarkdown: `| Registry | CAP | Consensus | Language Focus | Extras |
 |---|---|---|---|---|
-| **Eureka** | **AP** | Peer replication | Java / Spring | Simple, self-preservation |
-| **Consul** | **CP** | Raft | Any | KV store, DNS, Service Mesh |
-| **etcd** | **CP** | Raft | Any (K8s core!) | Powers Kubernetes Services |
-| **ZooKeeper** | **CP** | ZAB | Java / Kafka legacy | Mature, heavier ops |`,
-    codeSnippet: `// Modern default on Kubernetes -> etcd + CoreDNS (already built-in!)
-// Classic Spring Cloud (non-K8s) -> Eureka or Consul!`,
+| **Eureka** | AP | Peer replication | Java / Spring Cloud | Simple setup, self-preservation |
+| **Consul** | CP | Raft | Any language | Active health checks, KV store, service mesh |
+| **etcd** | CP | Raft | Any (via K8s) | Backing store for Kubernetes Services |
+| **ZooKeeper** | CP | ZAB | Java / legacy systems | Mature, heavier operations |
+
+On Kubernetes, \`etcd\` + CoreDNS is already built in, so no separate registry is needed.`,
+    codeSnippet: `// K8s -> built-in etcd + CoreDNS | Non-K8s polyglot -> Consul | Legacy Spring -> Eureka`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Foundation'],
   }),
@@ -121,10 +120,11 @@ Shutdown -> DEREGISTER`,
     questionId: 'MS-REG-004',
     difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
+    hint: 'Add the Eureka server starter and annotate the main class with @EnableEurekaServer.',
+    mentalModel:
+      'A standalone Spring Cloud Eureka Server requires adding spring-cloud-starter-netflix-eureka-server, annotating the main class with @EnableEurekaServer, and disabling self-registration in dev mode.',
     question: 'How do you set up a **Spring Cloud Eureka Server** in 3 lines?',
-    answerMarkdown: `### Dead-Simple Setup
-
-Add \`spring-cloud-starter-netflix-eureka-server\`, annotate the main class with **\`@EnableEurekaServer\`**, and tell it **not** to register with itself in standalone dev mode!`,
+    answerMarkdown: `Add the \`spring-cloud-starter-netflix-eureka-server\` dependency, annotate your Spring Boot entry class with **\`@EnableEurekaServer\`**, and in standalone local development set \`register-with-eureka: false\` and \`fetch-registry: false\` so it does not try to register with itself.`,
     codeSnippet: `@SpringBootApplication
 @EnableEurekaServer
 public class RegistryApp {
@@ -139,6 +139,9 @@ public class RegistryApp {
     questionId: 'MS-REG-005',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
+    hint: 'Eureka prefers returning slightly stale data over blocking lookups.',
+    mentalModel:
+      'Eureka chooses Availability and Partition Tolerance (AP), continuing to answer lookups during network partitions.',
     question: 'Under the CAP theorem, Netflix Eureka prioritizes which two properties?',
     options: [
       { id: 'A', text: 'Consistency and Partition Tolerance (CP)' },
@@ -147,10 +150,10 @@ public class RegistryApp {
       { id: 'D', text: 'Only Consistency (C)' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Eureka Is AP!
+    answerMarkdown: `**Correct answer: B — Availability and Partition Tolerance (AP).**
 
-During a network partition, Eureka continues serving cached/slightly stale service lists (**Availability**) rather than blocking lookups!`,
-    codeSnippet: `// Eureka = AP | Consul, etcd, ZooKeeper = CP`,
+During a network split, Eureka keeps serving instance lists (possibly slightly stale) instead of refusing lookups. Consul, etcd, and ZooKeeper prioritize CP.`,
+    codeSnippet: `// Eureka = AP | Consul / etcd / ZooKeeper = CP`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'MCQ'],
   }),
@@ -158,12 +161,12 @@ During a network partition, Eureka continues serving cached/slightly stale servi
     questionId: 'MS-REG-006',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Run 2–3 peer Eureka servers across zones pointing to each other.',
+    mentalModel:
+      'Deploy two or three Eureka peer nodes across Availability Zones with register-with-eureka and fetch-registry enabled, each listing the other peers in defaultZone so registrations replicate.',
     question: 'How do you make a **Eureka Server High Availability (HA)** in production?',
-    answerMarkdown: `### Peer-to-Peer Cluster Across Availability Zones
-
-Never run a **single** Eureka Server! Run **2–3 Eureka peers** pointing to each other's \`defaultZone\` URLs — each peer replicates registrations asynchronously to the others!`,
-    codeSnippet: `# eureka-peer-1 registers with peer-2 and peer-3
-eureka:
+    answerMarkdown: `Never run a single Eureka instance in production. Run **2–3 Eureka servers** across separate Availability Zones and point each server's \`defaultZone\` at the other peers. Each peer replicates incoming registrations asynchronously so clients remain covered if one node restarts.`,
+    codeSnippet: `eureka:
   client:
     register-with-eureka: true
     fetch-registry: true
@@ -176,10 +179,11 @@ eureka:
     questionId: 'MS-REG-007',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Attach key-value tags like version, zone, or canary to each registered instance.',
+    mentalModel:
+      'Instance metadata stores custom key-value tags (such as version or zone) on each registered pod, enabling canary routing, version filtering, and zone-aware load balancing.',
     question: 'What is **instance metadata** in a Service Registry, and how is it used?',
-    answerMarkdown: `### Key-Value Tags Attached to Each Pod
-
-You can attach metadata like \`version: v2\`, \`region: ap-south-1\`, \`canary: true\`, or \`weight: 10\` — enabling smart routing, canary deploys, and zone affinity!`,
+    answerMarkdown: `**Instance metadata** is a map of custom key-value pairs attached to an instance registration—for example, \`version: v2\`, \`zone: ap-south-1a\`, or \`canary: true\`. Gateways and custom load balancers read these tags to route specific headers, canary slices, or same-zone traffic.`,
     codeSnippet: `eureka:
   instance:
     metadata-map:
@@ -193,17 +197,19 @@ You can attach metadata like \`version: v2\`, \`region: ap-south-1\`, \`canary: 
     questionId: 'MS-REG-008',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Three caches: server read-write map, server read-only cache, and client local cache.',
+    mentalModel:
+      'Eureka caches data in three layers—ReadWriteMap, ReadOnlyCacheMap (30s sync), and the client’s local cache (30s refresh)—which improves read speed but delays visibility of crashed instances.',
     question: 'What is the **3-layer caching** inside Eureka, and why can updates feel slow?',
-    answerMarkdown: `### Why Dead Pods Can Still Appear Briefly
+    answerMarkdown: `Eureka optimizes read performance with three layers:
+1. **\`ReadWriteMap\`:** Receives live registrations and evictions immediately.
+2. **\`ReadOnlyCacheMap\`:** Served to clients and refreshed from \`ReadWriteMap\` every 30s by default.
+3. **Client local cache:** Each microservice fetches updates roughly every 30s.
 
-1. **ReadWriteMap** (live state when pod registers/expires).
-2. **ReadOnlyCacheMap** (updated every **30s** by default; serves client fetches fast!).
-3. **Client local cache** (refreshed every **30s** by each microservice!).
-
-Combined lag = up to **60–90 seconds**! Keep retries + short timeouts enabled!`,
+Combined with lease expiration, changes can take 1–2 minutes to propagate everywhere—which is why short HTTP timeouts and retries remain essential.`,
     codeSnippet: `eureka:
   server:
-    response-cache-update-interval-ms: 5000 # refresh server cache faster if needed`,
+    response-cache-update-interval-ms: 5000`,
     codeLang: 'yaml',
     tags: ['Microservices', 'Service Registry'],
   }),
@@ -211,23 +217,27 @@ Combined lag = up to **60–90 seconds**! Keep retries + short timeouts enabled!
     questionId: 'MS-REG-009',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Consul actively calls health endpoints; Eureka relies on client heartbeats.',
+    mentalModel:
+      'Eureka relies on passive client heartbeats by default, whereas Consul executes active HTTP/TCP/gRPC checks—catching broken database connections or dead endpoints faster.',
     question: 'How does **Consul** perform health checks differently from **Eureka**?',
-    answerMarkdown: `### Active Probes vs Passive Heartbeats
-
-- **Eureka**: Relies on **heartbeats** sent *by the client* (app could be hung/DB dead yet still pinging!).
-- **Consul**: Runs **active HTTP/TCP/gRPC checks** (e.g., calling \`/actuator/health\`) from the local Consul agent — immediately catching broken DB connections!`,
-    codeSnippet: `// Pair Eureka with spring-boot-starter-actuator + eureka.client.healthcheck.enabled=true!`,
-    codeLang: 'text',
+    answerMarkdown: `By default, **Eureka** only checks whether a client's heartbeat arrives—meaning a service whose database is down can still look \`UP\`. **Consul** runs active HTTP, TCP, or gRPC probes against the service (such as \`/actuator/health\`) and marks it unhealthy immediately when checks fail. In Eureka, enable \`eureka.client.healthcheck.enabled=true\` to propagate real Actuator status.`,
+    codeSnippet: `eureka:
+  client:
+    healthcheck:
+      enabled: true`,
+    codeLang: 'yaml',
     tags: ['Microservices', 'Service Registry'],
   }),
   q({
     questionId: 'MS-REG-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Container IDs are often not resolvable by other containers.',
+    mentalModel:
+      'Setting prefer-ip-address: true tells Eureka to register the pod’s reachable IP address rather than an unresolvable Docker container hostname.',
     question: 'What is `prefer-ip-address: true` in Eureka client config, and why is it essential inside Docker/containers?',
-    answerMarkdown: `### Avoid Unresolvable Container Hostnames
-
-Containers get random internal hostnames like \`a7f3bc91d04e\` that other services can't resolve! Setting \`prefer-ip-address: true\` registers the reachable **IP address** instead!`,
+    answerMarkdown: `Containers often report random hostnames (like \`a7f3bc91d04e\`) that other services cannot resolve over DNS. Setting \`prefer-ip-address: true\` registers the container's IP address directly so callers can connect reliably.`,
     codeSnippet: `eureka:
   instance:
     prefer-ip-address: true`,
@@ -238,14 +248,15 @@ Containers get random internal hostnames like \`a7f3bc91d04e\` that other servic
     questionId: 'MS-REG-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Prevent unauthorized services from registering fake endpoints.',
+    mentalModel:
+      'Place the registry inside a private network and protect both its UI and registration APIs with authentication, TLS/mTLS, or ACL tokens so rogue services cannot hijack traffic.',
     question: 'How do you **secure** a Service Registry so attackers can\'t register a rogue `payment-service`?',
-    answerMarkdown: `### Never Leave Port \`8761\` Open Publicly!
-
-1. Keep the registry inside a **private VPC/subnet** (never expose on the public internet!).
-2. Protect endpoints with **Spring Security** (HTTP Basic / mTLS / OAuth2 tokens).
-3. In Consul, enforce **ACL tokens** per service.`,
-    codeSnippet: `// Rogue registration = Man-in-the-Middle attack on ALL internal traffic!
-// Always: private VPC + auth + TLS/mTLS!`,
+    answerMarkdown: `An exposed registry lets an attacker register a malicious instance and intercept internal traffic. Protect it in three ways:
+- Keep it inside a **private VPC/subnet**—never on the public internet.
+- Require **authentication** (Spring Security Basic/OAuth2 or **mTLS**) on both the dashboard and registration endpoints.
+- In Consul, enforce scoped **ACL tokens** per service.`,
+    codeSnippet: `// Never expose port 8761 publicly; enforce private network + auth + TLS`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry'],
   }),
@@ -253,10 +264,11 @@ Containers get random internal hostnames like \`a7f3bc91d04e\` that other servic
     questionId: 'MS-REG-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'The second registration overwrites the first if instance IDs match.',
+    mentalModel:
+      'Include a unique identifier such as ${random.value} in instance-id so multiple instances running on the same host do not overwrite each other in Eureka.',
     question: 'What happens if **two instances** register with the exact same `instance-id` in Eureka?',
-    answerMarkdown: `### One Overwrites the Other!
-
-Always make \`instance-id\` **unique per running pod** (include random value or hostname + port) so multiple instances on the same host don't collide!`,
+    answerMarkdown: `Eureka keys each entry by \`instance-id\`, so the second instance silently **overwrites** the first—making only one instance visible and cutting your capacity in half. Always include a unique suffix like \`\${random.value}\` or the container ID.`,
     codeSnippet: `eureka:
   instance:
     instance-id: "\${spring.application.name}:\${random.value}"`,
@@ -267,10 +279,11 @@ Always make \`instance-id\` **unique per running pod** (include random value or 
     questionId: 'MS-REG-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Send real Spring Actuator health instead of relying only on heartbeats.',
+    mentalModel:
+      'Enabling eureka.client.healthcheck.enabled=true reports Spring Boot Actuator’s real UP/DOWN health status to Eureka instead of only verifying that heartbeats arrive.',
     question: 'What is the **Spring Boot Actuator `eureka.client.healthcheck.enabled=true`** setting?',
-    answerMarkdown: `### Report Real App Health to Eureka
-
-Without this setting, Eureka marks a service \`UP\` as long as the JVM can send a heartbeat — even if its **database is down**! Enabling it sends Spring Actuator's real health status (\`UP\`/\`DOWN\`) to Eureka!`,
+    answerMarkdown: `Without this flag, Eureka marks an instance \`UP\` as long as heartbeats arrive—even if Actuator reports \`DOWN\` because the database connection failed. Turning it on propagates real Actuator health state into Eureka so broken instances stop receiving traffic.`,
     codeSnippet: `eureka:
   client:
     healthcheck:
@@ -282,13 +295,13 @@ Without this setting, Eureka marks a service \`UP\` as long as the JVM can send 
     questionId: 'MS-REG-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'A Raft cluster needs a strict majority (N/2 + 1) to commit writes.',
+    mentalModel:
+      'Raft elects one leader and commits writes only after a majority quorum confirms them, keeping Consul and etcd consistent without split-brain.',
     question: 'How does **Raft consensus** keep **Consul / etcd** consistent?',
-    answerMarkdown: `### Leader + Quorum (\`N/2 + 1\`)
-
-A 3-node or 5-node cluster elects **1 Leader**. Every write must be replicated to a **majority (quorum)** before committing — ensuring **no split-brain** and zero stale reads!`,
-    codeSnippet: `3 nodes -> survives 1 failure (quorum = 2)
-5 nodes -> survives 2 failures (quorum = 3)
-// Always use ODD cluster sizes (3 or 5), never 2 or 4!`,
+    answerMarkdown: `A Raft cluster elects a single **leader**. Every write is replicated to followers and committed only once a **majority quorum** (\`floor(N/2) + 1\`) acknowledges it. Because two conflicting majorities cannot exist at the same time, state stays consistent. Use odd cluster sizes (3 or 5) to tolerate 1 or 2 node failures efficiently.`,
+    codeSnippet: `3 nodes -> quorum 2 (survives 1 down)
+5 nodes -> quorum 3 (survives 2 down)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry'],
   }),
@@ -296,13 +309,12 @@ A 3-node or 5-node cluster elects **1 Leader**. Every write must be replicated t
     questionId: 'MS-REG-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Two isolated halves of a cluster disagreeing on state.',
+    mentalModel:
+      'Split-brain happens when a network partition separates cluster nodes into groups that cannot communicate. CP registries block minority writes via quorum; AP registries like Eureka allow independent serving until healed.',
     question: 'What is **Split-Brain** in a clustered Service Registry?',
-    answerMarkdown: `### Two Halves Disagree on Who Is Alive
-
-During a network partition, Cluster A and Cluster B can't see each other.
-- **CP registries (Consul/etcd)** prevent split-brain by requiring **majority quorum** (minority side becomes read-only!).
-- **AP registries (Eureka)** allow both sides to keep serving slightly stale data independently until healed!`,
-    codeSnippet: `// Odd number of nodes (3, 5) prevents equal 50/50 split-brain ties!`,
+    answerMarkdown: `**Split-brain** occurs when a network partition divides a cluster into two sides that cannot talk to each other and might make conflicting updates. CP registries (Consul, etcd) prevent split-brain using majority quorum—only the majority side accepts writes. AP registries (Eureka) stay available on both sides and reconcile once connectivity returns.`,
+    codeSnippet: `// Odd node counts (3, 5) prevent equal 50/50 split ties`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry'],
   }),
@@ -310,12 +322,13 @@ During a network partition, Cluster A and Cluster B can't see each other.
     questionId: 'MS-REG-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Inject Spring Cloud’s vendor-neutral DiscoveryClient bean.',
+    mentalModel:
+      'Use Spring Cloud’s DiscoveryClient interface to inspect registered services and instance metadata programmatically across Eureka, Consul, or Kubernetes.',
     question: 'How do you inspect what services are currently registered in Spring Cloud programmatically?',
-    answerMarkdown: `### \`DiscoveryClient\` API
-
-Inject Spring Cloud's vendor-neutral **\`DiscoveryClient\`** (works with Eureka, Consul, AND Kubernetes!) to list service names and live instances!`,
+    answerMarkdown: `Inject Spring Cloud's **\`DiscoveryClient\`** interface. Because it is vendor-neutral, the same code works whether you back discovery with Eureka, Consul, or Kubernetes.`,
     codeSnippet: `List<ServiceInstance> instances = discoveryClient.getInstances("order-service");
-instances.forEach(i -> log.info("Found: {}:{}", i.getHost(), i.getPort()));`,
+instances.forEach(i -> log.info("Instance: {}:{}", i.getHost(), i.getPort()));`,
     codeLang: 'java',
     tags: ['Microservices', 'Service Registry'],
   }),
@@ -323,10 +336,11 @@ instances.forEach(i -> log.info("Found: {}:{}", i.getHost(), i.getPort()));`,
     questionId: 'MS-REG-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Default 5-minute startup wait when Eureka sees an empty registry.',
+    mentalModel:
+      'Eureka defaults to waiting 5 minutes if it boots with an empty registry in peer mode; set wait-time-in-ms-when-sync-empty to 0 only in local dev for quick startup.',
     question: 'What is **Eureka `waitTimeInMsWhenSyncEmpty`** and why does it annoy devs?',
-    answerMarkdown: `### Startup Safety Wait
-
-By default, Eureka waits **5 minutes** if it starts with an empty registry before accepting eviction/serving normally in peer mode. Set to \`0\` in local dev for instant startup.`,
+    answerMarkdown: `When a Eureka server starts up with no peers synced and an empty registry, it waits **5 minutes** by default before serving normal eviction/sync behavior—slowing down local testing. In dev configs only, set it to \`0\`.`,
     codeSnippet: `eureka:
   server:
     wait-time-in-ms-when-sync-empty: 0 # dev only`,
@@ -337,11 +351,12 @@ By default, Eureka waits **5 minutes** if it starts with an empty registry befor
     questionId: 'MS-REG-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'All Kubernetes Service and Endpoint records live inside etcd.',
+    mentalModel:
+      'etcd stores Kubernetes cluster state including Services and EndpointSlices, while CoreDNS and kube-proxy watch those updates to route traffic automatically.',
     question: 'What is the role of **`etcd`** inside Kubernetes as a Service Registry?',
-    answerMarkdown: `### Single Source of Truth for the Entire Cluster
-
-Every Kubernetes \`Pod\`, \`Service\`, and \`EndpointSlice\` is stored inside **\`etcd\`**. \`kube-dns\` / **CoreDNS** watches etcd and updates DNS records instantly as pods come and go!`,
-    codeSnippet: `Pod Ready -> kube-apiserver -> etcd -> CoreDNS / kube-proxy updated automatically!`,
+    answerMarkdown: `**\`etcd\`** is the consistent key-value store backing Kubernetes. Every Pod, Service, and \`EndpointSlice\` record lives in \`etcd\`. As pods become ready or terminate, CoreDNS and \`kube-proxy\` watch those changes and update DNS and routing rules automatically.`,
+    codeSnippet: `Pod Ready -> kube-apiserver -> etcd -> CoreDNS / kube-proxy`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry'],
   }),
@@ -349,11 +364,12 @@ Every Kubernetes \`Pod\`, \`Service\`, and \`EndpointSlice\` is stored inside **
     questionId: 'MS-REG-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Stop routing new traffic to a pod while keeping it running for inspection.',
+    mentalModel:
+      'Setting an instance status to OUT_OF_SERVICE removes it from caller traffic while keeping the JVM running for debugging or graceful draining.',
     question: 'What is **Manual Deregistration** (`OUT_OF_SERVICE`) for blue-green / maintenance draining?',
-    answerMarkdown: `### Drain Gracefully Before Debugging or Patching
-
-Setting a Eureka instance status to **\`OUT_OF_SERVICE\`** stops all new traffic from routing to that pod while keeping the process alive for inspection or draining in-flight requests!`,
-    codeSnippet: `curl -X PUT http://eureka:8761/eureka/apps/ORDER-SERVICE/instance-1/status?value=OUT_OF_SERVICE`,
+    answerMarkdown: `Before taking a node down for maintenance or capturing a heap dump, you can mark its status as **\`OUT_OF_SERVICE\`** in Eureka. Load balancers stop sending new requests to it while the process stays alive so in-flight work finishes and you can inspect it safely.`,
+    codeSnippet: `curl -X PUT http://eureka:8761/eureka/apps/ORDER-SERVICE/inst-1/status?value=OUT_OF_SERVICE`,
     codeLang: 'bash',
     tags: ['Microservices', 'Service Registry'],
   }),
@@ -361,6 +377,9 @@ Setting a Eureka instance status to **\`OUT_OF_SERVICE\`** stops all new traffic
     questionId: 'MS-REG-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
+    hint: 'Quorum requires strictly more than half of the nodes.',
+    mentalModel:
+      'Odd cluster sizes (3 or 5) give clean majority quorums to prevent split-brain ties without wasting an extra node.',
     question: 'Why should you always run an **odd number** (3 or 5) of Consul or etcd nodes in production?',
     options: [
       { id: 'A', text: 'Even numbers are rejected by Linux firewalls' },
@@ -369,10 +388,10 @@ Setting a Eureka instance status to **\`OUT_OF_SERVICE\`** stops all new traffic
       { id: 'D', text: 'Spring Boot only accepts odd ports' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `### Strict Majority (\`N/2 + 1\`)
+    answerMarkdown: `**Correct answer: B.**
 
-3 nodes tolerates 1 failure (quorum = 2); 4 nodes ALSO only tolerates 1 failure (quorum = 3) — so 3 or 5 is strictly optimal!`,
-    codeSnippet: `// 3 nodes: quorum 2 (survives 1 down) | 5 nodes: quorum 3 (survives 2 down)`,
+A 3-node cluster tolerates 1 failure (quorum = 2). Adding a 4th node still only tolerates 1 failure (quorum = 3), so odd sizes (3 or 5) provide optimal fault tolerance without wasted nodes.`,
+    codeSnippet: `// 3 nodes: quorum 2 (1 failure) | 5 nodes: quorum 3 (2 failures)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'MCQ'],
   }),
@@ -380,10 +399,11 @@ Setting a Eureka instance status to **\`OUT_OF_SERVICE\`** stops all new traffic
     questionId: 'MS-REG-021',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Both instances likely share the same default instance-id.',
+    mentalModel:
+      'Both PaymentService instances registered the same instance-id, so one overwrote the other. Add ${random.value} (or container ID) to make instance-id unique.',
     question: 'Scenario: You run 2 instances of `PaymentService` on the same Docker host, yet Eureka shows **only 1 instance**! Why?',
-    answerMarkdown: `### Duplicate \`instance-id\`!
-
-Both containers reported the exact same default \`instance-id\` (hostname + port), so the second overwrote the first! Set a unique \`instance-id\` with \`\${random.value}\` (or container ID).`,
+    answerMarkdown: `When both containers generate the same default \`instance-id\`, Eureka treats the second registration as an update to the first and overwrites it. Configure a unique \`instance-id\` using \`\${random.value}\` or the container ID.`,
     codeSnippet: `eureka:
   instance:
     instance-id: "\${spring.application.name}:\${random.value}"`,
@@ -394,10 +414,11 @@ Both containers reported the exact same default \`instance-id\` (hostname + port
     questionId: 'MS-REG-022',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Heartbeats alone do not detect a broken database connection.',
+    mentalModel:
+      'Add Spring Boot Actuator and enable eureka.client.healthcheck.enabled=true so Eureka marks the instance DOWN when its database health check fails.',
     question: 'Scenario: Eureka Server shows `ORDER-SERVICE` as `UP`, yet its PostgreSQL DB is completely down — causing 500s on every request! Fix?',
-    answerMarkdown: `### Enable Actuator Health Propagation
-
-By default Eureka checks only whether the heartbeat HTTP call arrives! Add \`spring-boot-starter-actuator\` and set \`eureka.client.healthcheck.enabled=true\` so Eureka marks the instance \`DOWN\` when DB fails!`,
+    answerMarkdown: `By default, Eureka only checks whether heartbeats arrive—not whether the app's database is reachable. Enable Actuator health propagation so real \`DOWN\` status updates Eureka immediately.`,
     codeSnippet: `eureka:
   client:
     healthcheck:
@@ -409,11 +430,12 @@ By default Eureka checks only whether the heartbeat HTTP call arrives! Add \`spr
     questionId: 'MS-REG-023',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Keep self-preservation on in production and investigate why heartbeats dropped.',
+    mentalModel:
+      'Do not disable self-preservation in production. Investigate why heartbeats dropped below 85% (network blip, CPU starvation, or GC pauses) first.',
     question: 'Scenario: Your Eureka dashboard displays a **giant red banner**: `EMERGENCY! EUREKA MAY BE INCORRECTLY CLAIMING INSTANCES ARE UP`. Should you disable self-preservation in prod?',
-    answerMarkdown: `### NO — Investigate the Network First!
-
-That banner means **heartbeats dropped below 85%**. Disabling self-preservation in prod can wipe out healthy instances during a brief network blip! Check network/CPU/GC pauses on pods first — only disable it in **local dev**.`,
-    codeSnippet: `// In prod: keep self-preservation TRUE and fix heartbeat/network instability!`,
+    answerMarkdown: `No—leave self-preservation enabled in production. That warning means fewer than 85% of expected heartbeats arrived, which could indicate a network glitch, CPU starvation, or long GC pauses. Disabling it risks wiping healthy pods out of the registry during a temporary blip; investigate the root cause instead.`,
+    codeSnippet: `// In prod: keep self-preservation true; check network, CPU, and GC pauses`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Scenario'],
   }),
@@ -421,10 +443,11 @@ That banner means **heartbeats dropped below 85%**. Disabling self-preservation 
     questionId: 'MS-REG-024',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Register the container IP instead of its random hostname.',
+    mentalModel:
+      'Set eureka.instance.prefer-ip-address: true so callers connect using the reachable container IP instead of an unresolvable Docker ID.',
     question: 'Scenario: Services register fine inside Docker Compose, but `OrderService` gets `UnknownHostException: a3b8c9d01f22` when calling `PaymentService`. Fix?',
-    answerMarkdown: `### Set \`prefer-ip-address: true\`
-
-Container IDs aren't always resolvable by peer containers; registering the **IP address** solves it instantly!`,
+    answerMarkdown: `\`a3b8c9d01f22\` is a Docker container hostname that peer containers cannot resolve. Set \`prefer-ip-address: true\` so Eureka registers the container's IP address instead.`,
     codeSnippet: `eureka:
   instance:
     prefer-ip-address: true`,
@@ -435,11 +458,12 @@ Container IDs aren't always resolvable by peer containers; registering the **IP 
     questionId: 'MS-REG-025',
     difficulty: 'HARD',
     questionType: 'OPEN_ENDED',
+    hint: 'Run a peer-replicated cluster across zones, or use Kubernetes native discovery.',
+    mentalModel:
+      'Deploy a 3-node peer-replicated Eureka cluster across Availability Zones so registrations remain available during restarts or node upgrades.',
     question: 'Scenario: You deployed a **single** Eureka Server pod on production, and when it restarted during a node upgrade, newly auto-scaled `OrderService` pods failed to register and couldn\'t join traffic! Fix?',
-    answerMarkdown: `### Run a 3-Peer HA Eureka Cluster
-
-A single registry is a SPOF for new scaling events. Deploy **3 Eureka servers** across 3 Availability Zones with peer replication enabled (or move fully to Kubernetes native Services/CoreDNS)!`,
-    codeSnippet: `// Always run 3 peers across 3 AZs — never a singleton registry in production!`,
+    answerMarkdown: `A single registry instance is a single point of failure for new registrations and scaling events. Run **3 peer-replicated Eureka nodes** across separate Availability Zones (or migrate to Kubernetes native Services/CoreDNS if you are already running on K8s).`,
+    codeSnippet: `// Always run >= 3 peer-replicated registry nodes in production`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Scenario'],
   }),
@@ -447,11 +471,12 @@ A single registry is a SPOF for new scaling events. Deploy **3 Eureka servers** 
     questionId: 'MS-REG-026',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Restrict network access and require authentication + TLS.',
+    mentalModel:
+      'Lock Eureka inside a private subnet, enable Spring Security auth (or mTLS) on both the UI and registration endpoints, and store credentials in a secrets manager.',
     question: 'Scenario: A security audit flags your Eureka Server because **anyone on the internal corporate VPN** can register fake services into production! How do you lock it down?',
-    answerMarkdown: `### Private Network + Auth + TLS
-
-Place Eureka in an isolated prod subnet, enable **Spring Security** authentication (or **mTLS**), and require credentials in every client's \`defaultZone\` URL / secrets manager!`,
-    codeSnippet: `// Secure both the UI dashboard AND the /eureka/** registration API!`,
+    answerMarkdown: `Place the registry in an isolated production subnet, require authentication (or mTLS) via Spring Security on both the dashboard and \`/eureka/**\` APIs, and distribute credentials strictly to authorized services through a secrets manager.`,
+    codeSnippet: `// Protect both the Eureka UI and /eureka/** registration API`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Scenario'],
   }),
@@ -459,11 +484,12 @@ Place Eureka in an isolated prod subnet, enable **Spring Security** authenticati
     questionId: 'MS-REG-027',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Consul works identically across Java, Go, Python, and Node via DNS and HTTP.',
+    mentalModel:
+      'Choose Consul for polyglot non-Kubernetes environments because it is language-agnostic, exposes standard DNS/HTTP APIs, and performs active health checks.',
     question: 'Scenario: You have services written in **Java, Go, Python, and Node.js** on VMs (not Kubernetes). Should you pick Eureka or Consul?',
-    answerMarkdown: `### HashiCorp Consul!
-
-Eureka is tightly centered around Java/Spring Cloud. **Consul** is language-agnostic, exposes standard **DNS + HTTP APIs**, runs active health checks, and works identically for Go, Python, Node, and Java!`,
-    codeSnippet: `// Polyglot non-K8s -> Consul wins easily!`,
+    answerMarkdown: `Pick **Consul**. Eureka is geared mainly toward Java/Spring Cloud apps. Consul works cleanly across any language using standard DNS and HTTP APIs, performs active health checks, and adds KV config and ACL support.`,
+    codeSnippet: `// Polyglot VMs -> Consul | Java-only Spring VMs -> Eureka`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Scenario'],
   }),
@@ -471,10 +497,11 @@ Eureka is tightly centered around Java/Spring Cloud. **Consul** is language-agno
     questionId: 'MS-REG-028',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Graceful shutdown sends an explicit DEREGISTER call on SIGTERM.',
+    mentalModel:
+      'Enable server.shutdown=graceful so Spring Boot sends an explicit DELETE deregistration request to Eureka on SIGTERM instead of waiting 90 seconds for lease expiry.',
     question: 'Scenario: A pod is about to be terminated for a deploy. How do you ensure Eureka removes it **immediately** instead of waiting 90 seconds?',
-    answerMarkdown: `### Graceful Shutdown Sends \`DEREGISTER\`
-
-Enable \`server.shutdown=graceful\`! On \`SIGTERM\`, Spring Boot's Eureka client automatically calls \`DELETE /eureka/apps/{app}/{instanceId}\` so it's removed cleanly before exiting!`,
+    answerMarkdown: `Enable graceful shutdown (\`server.shutdown=graceful\`). When Kubernetes sends \`SIGTERM\`, Spring Boot's Eureka client explicitly sends a \`DEREGISTER\` call to Eureka before shutting down, rather than letting the lease sit for 90 seconds.`,
     codeSnippet: `server:
   shutdown: graceful`,
     codeLang: 'yaml',
@@ -484,11 +511,12 @@ Enable \`server.shutdown=graceful\`! On \`SIGTERM\`, Spring Boot's Eureka client
     questionId: 'MS-REG-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'A 2-node Raft cluster still requires 2 nodes for a majority quorum.',
+    mentalModel:
+      'For 2 nodes, Raft quorum is 2—so losing either node stops all writes. Always run odd cluster sizes such as 3 or 5 nodes.',
     question: 'Scenario: During a **2-node Consul** cluster outage, 1 node died and the **entire surviving cluster stopped accepting writes**! Why?',
-    answerMarkdown: `### 2 Nodes Has Quorum = 2!
-
-In Raft, quorum for **2 nodes** is \`floor(2/2) + 1 = 2\` — losing **even 1 node** breaks quorum! Always run **3 or 5 nodes** (3 nodes has quorum 2, tolerating 1 failure)!`,
-    codeSnippet: `// 2 nodes: 0 fault tolerance!  |  3 nodes: 1 fault tolerance!`,
+    answerMarkdown: `In Raft, majority quorum is \`floor(N/2) + 1\`. With **2 nodes**, quorum is \`2\`, so losing even 1 node eliminates quorum and halts writes. Always run **3 nodes** (survives 1 failure) or **5 nodes** (survives 2 failures).`,
+    codeSnippet: `// 2 nodes -> quorum 2 (0 fault tolerance) | 3 nodes -> quorum 2 (1 fault tolerance)`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Scenario'],
   }),
@@ -496,12 +524,13 @@ In Raft, quorum for **2 nodes** is \`floor(2/2) + 1 = 2\` — losing **even 1 no
     questionId: 'MS-REG-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
+    hint: 'Tag v2 instances in metadata and filter on that tag in the router/gateway.',
+    mentalModel:
+      'Attach metadata-map.version: v2 when registering canary pods and configure your gateway or custom load balancer (or Istio DestinationRule) to route 10% of traffic to that tag.',
     question: 'Scenario: You want **10% of canary traffic** routed only to `order-service` pods running `version: v2` using your registry metadata. How?',
-    answerMarkdown: `### Metadata-Based Routing!
-
-Tag v2 instances with \`metadata-map.version: v2\` in the registry, then configure your API Gateway / custom Spring Cloud \`ServiceInstanceListSupplier\` (or Istio \`DestinationRule\`) to filter by that metadata tag!`,
+    answerMarkdown: `Register v2 instances with \`metadata-map.version: "v2"\`. Then configure your API Gateway, Spring Cloud \`ServiceInstanceListSupplier\`, or service mesh (\`DestinationRule\`) to split traffic—routing 90% to \`version=v1\` and 10% (or requests carrying a test header) to \`version=v2\`.`,
     codeSnippet: `// v1 pods: metadata version=v1 | v2 pods: metadata version=v2
-// Gateway routes 10% (or X-Canary: true header) -> instances where version==v2!`,
+// Route 10% (or X-Canary: true) -> version=v2`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Registry', 'Scenario'],
   }),
