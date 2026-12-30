@@ -165,20 +165,21 @@ Grouping around business meaning keeps related data and logic together, minimizi
   }),
   q({
     questionId: 'MS-SD-006',
-    difficulty: 'EASY',
+    difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'One shared dictionary between product managers, developers, APIs, and tables.',
+    hint: 'Judge by team ownership, change frequency, and data boundaries—not lines of code.',
     mentalModel:
-      'Ubiquitous Language means engineers and domain experts use the exact same terms across conversations, code, APIs, and database tables inside a Bounded Context to prevent translation mistakes.',
-    question: 'What is **Ubiquitous Language** in DDD?',
-    answerMarkdown: `**Ubiquitous Language** is a shared, agreed-upon vocabulary used by both business experts and engineers inside a Bounded Context—across conversations, tickets, class names, API routes, and table names.
-
-For example, instead of product managers saying "Claim," Java code saying \`TicketRequest\`, and the database saying \`req_hdr_02\`, everyone consistently uses **\`Claim\`**. This removes mental translation and avoids subtle misunderstandings in business rules.`,
-    codeSnippet: `// Consistent everywhere:
-class Claim { void approve(...) {} }
-// API: POST /claims/{id}/approve   |   DB: TABLE claims`,
-    codeLang: 'java',
-    tags: ['Microservices', 'Service Decomposition', 'DDD', 'Foundation'],
+      'There is no ideal line count for a microservice. A good service is small enough for one team to own, deploy, and scale independently, yet large enough to avoid chatty network calls and lockstep releases.',
+    question: 'How do you decide the **right size (granularity)** of a microservice?',
+    answerMarkdown: `There is no magic line-of-code count. Size a service by **boundaries and independence**, not tiny endpoints:
+- **Too small (nanoservice):** Every feature needs 5–6 network calls, latency explodes, and deploys still happen together.
+- **Too big (God service):** Unrelated teams fight over the same repo, database, and release window.
+- **Right size:** One team owns it end-to-end, it has its own database, it can deploy independently without coordinating releases, and it covers one cohesive business capability.`,
+    codeSnippet: `// Quick sanity check:
+// Can you deploy this service alone on a Tuesday without calling another team?
+// If yes -> good boundary. If no -> likely too fine-grained or coupled.`,
+    codeLang: 'text',
+    tags: ['Microservices', 'Service Decomposition', 'Foundation'],
   }),
   q({
     questionId: 'MS-SD-007',
@@ -203,19 +204,26 @@ class Order {
   }),
   q({
     questionId: 'MS-SD-008',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Map past-tense events along a timeline to reveal natural clusters.',
+    hint: 'Organize services around what the business does (Orders, Payments, Shipping), not technical layers.',
     mentalModel:
-      'Event Storming is a collaborative workshop where engineers and domain experts lay out business events chronologically. Natural clusters of events and commands quickly reveal Bounded Contexts and integration contracts.',
-    question: 'What is **Event Storming**, and how do architects use it to discover microservice boundaries?',
-    answerMarkdown: `**Event Storming** brings product experts and engineers together to map key business events in chronological order (written in past tense): \`OrderPlaced\`, \`PaymentCharged\`, \`StockReserved\`, \`ShipmentDispatched\`.
+      'Decompose by Business Capability creates one service per core function the business performs—like Catalog, Cart, Order, Payment, and Shipping—so teams align cleanly with product features.',
+    question: 'How do you decompose a monolith using **Decompose by Business Capability** (e-commerce example)?',
+    answerMarkdown: `Instead of splitting by technical layer (UI, API, DB), ask: **"What does the business actually do?"** Each distinct capability becomes a candidate service owning its own logic and data.
 
-Next, you add the **commands** that trigger each event and the **aggregates** that enforce rules. Natural clusters emerge on the timeline, revealing candidate Bounded Contexts—and every arrow crossing between clusters points to an API call or Kafka event.`,
-    codeSnippet: `OrderPlaced -> PaymentCharged -> StockReserved -> ShipmentDispatched
-| Orders  |    |  Payments  |    | Inventory |    |   Shipping     |`,
+For an e-commerce app:
+- **Catalog Service:** Products, categories, pricing.
+- **Cart Service:** Temporary shopping baskets.
+- **Order Service:** Checkout flow and order lifecycle.
+- **Payment Service:** Charges, refunds, payment gateways.
+- **Inventory Service:** Stock reservations and availability.
+- **Notification Service:** Emails, SMS, push alerts.`,
+    codeSnippet: `E-Commerce Monolith
+  -> CatalogService | CartService | OrderService
+  -> PaymentService | InventoryService | NotificationService`,
     codeLang: 'text',
-    tags: ['Microservices', 'Service Decomposition', 'DDD'],
+    tags: ['Microservices', 'Service Decomposition', 'Foundation'],
   }),
   q({
     questionId: 'MS-SD-009',
@@ -244,15 +252,18 @@ It converts cryptic codes, XML schemas, or legacy naming into clean domain objec
     questionId: 'MS-SD-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Separate code that changes every week from code that must stay stable.',
+    hint: 'Merge when two services always change, deploy, and call each other together.',
     mentalModel:
-      'Domain decomposition splits around business nouns, while volatility-based decomposition isolates areas that change frequently—like promotions or tax rules—from stable core workflows like orders.',
-    question: 'What is **Domain Decomposition** vs **Volatility-Based Decomposition**?',
-    answerMarkdown: `**Domain decomposition** groups services around core business nouns such as \`Users\`, \`Orders\`, and \`Payments\`.
-
-**Volatility-based decomposition** looks at *how often* things change and isolates fast-changing rules from stable ones. For example, promotional discount rules may change every week while the core order ledger rarely changes. Splitting out \`PromotionService\` lets marketing rules deploy freely without risking checkout.`,
-    codeSnippet: `// High volatility: Pricing, Promotions, Tax rules
-// Stable core:     Order ledger, User identity`,
+      'Merge two microservices when they always deploy together in lockstep, share the same DB transactions or tables, or constantly make synchronous round-trips just to serve basic requests.',
+    question: 'When should **two microservices be merged back together**?',
+    answerMarkdown: `Merging overly split services is a healthy architectural fix, not a failure. Strong signals to merge:
+- **Always deployed together:** A change in Service A almost always requires a matching change in Service B.
+- **Heavy chatty calls:** One endpoint triggers multiple synchronous round-trips just to assemble a single entity.
+- **Constant distributed transactions:** Every write needs 2PC or awkward compensation between the two.
+- **Same small team:** One team owns both services, and separating them adds only deployment and debugging overhead.`,
+    codeSnippet: `// Example merge candidate:
+// UserProfileService + UserAddressService + UserPreferencesService
+//   -> single cohesive UserService`,
     codeLang: 'text',
     tags: ['Microservices', 'Service Decomposition'],
   }),
@@ -260,20 +271,17 @@ It converts cryptic codes, XML schemas, or legacy naming into clean domain objec
     questionId: 'MS-SD-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'It maps how teams and Bounded Contexts depend on each other.',
+    hint: 'Reference data rarely changes—cache locally, replicate via events, or keep a small shared library/config.',
     mentalModel:
-      'A Context Map documents relationships between Bounded Contexts—such as Upstream/Downstream, Conformist, Anti-Corruption Layer, Open Host Service, and Published Language—so integration expectations stay explicit.',
-    question: 'What is **Context Mapping** in DDD (Upstream/Downstream, Shared Kernel, Open Host Service, Published Language)?',
-    answerMarkdown: `A **Context Map** shows how Bounded Contexts integrate and who controls each contract:
-
-- **Upstream / Downstream:** Upstream provides APIs or events; Downstream depends on them.
-- **Conformist:** Downstream adopts Upstream's model as-is.
-- **Anti-Corruption Layer (ACL):** Downstream translates Upstream's messy model to protect its own.
-- **Open Host Service (OHS):** Upstream exposes a clean, documented API for multiple consumers.
-- **Published Language:** A neutral shared schema format like OpenAPI, Avro, or Protobuf.`,
-    codeSnippet: `Orders (OHS) --[Published Language: Avro/OpenAPI]--> Analytics (via ACL)`,
+      'Because data like countries, currencies, or time zones rarely changes, avoid hitting a central service on every request—serve it from a ReferenceDataService cached locally (with TTL or event refresh) or a lightweight immutable enum/config.',
+    question: 'How do you handle **shared reference data** (countries, currencies, tax codes) across microservices?',
+    answerMarkdown: `Static lookup data should never become a hot-path network bottleneck:
+- **Rarely changes (ISO currencies, country codes):** Ship a tiny versioned config/JSON or read directly from Java standard APIs (\`Currency\`, \`Locale\`).
+- **Changes occasionally (tax rates, shipping zones):** Keep one owning \`ReferenceDataService\` as the source of truth, and let other services **cache it locally** (in-memory/Redis) and refresh via TTL or Kafka update events.
+- **Avoid:** Every service querying a shared master DB table directly, or calling \`CountryService\` on every checkout line item.`,
+    codeSnippet: `// Own in ReferenceDataService -> cache locally in OrderService (1h TTL / event refresh)`,
     codeLang: 'text',
-    tags: ['Microservices', 'Service Decomposition', 'DDD'],
+    tags: ['Microservices', 'Service Decomposition'],
   }),
   q({
     questionId: 'MS-SD-012',
@@ -395,18 +403,24 @@ Break the cycle by:
   }),
   q({
     questionId: 'MS-SD-019',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'A very small, explicitly shared value object—never full domain logic.',
+    hint: 'Sharing a DB exposes internal tables; sharing an API keeps ownership and schema changes isolated.',
     mentalModel:
-      'A Shared Kernel is a small, tightly governed piece of code or schema shared by two closely collaborating teams, such as an immutable Money type. Keep it tiny and versioned to avoid lockstep releases.',
-    question: 'What is the **Shared Kernel** pattern in DDD, and when should you be cautious?',
-    answerMarkdown: `A **Shared Kernel** is a small subset of domain code—such as an immutable \`Money(amount, currency)\` value object—that two closely aligned teams explicitly agree to share and review together.
+      'A shared database tightly couples services to internal tables and blocks independent schema changes; sharing an API or event contract hides internals so each service evolves safely.',
+    question: 'What is the difference between **sharing a database** vs **sharing an API contract** between two microservices?',
+    answerMarkdown: `Even though both share data, the coupling is completely different:
 
-Use it sparingly. If business rules and entities start piling into the Shared Kernel, both teams lose independent deployment speed and slip back into a distributed monolith.`,
-    codeSnippet: `public record Money(BigDecimal amount, String currency) {}`,
-    codeLang: 'java',
-    tags: ['Microservices', 'Service Decomposition', 'DDD'],
+| Approach | Coupling | Risk |
+|---|---|---|
+| **Shared DB** | High (tight schema coupling) | Renaming a column or changing an index breaks other services; bypasses business rules and validation |
+| **Shared API / Event** | Low (contract coupling) | Owning service protects invariants, controls access, and can refactor its DB freely as long as the API stays compatible |
+
+Always expose data through versioned APIs or events—never direct reads/writes into another service's tables.`,
+    codeSnippet: `// Avoid:  BillingService SQL -> SELECT * FROM orders.orders
+// Prefer: BillingService HTTP -> GET /api/v1/orders/{id} (or consume OrderPlaced event)`,
+    codeLang: 'text',
+    tags: ['Microservices', 'Service Decomposition'],
   }),
   q({
     questionId: 'MS-SD-020',

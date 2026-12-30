@@ -216,19 +216,23 @@ Instead, keep one canonical \`OrderService\` (usually modeled after the latest v
   }),
   q({
     questionId: 'MS-VER-009',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Accounts are pinned to a release date header, and older payloads go through transform layers.',
+    hint: 'Most teams default to URI path versioning for clarity, routing, and CDN caching.',
     mentalModel:
-      'Stripe pins each account to a date-based version and chains lightweight response/request transformers so it can evolve internally while old integrations keep running for years.',
-    question: 'How does **Stripe** handle API versioning (date-based versioning)?',
-    answerMarkdown: `Stripe identifies versions by release date (e.g., \`2026-10-15\`) and pins each customer account to the version it started with. Internally, Stripe always runs the latest API logic and applies a chain of small transformation modules ("gates") to adapt requests and responses back to the pinned date.
+      'I default to URI path versioning (/api/v1/...) for public APIs because it is explicit, easy to route at the gateway, CDN-cache friendly, and simple to debug; I use headers or Accept types only when URLs must remain strictly unchanged.',
+    question: 'Which **REST API versioning strategy** do you prefer in production and why?',
+    answerMarkdown: `For most public and mobile APIs, **URI path versioning (\`/api/v1/orders\`)** is the most practical default:
+- Instantly visible in browser bars, logs, Swagger docs, and API Gateway routes.
+- Works naturally with CDNs and HTTP caches without extra \`Vary\` headers.
+- Easy to run \`v1\` and \`v2\` either in one service or as separate deployments.
 
-This works well for developer platforms with thousands of long-lived integrations, though maintaining transform chains is overkill for most internal microservice teams.`,
-    codeSnippet: `GET /v1/charges
-Stripe-Version: 2026-10-15`,
+Use **header versioning** (\`X-API-Version\`) or **media-type negotiation** only when strict REST URL permanence matters more than simplicity.`,
+    codeSnippet: `// Default choice:
+GET /api/v1/orders/{id}
+GET /api/v2/orders/{id}`,
     codeLang: 'text',
-    tags: ['Microservices', 'API Versioning'],
+    tags: ['Microservices', 'API Versioning', 'Foundation'],
   }),
   q({
     questionId: 'MS-VER-010',
@@ -309,18 +313,21 @@ That gives you flexibility: small changes can live in one service with two contr
     questionId: 'MS-VER-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Clients select exact fields, so old fields can be marked deprecated without a new URL.',
+    hint: 'Adding optional fields works for responses, while making request fields required breaks old clients.',
     mentalModel:
-      'GraphQL evolves continuously without v1/v2 URLs by adding new fields and marking old ones @deprecated while tracking field-level usage until safe to remove.',
-    question: 'How does **GraphQL** avoid traditional `v1`/`v2` versioning?',
-    answerMarkdown: `In GraphQL, clients explicitly list the fields they want in each query. Because the server only sends requested fields, you can add new fields without affecting older clients.
+      'In responses, adding optional fields is usually safe because clients ignore extras. In requests, making a field required or tightening validation breaks existing callers—so keep new request fields optional with safe defaults.',
+    question: 'How does **backward compatibility differ** for **request DTOs** vs **response DTOs**?',
+    answerMarkdown: `The rules are slightly asymmetric, and interviewers often probe this:
+- **Response DTOs:** Adding a new field is safe (tolerant clients ignore unknown keys). Removing, renaming, or changing a field's type breaks clients.
+- **Request DTOs:** Adding a new **optional** field (with a sensible default) is safe. Adding a **required** field (\`@NotNull\`), tightening validation limits, or removing an accepted field breaks existing callers.
 
-When replacing a field, keep the old one marked \`@deprecated\` with a clear reason, monitor which clients still request it, and delete it only after usage drops to zero.`,
-    codeSnippet: `type User {
-  name: String @deprecated(reason: "Use fullName instead")
-  fullName: String!
-}`,
-    codeLang: 'text',
+Never reuse entity classes directly as request/response DTOs—separate DTOs give you full control over version evolution.`,
+    codeSnippet: `// Safe request evolution: add optional field with default handling
+public record CreateOrderRequest(
+    @NotNull Long userId,
+    String couponCode // newly added -> kept optional!
+) {}`,
+    codeLang: 'java',
     tags: ['Microservices', 'API Versioning'],
   }),
   q({

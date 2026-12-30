@@ -343,20 +343,24 @@ Because those delays stack up, callers can continue trying a crashed pod for up 
   }),
   q({
     questionId: 'MS-DISC-016',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Compare language support, active health checks, and platform fit.',
+    hint: 'Walk through register -> heartbeat -> fetch registry -> load-balanced call -> deregister.',
     mentalModel:
-      'Eureka fits Java/Spring setups off Kubernetes; Consul suits polyglot VM environments with active health checks and a KV store; AWS Cloud Map integrates natively with ECS/EC2; CoreDNS covers Kubernetes natively.',
-    question: 'What is **AWS Cloud Map** / **Consul** compared to **Eureka**?',
-    answerMarkdown: `Each fits a different platform:
-- **Eureka:** Simple, Java/Spring-focused, AP model—mostly used on older Spring Cloud VM deployments.
-- **Consul:** Language-agnostic (Go, Python, Java, Node), CP model, supports active HTTP/TCP health checks, DNS, and a KV config store.
-- **AWS Cloud Map:** Fully managed discovery for ECS, Fargate, and EC2 workloads.
-- **Kubernetes CoreDNS:** Built into K8s—no external registry needed.`,
-    codeSnippet: `// K8s -> CoreDNS | Polyglot VMs -> Consul | AWS ECS -> Cloud Map`,
+      'On startup a service registers its IP/port with Eureka, sends heartbeats every 30s, caches the registry locally to resolve logical names, and sends a DELETE deregister signal on graceful shutdown.',
+    question: 'How does a microservice **register with Eureka and discover other services** (step-by-step lifecycle)?',
+    answerMarkdown: `With Spring Cloud Eureka, the end-to-end flow has five steps:
+1. **Register:** On startup, \`payment-service\` sends its IP, port, and health URL to Eureka Server.
+2. **Heartbeat:** Every **30 seconds**, the instance renews its lease to prove it is alive.
+3. **Fetch & Cache:** \`order-service\` fetches the registry list and caches it locally (refreshed every 30s).
+4. **Call:** A \`@LoadBalanced\` client resolves \`http://payment-service/pay\` from its local cache and picks a healthy instance.
+5. **Deregister:** On graceful shutdown, the instance unregisters itself; if it crashes hard, Eureka evicts it after the lease expires (default 90s).`,
+    codeSnippet: `// 1. payment-service -> POST /eureka/apps/PAYMENT-SERVICE (register)
+// 2. payment-service -> PUT  heartbeat every 30s
+// 3. order-service   -> GET  /eureka/apps (cached locally, refreshed every 30s)
+// 4. order-service   -> calls http://payment-service/pay`,
     codeLang: 'text',
-    tags: ['Microservices', 'Service Discovery'],
+    tags: ['Microservices', 'Service Discovery', 'Spring Cloud'],
   }),
   q({
     questionId: 'MS-DISC-017',
@@ -380,29 +384,42 @@ Never put external API checks (like Stripe) inside a liveness probe—if the thi
     questionId: 'MS-DISC-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'A sidecar proxy sits alongside every pod and handles networking transparently.',
+    hint: '@LoadBalanced intercepts logical service names and resolves live healthy instances automatically.',
     mentalModel:
-      'In a service mesh like Istio or Linkerd, an Envoy sidecar handles endpoint discovery, L7 load balancing, retries, timeouts, and mTLS transparently outside application code.',
-    question: 'How does **Service Discovery** interact with **zero-trust / Service Mesh (Istio)**?',
-    answerMarkdown: `A **service mesh** (such as Istio or Linkerd) places a lightweight proxy sidecar (like Envoy) next to every pod. Your application simply makes normal calls to logical service names, and the sidecar automatically discovers healthy pods, balances individual HTTP/gRPC requests, applies timeouts/retries, and encrypts traffic with **mTLS**.`,
-    codeSnippet: `[Order App] -> [Envoy Sidecar] ==(mTLS + L7 LB)==> [Envoy Sidecar] -> [Payment App]`,
-    codeLang: 'text',
-    tags: ['Microservices', 'Service Discovery'],
+      'Without @LoadBalanced, Spring treats the hostname as raw DNS and fails on logical names like order-service; with @LoadBalanced, Spring Cloud LoadBalancer resolves live instances from discovery and spreads requests across them.',
+    question: 'What is the difference between calling a service with **`@LoadBalanced WebClient`/`RestTemplate`** vs a **hardcoded URL**?',
+    answerMarkdown: `A hardcoded URL like \`http://10.0.1.25:8081/orders\` breaks the moment that host restarts, scales out, or changes IP—and always hits only one instance.
+
+Adding **\`@LoadBalanced\`** attaches Spring Cloud LoadBalancer as an interceptor/filter. It treats \`order-service\` as a logical name, looks up all healthy instances from service discovery, and balances requests across them (e.g., round-robin).`,
+    codeSnippet: `@Bean
+@LoadBalanced
+public WebClient.Builder loadBalancedWebClientBuilder() {
+    return WebClient.builder();
+}
+// Resolves "order-service" via discovery + load balances across instances
+webClient.get().uri("http://order-service/orders/1");`,
+    codeLang: 'java',
+    tags: ['Microservices', 'Service Discovery', 'Spring Cloud'],
   }),
   q({
     questionId: 'MS-DISC-019',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'A dev instance registering in prod could receive real customer traffic.',
+    hint: 'Defaults are 30s heartbeat interval and 90s eviction timeout—unless self-preservation kicks in.',
     mentalModel:
-      'Keep Service Registries strictly isolated per environment using separate clusters, VPCs, or namespaces so development or staging instances can never accidentally receive production traffic.',
-    question: 'Can you have **multiple environments** (dev, staging, prod) share the same Service Registry?',
-    answerMarkdown: `No. Sharing a registry across environments means a developer laptop or staging pod could register under \`payment-service\` and accidentally receive live production requests.
+      'Eureka expects a heartbeat every 30s; if none arrives for 90s, the instance is evicted—unless Eureka enters self-preservation mode during a widespread heartbeat drop.',
+    question: 'What happens in Eureka when a service instance **stops sending heartbeats** (lease renewal vs eviction)?',
+    answerMarkdown: `By default, every Eureka client renews its lease every **30 seconds**, and Eureka expects to hear from it within **90 seconds** (\`lease-expiration-duration-in-seconds\`).
 
-Always isolate registries by environment using separate VPCs, Kubernetes clusters, or dedicated namespaces with strict network access and credentials.`,
-    codeSnippet: `// Separate per environment: dev | staging | prod (private network + auth)`,
-    codeLang: 'text',
-    tags: ['Microservices', 'Service Discovery'],
+If an instance crashes silently without deregistering:
+1. Eureka runs its eviction task (every 60s by default) and removes expired leases.
+2. **Exception:** If too many instances drop heartbeats at once (below 85%), Eureka assumes a network partition and enables **self-preservation mode**—pausing eviction so healthy instances aren't accidentally purged.`,
+    codeSnippet: `eureka:
+  instance:
+    lease-renewal-interval-in-seconds: 30
+    lease-expiration-duration-in-seconds: 90`,
+    codeLang: 'yaml',
+    tags: ['Microservices', 'Service Discovery', 'Eureka'],
   }),
   q({
     questionId: 'MS-DISC-020',

@@ -295,28 +295,48 @@ Combined with lease expiration, changes can take 1–2 minutes to propagate ever
     questionId: 'MS-REG-014',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'A Raft cluster needs a strict majority (N/2 + 1) to commit writes.',
+    hint: 'Each Eureka server registers with its peers and asynchronously replicates registrations/heartbeats.',
     mentalModel:
-      'Raft elects one leader and commits writes only after a majority quorum confirms them, keeping Consul and etcd consistent without split-brain.',
-    question: 'How does **Raft consensus** keep **Consul / etcd** consistent?',
-    answerMarkdown: `A Raft cluster elects a single **leader**. Every write is replicated to followers and committed only once a **majority quorum** (\`floor(N/2) + 1\`) acknowledges it. Because two conflicting majorities cannot exist at the same time, state stays consistent. Use odd cluster sizes (3 or 5) to tolerate 1 or 2 node failures efficiently.`,
-    codeSnippet: `3 nodes -> quorum 2 (survives 1 down)
-5 nodes -> quorum 3 (survives 2 down)`,
-    codeLang: 'text',
-    tags: ['Microservices', 'Service Registry'],
+      'In HA mode, Eureka servers point their defaultZone at each other and replicate registrations and renewals asynchronously—if one peer dies, surviving peers keep serving clients.',
+    question: 'How does a **Eureka Server sync registrations across multiple peers** in High Availability (HA) mode?',
+    answerMarkdown: `Eureka uses **peer-to-peer replication** rather than strict leader-follower consensus. Each Eureka Server lists the other peer URLs in \`defaultZone\`.
+
+When a microservice registers, renews, or deregisters on Node A, Node A forwards that update asynchronously to Node B (and C). Even during a temporary network split, each node keeps serving its cached registry to prioritize availability (AP).`,
+    codeSnippet: `# Eureka Node 1
+eureka:
+  client:
+    register-with-eureka: true
+    fetch-registry: true
+    service-url:
+      defaultZone: http://eureka-2:8761/eureka/`,
+    codeLang: 'yaml',
+    tags: ['Microservices', 'Service Registry', 'Eureka'],
   }),
   q({
     questionId: 'MS-REG-015',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Two isolated halves of a cluster disagreeing on state.',
+    hint: '@EnableEurekaServer turns the app into the registry; clients include the starter-netflix-eureka-client dependency.',
     mentalModel:
-      'Split-brain happens when a network partition separates cluster nodes into groups that cannot communicate. CP registries block minority writes via quorum; AP registries like Eureka allow independent serving until healed.',
-    question: 'What is **Split-Brain** in a clustered Service Registry?',
-    answerMarkdown: `**Split-brain** occurs when a network partition divides a cluster into two sides that cannot talk to each other and might make conflicting updates. CP registries (Consul, etcd) prevent split-brain using majority quorum—only the majority side accepts writes. AP registries (Eureka) stay available on both sides and reconcile once connectivity returns.`,
-    codeSnippet: `// Odd node counts (3, 5) prevent equal 50/50 split ties`,
-    codeLang: 'text',
-    tags: ['Microservices', 'Service Registry'],
+      'A Eureka Server uses @EnableEurekaServer and disables registering with itself in standalone mode; microservices act as Eureka Clients by adding the starter dependency and configuring defaultZone.',
+    question: 'What is the difference between setting up a **Eureka Server** vs registering a **Eureka Client** in Spring Boot?',
+    answerMarkdown: `- **Eureka Server (the registry):** Add \`spring-cloud-starter-netflix-eureka-server\`, annotate the main class with \`@EnableEurekaServer\`, and set \`register-with-eureka: false\` / \`fetch-registry: false\` in single-node mode.
+- **Eureka Client (each microservice):** Add \`spring-cloud-starter-netflix-eureka-client\`, set \`spring.application.name\`, and point \`eureka.client.service-url.defaultZone\` to the registry. Auto-configuration handles registration automatically.`,
+    codeSnippet: `// Server
+@SpringBootApplication
+@EnableEurekaServer
+public class RegistryApp {}
+
+// Client application.yml
+spring:
+  application:
+    name: order-service
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/`,
+    codeLang: 'java',
+    tags: ['Microservices', 'Service Registry', 'Eureka'],
   }),
   q({
     questionId: 'MS-REG-016',
@@ -336,16 +356,21 @@ instances.forEach(i -> log.info("Instance: {}:{}", i.getHost(), i.getPort()));`,
     questionId: 'MS-REG-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Default 5-minute startup wait when Eureka sees an empty registry.',
+    hint: 'Default renewal is 30s and expiration is 90s—shorter timers speed eviction but add heartbeat load.',
     mentalModel:
-      'Eureka defaults to waiting 5 minutes if it boots with an empty registry in peer mode; set wait-time-in-ms-when-sync-empty to 0 only in local dev for quick startup.',
-    question: 'What is **Eureka `waitTimeInMsWhenSyncEmpty`** and why does it annoy devs?',
-    answerMarkdown: `When a Eureka server starts up with no peers synced and an empty registry, it waits **5 minutes** by default before serving normal eviction/sync behavior—slowing down local testing. In dev configs only, set it to \`0\`.`,
+      'lease-renewal-interval-in-seconds sets how often the client sends a heartbeat (default 30s), and lease-expiration-duration-in-seconds sets how long Eureka waits before evicting it (default 90s).',
+    question: 'How do Eureka heartbeat timers (`lease-renewal-interval-in-seconds` and `lease-expiration-duration-in-seconds`) work?',
+    answerMarkdown: `These two properties control how fast Eureka detects dead instances:
+- **\`lease-renewal-interval-in-seconds\` (default \`30\`):** How often the client sends a heartbeat to say "I'm still up."
+- **\`lease-expiration-duration-in-seconds\` (default \`90\`):** How long Eureka waits without a heartbeat before removing the instance.
+
+Lower values detect crashes faster, but increase network chatter and make brief GC pauses more likely to trigger false evictions. Keep expiration roughly **3x** the renewal interval.`,
     codeSnippet: `eureka:
-  server:
-    wait-time-in-ms-when-sync-empty: 0 # dev only`,
+  instance:
+    lease-renewal-interval-in-seconds: 30
+    lease-expiration-duration-in-seconds: 90`,
     codeLang: 'yaml',
-    tags: ['Microservices', 'Service Registry'],
+    tags: ['Microservices', 'Service Registry', 'Eureka'],
   }),
   q({
     questionId: 'MS-REG-018',
@@ -511,13 +536,22 @@ A 3-node cluster tolerates 1 failure (quorum = 2). Adding a 4th node still only 
     questionId: 'MS-REG-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'A 2-node Raft cluster still requires 2 nodes for a majority quorum.',
+    hint: 'Multiple caching layers (server read cache + client 30s refresh) cause stale reads briefly after shutdown.',
     mentalModel:
-      'For 2 nodes, Raft quorum is 2—so losing either node stops all writes. Always run odd cluster sizes such as 3 or 5 nodes.',
-    question: 'Scenario: During a **2-node Consul** cluster outage, 1 node died and the **entire surviving cluster stopped accepting writes**! Why?',
-    answerMarkdown: `In Raft, majority quorum is \`floor(N/2) + 1\`. With **2 nodes**, quorum is \`2\`, so losing even 1 node eliminates quorum and halts writes. Always run **3 nodes** (survives 1 failure) or **5 nodes** (survives 2 failures).`,
-    codeSnippet: `// 2 nodes -> quorum 2 (0 fault tolerance) | 3 nodes -> quorum 2 (1 fault tolerance)`,
-    codeLang: 'text',
+      'Stale entries linger briefly because Eureka caches registrations on the server and each client refreshes every 30s. Fix it with graceful shutdown deregistration, draining sleep, and client retries on connection refused.',
+    question: 'Scenario: You configure `OrderService` to call `PAYMENT-SERVICE` through Eureka, and sometimes calls hit an instance that was **just shut down 10 seconds ago**. Why does this happen and how do you mitigate it?',
+    answerMarkdown: `Eureka is eventually consistent across multiple caches: the server's read-only cache refreshes every 30s, and \`OrderService\` fetches registry updates every 30s. So a recently terminated pod can stay in a client's cache for up to ~30–60 seconds.
+
+**Mitigation:**
+1. Enable **graceful shutdown** so the stopping pod deregisters immediately and finishes in-flight requests.
+2. Add a short **preStop delay** (e.g., 10–15s) before shutting down the port.
+3. Configure safe **retries** (for idempotent calls) on \`ConnectException\` so callers transparently hit another healthy pod.`,
+    codeSnippet: `server:
+  shutdown: graceful
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s`,
+    codeLang: 'yaml',
     tags: ['Microservices', 'Service Registry', 'Scenario'],
   }),
   q({

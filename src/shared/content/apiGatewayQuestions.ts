@@ -614,18 +614,33 @@ Client -> S3 directly (50 MB video upload)`,
     questionId: 'MS-GW-029',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Use the `lb:ws://` URI scheme.',
+    hint: 'Implement a reactive GlobalFilter that generates/forwards X-Correlation-Id and times the chain.',
     mentalModel:
-      'Yes—Spring Cloud Gateway supports WebSockets natively via the lb:ws:// or lb:wss:// URI scheme.',
-    question: 'Scenario: You need to support WebSocket connections (`/ws/**`) for live chat through Spring Cloud Gateway. Does it work?',
-    answerMarkdown: `Yes. Configure the route URI with **\`lb:ws://chat-service\`** (or \`lb:wss://\` over TLS), and Spring Cloud Gateway proxies the WebSocket upgrade automatically.
+      'Implement a Spring Cloud Gateway GlobalFilter that sets X-Correlation-Id if missing, records start time, and logs status and latency inside .then(Mono.fromRunnable(...)) after the downstream response completes.',
+    question: 'Scenario: You want to add **request logging, correlation ID generation, and response timing** to every routed API call in Spring Cloud Gateway. How do you implement it?',
+    answerMarkdown: `Write a single **\`GlobalFilter\`** (implementing \`Ordered\`) so it runs across every route automatically:
+- Before calling \`chain.filter(...)\`: read or generate \`X-Correlation-Id\`, mutate the request header to forward it downstream, and record \`System.nanoTime()\`.
+- Inside \`.then(Mono.fromRunnable(...))\`: log the method, path, HTTP status, correlation ID, and total elapsed milliseconds once the response finishes.
 
-Since WebSockets stay pinned to one pod, add Redis Pub/Sub behind multiple chat pods so messages reach users connected to any instance.`,
-    codeSnippet: `routes:
-  - id: chat-ws
-    uri: lb:ws://chat-service
-    predicates: [Path=/ws/**]`,
-    codeLang: 'yaml',
+Never block inside the filter—keep it fully reactive.`,
+    codeSnippet: `@Component
+public class CorrelationLoggingFilter implements GlobalFilter, Ordered {
+    public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        String id = Optional.ofNullable(exchange.getRequest().getHeaders().getFirst("X-Correlation-Id"))
+                .orElseGet(() -> UUID.randomUUID().toString());
+        long start = System.nanoTime();
+        ServerWebExchange mutated = exchange.mutate()
+                .request(r -> r.header("X-Correlation-Id", id)).build();
+        return chain.filter(mutated).then(Mono.fromRunnable(() -> {
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            log.info("[{}] {} {} -> {} ({}ms)", id, exchange.getRequest().getMethod(),
+                    exchange.getRequest().getURI().getPath(),
+                    exchange.getResponse().getStatusCode(), ms);
+        }));
+    }
+    public int getOrder() { return -1; }
+}`,
+    codeLang: 'java',
     tags: ['Microservices', 'API Gateway', 'Scenario'],
   }),
   q({

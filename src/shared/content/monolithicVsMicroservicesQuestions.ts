@@ -288,19 +288,17 @@ public List<ProductDto> getRecommendations(Long userId) {
     questionId: 'MS-MVM-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Never assume a network call behaves like a local Java method call.',
+    hint: 'Think distributed transactions, network failures, debugging, and ops overhead.',
     mentalModel:
-      'The Fallacies of Distributed Computing warn that networks are unreliable, have real latency, are insecure by default, and change topology constantly—so every remote call needs timeouts, retries, security, and service discovery.',
-    question: 'What are the **Fallacies of Distributed Computing** (the top traps developers forget when leaving a monolith)?',
-    answerMarkdown: `Moving from in-memory calls to network calls introduces failure modes that never happen inside a single JVM. The most important assumptions **not** to make are:
-
-- **The network is reliable:** Packets drop and pods restart mid-request, so plan for timeouts, retries, and circuit breakers.
-- **Latency is zero:** Ten sequential 30 ms HTTP calls add 300 ms right away—batch or parallelize where possible.
-- **Bandwidth is infinite:** Always paginate list endpoints and trim large payloads.
-- **The network is secure:** Authenticate and encrypt internal calls (TLS/mTLS, JWT).
-- **Topology doesn't change:** Pod IPs rotate constantly, so use service discovery instead of hardcoded addresses.`,
-    codeSnippet: `// Remote call baseline:
-// timeout + retry (transient only) + circuit breaker + idempotency + traceId`,
+      'Microservices trade code simplicity for distributed-systems complexity: network latency, partial failures, distributed transactions, harder debugging/tracing, and heavier CI/CD and operations.',
+    question: 'What are the **biggest challenges of running Microservices in production**?',
+    answerMarkdown: `Breaking a monolith into services removes in-process coupling, but introduces hard distributed-systems problems:
+- **Partial failures & latency:** Every remote call can time out or fail, so you need timeouts, retries, and circuit breakers.
+- **No single DB transaction:** Keeping data consistent across services requires Sagas, Outbox events, and eventual consistency.
+- **Debugging & tracing:** A single bug spans multiple logs and services—requiring correlation IDs, centralized logs, and distributed tracing (OpenTelemetry).
+- **Operational overhead:** You now run many CI/CD pipelines, configs, deployments, and dashboards instead of one.`,
+    codeSnippet: `// Core prod checklist for every service:
+// timeouts + circuit breaker + idempotency + structured logs + traceId + health checks`,
     codeLang: 'text',
     tags: ['Microservices', 'Architecture'],
   }),
@@ -383,18 +381,28 @@ traceId=a9f2
     questionId: 'MS-MVM-015',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Small autonomous teams (6–10 people) owning their services end to end.',
+    hint: 'Each piece owns one clear concern: edge routing, instance lookup, and central config.',
     mentalModel:
-      'The Two-Pizza Team rule keeps teams small—around 6 to 10 people—with full end-to-end ownership of their services, including code, database, deployments, and production on-call.',
-    question: 'What is the **Two-Pizza Team** rule for microservices sizing?',
-    answerMarkdown: `Popularized by Amazon, the **Two-Pizza Team** rule says a team should be small enough to be fed by two pizzas—roughly **6 to 10 people**.
+      'The API Gateway handles external routing, auth, and rate limiting; Service Discovery locates dynamic service instances; Config Server externalizes environment settings across all services.',
+    question: 'How do **API Gateway**, **Service Discovery**, and **Config Server** work together in Spring Cloud microservices?',
+    answerMarkdown: `These three infrastructure pieces handle the common wiring across services:
+1. **API Gateway:** Single entry point for clients—handles routing, JWT auth, CORS, and rate limiting.
+2. **Service Discovery (Eureka / CoreDNS):** Tracks live IPs and health so the gateway and services call logical names like \`order-service\`.
+3. **Config Server (Spring Cloud Config / K8s ConfigMap):** Stores externalized YAML properties so you can update settings without rebuilding JARs.
 
-The goal is fast communication and clear end-to-end ownership ("you build it, you run it"): the same team writes the code, owns the database schema, runs CI/CD, and supports production alerts. When teams grow larger or share ownership vaguely, coordination slows and bugs fall through the cracks.`,
-    codeSnippet: `// Communication links grow as n*(n-1)/2:
-//  6 people =  15 paths
-// 20 people = 190 paths`,
-    codeLang: 'text',
-    tags: ['Microservices', 'Architecture'],
+\`\`\`text
+Client -> [API Gateway] --(lookup)--> [Service Discovery]
+                 |                            ^
+                 v                            |
+          [Order Service] <---(config)--- [Config Server]
+\`\`\``,
+    codeSnippet: `spring:
+  application:
+    name: order-service
+  config:
+    import: optional:configserver:http://config-server:8888`,
+    codeLang: 'yaml',
+    tags: ['Microservices', 'Architecture', 'Spring Cloud'],
   }),
   q({
     questionId: 'MS-MVM-016',

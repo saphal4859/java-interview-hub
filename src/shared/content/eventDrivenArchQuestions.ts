@@ -248,32 +248,36 @@ This prevents a producer change from silently breaking downstream consumers or f
   }),
   q({
     questionId: 'MS-EDA-011',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Keep internal domain details separate from stable public events.',
+    hint: 'Internal domain events stay inside one service; integration events are stable public contracts.',
     mentalModel:
-      'Domain events stay internal to one service, while integration events are clean, versioned contracts published onto Kafka for other services—never publish raw JPA entities.',
-    question: 'What is **Event Storming vs Domain Events vs Integration Events**?',
-    answerMarkdown: `- **Domain event:** Internal signal within a single service (may carry internal model details).
-- **Integration event:** Public, versioned contract published to Kafka/EventBridge for **other** services to consume.
-- **Event Storming:** The collaborative workshop used to discover both.
-
-Keep internal JPA entities private and map deliberately to clean integration event DTOs before publishing.`,
-    codeSnippet: `// Publish: OrderPlacedV1 record
-// Avoid:   serializing @Entity Order directly to Kafka`,
-    codeLang: 'text',
+      'Domain events coordinate logic inside a single microservice, while integration events are clean, versioned DTO contracts published onto Kafka or RabbitMQ for other services to consume.',
+    question: 'What is the difference between a **Domain Event** and an **Integration Event**?',
+    answerMarkdown: `Separating these two keeps internal refactors from breaking other teams:
+- **Domain Event:** Used internally inside one service (e.g., via Spring's \`ApplicationEventPublisher\`). It can change freely as internal code evolves.
+- **Integration Event:** Published externally to Kafka/RabbitMQ for **other** microservices. Treat it as a stable, versioned API contract—never serialize internal JPA entities straight onto a topic.`,
+    codeSnippet: `// Internal:  applicationEventPublisher.publishEvent(new OrderCreatedDomainEvent(...))
+// External:  kafkaTemplate.send("orders.v1", id, new OrderPlacedV1(...))`,
+    codeLang: 'java',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
   q({
     questionId: 'MS-EDA-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Too many undocumented choreographed hops make flows impossible to follow.',
+    hint: 'Think debugging, eventual consistency, duplicates, ordering, and error handling.',
     mentalModel:
-      'Pinball architecture happens when complex multi-step business flows are spread across undocumented choreographed events. Use orchestration for complex workflows and document events with AsyncAPI.',
-    question: 'What is the **Pinball Architecture** (uncontrolled choreography) anti-pattern?',
-    answerMarkdown: `When 10–15 services bounce events across topics without central oversight, nobody can easily tell what happens after a single user action—debugging means grepping across a dozen repositories. Use **choreography** for simple fan-outs, switch to an **orchestrator** for multi-step business processes, and document event contracts using AsyncAPI.`,
-    codeSnippet: `// Simple fan-out -> Choreography | Complex workflow -> Orchestration`,
+      'EDA trades tight coupling for operational complexity: harder end-to-end debugging, eventual consistency, duplicate/out-of-order deliveries, schema evolution risk, and dead-letter handling.',
+    question: 'What are the **main challenges and pitfalls** of Event-Driven Architecture?',
+    answerMarkdown: `Before turning every REST call into a Kafka event, account for these real production costs:
+- **Harder tracing & debugging:** A single user flow jumps across async topics—distributed tracing (\`traceId\`) is mandatory.
+- **Eventual consistency:** UIs and downstream services briefly see stale state.
+- **Duplicate & out-of-order events:** Consumers must be idempotent and key partitions properly.
+- **Dual-write risk:** Writing to DB and publishing to Kafka separately needs the Outbox pattern.
+- **Schema drift & poison messages:** Requires Schema Registry compatibility checks and Dead Letter Queues (DLQs).`,
+    codeSnippet: `// Reliable EDA checklist:
+// Outbox + Idempotent Consumer + Partition Key + DLQ + Trace Context`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture'],
   }),
@@ -321,14 +325,25 @@ After:  [k2:v1] [k1:v3]`,
     questionId: 'MS-EDA-016',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'A message with the key and a null value removes the key during compaction.',
+    hint: 'Save the business row and an outbox row in the same local DB transaction, then relay to Kafka asynchronously.',
     mentalModel:
-      'A Kafka tombstone is a record with a non-null key and null value, telling log compaction to delete previous entries for that key.',
-    question: 'What is **Tombstone Event** in Kafka log compaction?',
-    answerMarkdown: `In a compacted topic, sending a record with the **target key and a \`null\` value** acts as a delete marker (tombstone). Consumers see that the entity was deleted, and Kafka eventually removes all earlier records for that key during compaction.`,
-    codeSnippet: `kafkaTemplate.send("users-compact", userId.toString(), null); // tombstone`,
+      'The Transactional Outbox pattern eliminates dual-write failures by inserting the event into an outbox table inside the same local DB transaction as the business update, while a relay or Debezium publishes it reliably to Kafka.',
+    question: 'What is the **Transactional Outbox Pattern**, and how does it guarantee reliable event publishing?',
+    answerMarkdown: `Calling \`orderRepo.save(order)\` and \`kafkaTemplate.send(...)\` separately is unsafe—if the app crashes or Kafka fails between the two, the database and downstream services fall out of sync.
+
+The **Transactional Outbox pattern** solves this in two steps:
+1. Inside **one local DB transaction**, insert both the \`orders\` row and an \`outbox_events\` row.
+2. A background **poller** (or **Debezium CDC**) reads unpublished rows, publishes them to Kafka, and marks them sent.
+
+Because delivery is at-least-once, consumers still need to be **idempotent**.`,
+    codeSnippet: `@Transactional
+public Order placeOrder(OrderCmd cmd) {
+    Order order = orderRepo.save(new Order(cmd));
+    outboxRepo.save(OutboxEvent.pending("OrderPlaced", order.getId(), toJson(order)));
+    return order; // both commit together or roll back together
+}`,
     codeLang: 'java',
-    tags: ['Microservices', 'Event-Driven Architecture'],
+    tags: ['Microservices', 'Event-Driven Architecture', 'Outbox'],
   }),
   q({
     questionId: 'MS-EDA-017',
@@ -361,36 +376,43 @@ if (Objects.equals(existing.getEmail(), event.email())) return;`,
   }),
   q({
     questionId: 'MS-EDA-019',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Think of OpenAPI/Swagger, designed for topics and messages.',
+    hint: 'Different group IDs each get a copy of every event; instances in the same group split partitions for scale.',
     mentalModel:
-      'AsyncAPI is a machine-readable YAML specification for documenting Kafka/RabbitMQ topics, event schemas, producers, and consumers—solving discoverability in EDA.',
-    question: 'What is **AsyncAPI** in Event-Driven Architecture?',
-    answerMarkdown: `**AsyncAPI** plays the same role for events and message brokers that **OpenAPI (Swagger)** plays for REST APIs. It documents topic names, message schemas, producers, and consumers in a standard spec so teams can discover and evolve event contracts clearly.`,
-    codeSnippet: `// REST APIs -> OpenAPI | Event-driven APIs -> AsyncAPI`,
+      'Consumer groups give you both pub/sub fan-out and horizontal scaling: separate services use different group IDs so each gets every event, while replicas of the same service share one group ID to split partitions.',
+    question: 'How do **consumer groups** let multiple microservices process the same event independently (and scale horizontally)?',
+    answerMarkdown: `Kafka consumer groups handle two jobs at once:
+- **Broadcast across services (different \`groupId\`s):** \`email-group\`, \`analytics-group\`, and \`inventory-group\` each maintain their own offset and receive every \`OrderPlaced\` event independently.
+- **Scale within one service (same \`groupId\`):** Running 3 instances of \`inventory-service\` with \`inventory-group\` splits the topic's partitions across them so each message is processed once per service.
+
+Keep consumer count **<= partition count**—extra instances sit idle.`,
+    codeSnippet: `orders topic (6 partitions)
+  ├── group: email-service     (2 pods -> 3 partitions each)
+  └── group: analytics-service (1 pod  -> all 6 partitions)`,
     codeLang: 'text',
-    tags: ['Microservices', 'Event-Driven Architecture'],
+    tags: ['Microservices', 'Event-Driven Architecture', 'Kafka'],
   }),
   q({
     questionId: 'MS-EDA-020',
     difficulty: 'EASY',
     questionType: 'SINGLE_CHOICE',
-    hint: 'Destroy the per-user key instead of trying to edit immutable Kafka segments.',
+    hint: 'Save the event in the same database transaction as the entity before publishing asynchronously.',
     mentalModel:
-      'Crypto-shredding encrypts personal data per user and deletes that user’s key upon deletion request, keeping immutable logs intact while rendering PII unreadable.',
-    question: 'Which technique lets you satisfy GDPR "Right to Be Forgotten" inside immutable event logs without rewriting history?',
+      'The Transactional Outbox pattern ensures the database update and event record commit atomically together, eliminating dual-write inconsistencies.',
+    question: 'Which pattern solves the **dual-write problem** between committing to a local database and publishing an event to Kafka?',
     options: [
-      { id: 'A', text: 'Run SQL DELETE on Kafka topics' },
-      { id: 'B', text: 'Crypto-Shredding (encrypt PII with a per-user key and delete the key)' },
-      { id: 'C', text: 'Disable consumer groups' },
-      { id: 'D', text: 'Switch from JSON to XML' },
+      { id: 'A', text: 'API Gateway Aggregation' },
+      { id: 'B', text: 'Transactional Outbox Pattern' },
+      { id: 'C', text: 'Circuit Breaker Pattern' },
+      { id: 'D', text: 'Sticky Sessions' },
     ],
     correctAnswers: ['B'],
-    answerMarkdown: `**Correct answer: B — Crypto-Shredding.**
+    answerMarkdown: `**Correct answer: B — Transactional Outbox Pattern.**
 
-Deleting the user's unique encryption key immediately makes all historical PII unreadable without mutating immutable event logs.`,
-    codeSnippet: `// Key deleted -> historical encrypted PII can never be decrypted again`,
+Writing the business entity and an outbox event row in the same local DB transaction guarantees both commit or roll back together. A relay (or Debezium CDC) then reliably publishes the event to Kafka.`,
+    codeSnippet: `// 1. Single DB TX: INSERT orders + INSERT outbox_events
+// 2. Relay/Debezium -> publish to Kafka`,
     codeLang: 'text',
     tags: ['Microservices', 'Event-Driven Architecture', 'MCQ'],
   }),

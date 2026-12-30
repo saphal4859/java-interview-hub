@@ -304,17 +304,34 @@ Solve it with either an **L7 proxy** (Envoy, Istio, Linkerd) that balances per R
   }),
   q({
     questionId: 'MS-RG-015',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Map HTTP paths onto `.proto` RPCs via Envoy transcoding.',
+    hint: 'Define strongly typed messages with numbered fields and a service block with RPC methods.',
     mentalModel:
-      'Annotating .proto methods with google.api.http lets Envoy JSON Transcoder or gRPC-Gateway serve REST/JSON publicly while keeping gRPC internally from one service definition.',
-    question: 'How does **gRPC-Gateway / Transcoding** let you write a service once and expose BOTH gRPC AND REST?',
-    answerMarkdown: `By adding \`google.api.http\` annotations (like \`get: "/v1/orders/{id}"\`) to your \`.proto\` definitions, a proxy such as **Envoy JSON Transcoder** or **gRPC-Gateway** automatically translates external REST/JSON calls into internal binary gRPC RPCs—avoiding duplicate controllers.`,
-    codeSnippet: `// External: GET /v1/orders/42 (JSON)
-// Proxy transcodes -> OrderService.GetOrder(id=42) (gRPC)`,
+      'A .proto file is the single source of truth defining message schemas (with unique field numbers) and service RPC methods; protoc generates matching client stubs and server base classes in any language.',
+    question: 'How does a gRPC **`.proto` contract** work (messages, field numbers, and `service` RPCs)?',
+    answerMarkdown: `In gRPC, you write the API contract first in a \`.proto\` file. It defines:
+- **\`message\` types:** Structured payloads where every field has a type and a unique numeric tag (used on the wire instead of JSON key names).
+- **\`service\` block:** RPC method signatures specifying request and response message types.
+
+The \`protoc\` compiler turns that single file into strongly typed Java/Go/Python client stubs and server classes.`,
+    codeSnippet: `syntax = "proto3";
+package pricing.v1;
+
+service PricingService {
+  rpc GetQuote (QuoteRequest) returns (QuoteResponse);
+}
+
+message QuoteRequest {
+  string sku = 1;
+  int32 quantity = 2;
+}
+
+message QuoteResponse {
+  int64 price_cents = 1;
+}`,
     codeLang: 'text',
-    tags: ['Microservices', 'REST', 'gRPC'],
+    tags: ['Microservices', 'REST', 'gRPC', 'Foundation'],
   }),
   q({
     questionId: 'MS-RG-016',
@@ -333,30 +350,41 @@ Solve it with either an **L7 proxy** (Envoy, Istio, Linkerd) that balances per R
     questionId: 'MS-RG-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Periodic pings stop firewalls and load balancers from dropping idle HTTP/2 sockets.',
+    hint: 'Use TLS/mTLS at the transport layer and pass JWT tokens in gRPC Metadata headers via interceptors.',
     mentalModel:
-      'Cloud load balancers and firewalls silently close idle TCP connections. Configuring gRPC HTTP/2 keepalive pings keeps healthy connections open and detects dead peers faster.',
-    question: 'What is **Keepalive** in gRPC, and why is it important behind cloud load balancers?',
-    answerMarkdown: `Load balancers and NAT gateways silently drop idle TCP connections after a minute or two. Configuring **HTTP/2 keepalive pings** sends tiny periodic frames on long-lived gRPC channels so firewalls leave healthy connections open and broken peers are noticed promptly.`,
-    codeSnippet: `ManagedChannel channel = ManagedChannelBuilder.forTarget("inventory:9090")
-    .keepAliveTime(30, TimeUnit.SECONDS)
-    .keepAliveTimeout(10, TimeUnit.SECONDS)
-    .build();`,
+      'Encrypt gRPC channels with TLS or mTLS, and pass JWT bearer tokens inside gRPC Metadata headers—validated centrally with a ServerInterceptor just like a Spring Security filter.',
+    question: 'How do you handle **authentication and security (TLS / mTLS / JWT)** in gRPC?',
+    answerMarkdown: `gRPC runs over HTTP/2, so security maps directly to familiar web patterns:
+- **Transport security:** Use **TLS** (or **mTLS** inside Kubernetes/service mesh) to encrypt traffic and verify service identity.
+- **Per-call auth:** Attach a JWT in gRPC **Metadata** (the equivalent of HTTP headers), e.g., \`authorization: Bearer <token>\`.
+- **Validation:** Read and verify the token once inside a **\`ServerInterceptor\`** rather than inside every RPC method.`,
+    codeSnippet: `// Client attaches JWT in Metadata; server verifies in ServerInterceptor
+Metadata headers = new Metadata();
+headers.put(Metadata.Key.of("authorization", ASCII_STRING_MARSHALLER), "Bearer " + jwt);`,
     codeLang: 'java',
-    tags: ['Microservices', 'REST', 'gRPC'],
+    tags: ['Microservices', 'REST', 'gRPC', 'Security'],
   }),
   q({
     questionId: 'MS-RG-018',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Default limit is 4 MB—stream chunks or use S3 for large files.',
+    hint: 'Fast binary payloads + streaming + strict contracts vs browser support, readability, and CDN caching.',
     mentalModel:
-      'gRPC enforces a 4 MB default max message size to protect memory. For large files, use client/server streaming in small chunks or store the file in S3 and pass its URL.',
-    question: 'What is the default **maximum message size** in gRPC, and how do you handle large files?',
-    answerMarkdown: `gRPC limits inbound messages to **4 MB** by default so a single payload cannot exhaust memory. For large exports or media uploads, split data into small chunks (e.g., 64–256 KB) using **streaming RPCs**, or upload directly to object storage (S3) and pass only the URL in the RPC.`,
-    codeSnippet: `// Prefer streaming or S3 pointers instead of raising max message size to hundreds of MB`,
+      'gRPC wins on speed, compact Protobuf payloads, strict typed contracts, and streaming for internal calls; REST wins on browser support, human readability, tooling, and HTTP caching for public APIs.',
+    question: 'What are the main **advantages and disadvantages of gRPC** compared to REST?',
+    answerMarkdown: `**Advantages of gRPC:**
+- Much smaller, faster binary payloads (Protobuf) and HTTP/2 multiplexing over one connection.
+- Strict schema contracts and generated client/server code across languages.
+- Native unary, client, server, and bidirectional streaming plus built-in deadlines.
+
+**Disadvantages of gRPC:**
+- Not natively supported by browsers (needs gRPC-Web or a proxy).
+- Binary payloads are harder to inspect/debug than plain JSON.
+- No built-in CDN/HTTP caching like \`GET\` + \`ETag\`, and L7 load balancing is required because of persistent HTTP/2 connections.`,
+    codeSnippet: `// Internal high-throughput / polyglot / streaming -> gRPC
+// Public / browser / partner / cacheable API     -> REST`,
     codeLang: 'text',
-    tags: ['Microservices', 'REST', 'gRPC'],
+    tags: ['Microservices', 'REST', 'gRPC', 'Foundation'],
   }),
   q({
     questionId: 'MS-RG-019',
@@ -473,12 +501,16 @@ Add **\`buf breaking\`** to CI to block incompatible \`.proto\` changes automati
     questionId: 'MS-RG-026',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Enable HTTP/2 keepalive pings so idle sockets stay alive.',
+    hint: 'Use REST at the public edge for browser/mobile friendliness, and gRPC on the hot internal hop.',
     mentalModel:
-      'The firewall dropped idle HTTP/2 TCP connections. Configure gRPC keepalive pings (for example, every 30s) on the channel.',
-    question: 'Scenario: You deployed a gRPC service behind an enterprise firewall, and connections work for 2 minutes then randomly fail with `UNAVAILABLE`. Why?',
-    answerMarkdown: `Many firewalls and NAT devices silently kill idle TCP connections after a couple of minutes. Enable gRPC **keepalive pings** (e.g., every 30 seconds) so healthy long-lived HTTP/2 connections stay active and broken connections are detected quickly.`,
-    codeSnippet: `// keepAliveTime(30, SECONDS) prevents silent firewall disconnects`,
+      'Expose REST/JSON externally for browsers, mobile apps, and CDN caching, and use gRPC internally between OrderService and PricingService for low latency and high throughput.',
+    question: 'Scenario: You have an internal `OrderService -> PricingService` call made **20,000 times/sec** with strict latency SLAs, plus a **public mobile app API**. Which protocol do you use for each and why?',
+    answerMarkdown: `Use **both—each where it fits best**:
+- **Public mobile app API -> REST/JSON:** Easy for clients, works everywhere (proxies, CDNs, debugging tools), and supports standard HTTP caching and versioning.
+- **Internal \`OrderService -> PricingService\` -> gRPC:** Compact binary Protobuf payloads, HTTP/2 multiplexing, generated stubs, and strict deadlines cut CPU and tail latency at 20k RPS.
+
+Just make sure you configure **L7 load balancing** (or client-side round-robin) for gRPC so traffic spreads across all pods.`,
+    codeSnippet: `Mobile App --(REST/JSON)--> API Gateway --> OrderService --(gRPC)--> PricingService`,
     codeLang: 'text',
     tags: ['Microservices', 'REST', 'gRPC', 'Scenario'],
   }),
@@ -528,13 +560,15 @@ package orders.v2; // new clients`,
     questionId: 'MS-RG-030',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Add the `optional` keyword in Proto3 to track explicit field presence.',
+    hint: 'Server streaming sends updates continuously over one open HTTP/2 call instead of repeated HTTP requests.',
     mentalModel:
-      'Declare the field as optional int32 discount = 5; in Proto3 so generated code includes a hasDiscount() check to distinguish unset from explicit 0.',
-    question: 'Scenario: In Protobuf 3, you can\'t tell whether an `int32 discount = 5;` was **not sent** or **explicitly set to `0`**. How do you fix it?',
-    answerMarkdown: `Proto3 scalar fields default to \`0\` when omitted. Add the **\`optional\`** keyword (\`optional int32 discount = 5;\`) so Protobuf tracks field presence and generates a \`hasDiscount()\` method in Java.`,
-    codeSnippet: `message PriceQuote {
-  optional int32 discount = 5; // generates req.hasDiscount()
+      'With gRPC server streaming, the client sends one request and receives a continuous stream of messages over a single HTTP/2 connection—eliminating wasted polling overhead and cutting update delay.',
+    question: 'Scenario: A microservice uses **gRPC server streaming** for live stock prices to connected clients. How does that differ from polling over REST?',
+    answerMarkdown: `With **REST polling**, the client sends a full HTTP request every second (headers, TLS/routing, empty responses when nothing changed)—wasting bandwidth and adding latency between polls.
+
+With **gRPC server streaming**, the client sends one request and the server pushes each price tick immediately down the same open HTTP/2 stream using compact binary frames.`,
+    codeSnippet: `service PriceService {
+  rpc StreamPrices (PriceSubRequest) returns (stream PriceTick);
 }`,
     codeLang: 'text',
     tags: ['Microservices', 'REST', 'gRPC', 'Scenario'],

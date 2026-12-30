@@ -183,18 +183,25 @@ Retry-After: 5`,
   }),
   q({
     questionId: 'MS-RTY-007',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Limit retries as a percentage of active traffic rather than per request forever.',
+    hint: 'maxAttempts counts the very first call too, not just extra retries.',
     mentalModel:
-      'A retry budget caps total retries (for example at 10–20% of normal traffic) so isolated blips succeed while major outages stop generating retry storms.',
-    question: 'What is a **Retry Budget** (used by Google / Envoy / Finagle)?',
-    answerMarkdown: `Per-request retry counts cannot tell the difference between a 1% blip and a 90% outage. A **retry budget** tracks retries globally as a ratio of active traffic—for example, allowing retries only while they stay below **10–20% of requests**.
+      'In Resilience4j, maxAttempts includes the initial call—so maxAttempts: 3 means 1 original call plus 2 retries, with waitDuration controlling the pause between attempts.',
+    question: 'What is the difference between `maxAttempts` and `waitDuration` in Resilience4j Retry (common off-by-one mistake)?',
+    answerMarkdown: `A frequent gotcha in Spring Boot interviews and production configs:
+- **\`maxAttempts: 3\`** means **1 initial call + 2 retries** (3 total attempts)—*not* 1 call + 3 retries!
+- **\`waitDuration: 500ms\`** is the delay before retrying (or the base delay when exponential backoff is enabled).
 
-When a severe outage hits and failure rates surge, the budget runs out and stops piling extra load onto the failing service.`,
-    codeSnippet: `// Example Envoy rule: allow retries up to 20% of active requests`,
-    codeLang: 'text',
-    tags: ['Microservices', 'Retry Pattern'],
+If you want 3 retries after the first failure, set \`maxAttempts: 4\`.`,
+    codeSnippet: `resilience4j:
+  retry:
+    instances:
+      inventoryClient:
+        maxAttempts: 3      # 1 initial call + 2 retries
+        waitDuration: 500ms`,
+    codeLang: 'yaml',
+    tags: ['Microservices', 'Retry Pattern', 'Resilience4j'],
   }),
   q({
     questionId: 'MS-RTY-008',
@@ -241,19 +248,30 @@ Never block an HTTP request thread for minutes waiting on a slow dependency.`,
   }),
   q({
     questionId: 'MS-RTY-010',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Send a backup read if the first pod is unusually slow, and take whichever answers first.',
+    hint: 'Match the fallback name, return type, exact parameters, plus a trailing Throwable.',
     mentalModel:
-      'Hedged requests fire a second idempotent read when the first exceeds p95 latency, cutting tail latency (p99) dramatically when capped to a tiny percentage of traffic.',
-    question: 'What is **Hedged Requests** (tail-latency retry)?',
-    answerMarkdown: `Instead of waiting for a timeout, **hedged requests** send a duplicate request after a short delay (e.g., p95 latency like 50ms) to a different replica and use whichever finishes first—canceling the slower one if possible.
+      'Annotate the client method with @Retry(name = "...", fallbackMethod = "...") and provide a fallback method in the same class with the same return type, arguments, and a trailing Throwable parameter.',
+    question: 'How do you configure **`@Retry` with a `fallbackMethod`** in Spring Boot Resilience4j?',
+    answerMarkdown: `Annotate the remote call method in a separate Spring bean (to avoid self-invocation) with \`@Retry\`, and define a matching fallback method in the same class. Resilience4j invokes the fallback only after all attempts fail or an ignored exception is thrown.
 
-Only use hedging for **idempotent read-only requests** and cap hedged traffic (e.g., under 5% extra load) so you do not overload the cluster during real slowdowns.`,
-    codeSnippet: `// First GET still pending after 50ms -> send backup GET to another pod
-// Return whichever responds first`,
-    codeLang: 'text',
-    tags: ['Microservices', 'Retry Pattern'],
+Remember: the fallback must have the **same return type**, **same arguments**, and a trailing \`Throwable\` (or specific exception) parameter.`,
+    codeSnippet: `@Service
+public class PricingClient {
+    @Retry(name = "pricingService", fallbackMethod = "defaultPrice")
+    public BigDecimal fetchPrice(String sku) {
+        return restClient.get().uri("/prices/{sku}", sku)
+                .retrieve().body(BigDecimal.class);
+    }
+
+    public BigDecimal defaultPrice(String sku, Throwable ex) {
+        log.warn("Pricing fallback for {} after retries: {}", sku, ex.getMessage());
+        return cachedPrice(sku);
+    }
+}`,
+    codeLang: 'java',
+    tags: ['Microservices', 'Retry Pattern', 'Resilience4j'],
   }),
   q({
     questionId: 'MS-RTY-011',
@@ -293,19 +311,22 @@ Budget total worst-case retry duration slightly under the caller's deadline.`,
     questionId: 'MS-RTY-013',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Retry based on the returned value when no exception was thrown.',
+    hint: 'Resilience4j bundles retry with circuit breaker/bulkhead and Micrometer; Spring Retry is standalone and annotation-focused.',
     mentalModel:
-      'retryOnResult lets Resilience4j retry normal return values—such as an HTTP 503 response object or a PENDING payload—without requiring an exception.',
-    question: 'What is `retryOnResult` in Resilience4j?',
-    answerMarkdown: `Not every failure throws a Java exception. HTTP clients like \`ResponseEntity\` or SDK wrappers often return normally with a status code (\`503\`) or a body like \`{ "status": "PENDING" }\`.
+      'Both provide declarative retries with backoff. Prefer Resilience4j in Spring Boot 3+ microservices when you already use CircuitBreaker, Bulkhead, or RateLimiter together; Spring Retry works well for simple standalone retry logic like DB retries.',
+    question: 'What is the difference between **Resilience4j `@Retry`** and **Spring Retry (`@Retryable` / `@Recover`)**?',
+    answerMarkdown: `Both handle declarative retries and exponential backoff, so the choice comes down to scope:
+- **Resilience4j \`@Retry\`:** Best default for microservices—pairs cleanly with \`@CircuitBreaker\`, \`@Bulkhead\`, \`@RateLimiter\`, YAML config per instance, and built-in Micrometer metrics.
+- **Spring Retry (\`@Retryable\` / \`@Recover\`):** Simple, lightweight, and handy when you only need standalone retry logic (e.g., retrying a flaky local job or DB deadlock) without the rest of the resilience stack.`,
+    codeSnippet: `// Spring Retry style:
+@Retryable(retryFor = TransientDataAccessException.class,
+           maxAttempts = 3, backoff = @Backoff(delay = 200, multiplier = 2))
+public void updateRecord(...) { ... }
 
-\`retryOnResult\` takes a predicate that inspects the returned value and triggers a retry whenever it matches.`,
-    codeSnippet: `RetryConfig.<Response>custom()
-    .maxAttempts(3)
-    .retryOnResult(res -> res.status() == 503)
-    .build();`,
+@Recover
+public void recover(TransientDataAccessException ex, ...) { ... }`,
     codeLang: 'java',
-    tags: ['Microservices', 'Retry Pattern'],
+    tags: ['Microservices', 'Retry Pattern', 'Resilience4j'],
   }),
   q({
     questionId: 'MS-RTY-014',
@@ -381,19 +402,21 @@ Alert when the retry ratio rises above a baseline threshold (e.g., > 5% over 5 m
   }),
   q({
     questionId: 'MS-RTY-018',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Full jitter picks anywhere from 0 to cap; equal jitter keeps a half-delay floor.',
+    hint: 'Retry temporary infrastructure issues; fail fast on client mistakes and open circuits.',
     mentalModel:
-      'Full jitter randomizes between 0 and the exponential cap to minimize total collision load; equal jitter guarantees at least half the backoff delay before retrying.',
-    question: 'What is **Full Jitter** vs **Equal Jitter** in AWS backoff recommendations?',
-    answerMarkdown: `Given \`cap = min(maxDelay, base * 2^attempt)\`, two common jitter formulas balance spread and delay floor:
-- **Full Jitter:** \`random(0, cap)\` — maximizes spread and produced the lowest total server load in AWS benchmarks.
-- **Equal Jitter:** \`cap/2 + random(0, cap/2)\` — keeps a guaranteed minimum wait so retries never fire immediately back-to-back.`,
-    codeSnippet: `// Full jitter:  random(0, cap)
-// Equal jitter: cap / 2 + random(0, cap / 2)`,
+      'Retry transient failures like 502/503/504, 429 (honoring Retry-After), connect timeouts, and DB deadlocks; never retry 400/401/403/404/422, validation errors, or CallNotPermittedException.',
+    question: 'Which **HTTP status codes and exceptions** should you retry — and which should you **NEVER** retry?',
+    answerMarkdown: `Retry only when trying again actually has a reasonable chance of succeeding:
+- **Safe to retry (transient):** \`429 Too Many Requests\` (respect \`Retry-After\`), \`502 Bad Gateway\`, \`503 Service Unavailable\`, \`504 Gateway Timeout\`, \`ConnectTimeoutException\`, transient DB deadlocks/optimistic-lock conflicts.
+- **Never retry (permanent/unsafe):** \`400 Bad Request\`, \`401 Unauthorized\`, \`403 Forbidden\`, \`404 Not Found\`, \`422 Unprocessable Entity\`, \`IllegalArgumentException\`, and \`CallNotPermittedException\` (circuit is already OPEN).
+
+Also remember: only retry \`POST\` writes when protected by an \`Idempotency-Key\`.`,
+    codeSnippet: `// Retry:  429, 502, 503, 504, ConnectTimeout, DB deadlock
+// Skip:   400, 401, 403, 404, 422, CallNotPermittedException`,
     codeLang: 'text',
-    tags: ['Microservices', 'Retry Pattern'],
+    tags: ['Microservices', 'Retry Pattern', 'Foundation'],
   }),
   q({
     questionId: 'MS-RTY-019',
@@ -574,18 +597,22 @@ Always alert on elevated retry rates (e.g., > 5% over 5 minutes) alongside error
   }),
   q({
     questionId: 'MS-RTY-030',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Fire a backup read to another pod if the first read stalls past p95.',
+    hint: 'Resilience4j counts the very first attempt inside maxAttempts.',
     mentalModel:
-      'Use hedged requests for this read-only endpoint: send a second request after ~50ms if the first is slow, return whichever responds first, and cap hedged traffic under 5%.',
-    question: 'Scenario: A `GET /products/featured` endpoint calls a healthy-but-sometimes-slow service (p50 = 15ms, p99 = 800ms). How can retries safely slash p99 latency?',
-    answerMarkdown: `Because \`GET /products/featured\` is **read-only and idempotent**, use **hedged requests**:
-- Wait ~50ms (just above typical latency).
-- If the first request has not finished, send a duplicate read to another healthy pod and take whichever responds first.
-- Enforce a tight cap (e.g., max 5% extra hedged traffic) so real outages do not trigger extra load.`,
-    codeSnippet: `// Hedged GET after 50ms -> turns occasional 800ms p99 spikes into ~30-60ms`,
-    codeLang: 'text',
+      'maxAttempts: 3 means 3 total executions—1 initial call plus 2 retries. To get 3 retries after the initial failure, configure maxAttempts: 4.',
+    question: 'Scenario: You configure `maxAttempts: 3` in Resilience4j `@Retry` on a failing call, and your team is surprised it only **retried twice** after the initial call! Why?',
+    answerMarkdown: `In Resilience4j, \`maxAttempts\` counts the **total** number of calls including the first attempt—not the number of retries.
+
+- Attempt 1: initial call (fails)
+- Attempt 2: retry #1 (fails)
+- Attempt 3: retry #2 (fails -> fallback invoked)
+
+Set \`maxAttempts: 4\` if you want 1 initial call plus 3 retries.`,
+    codeSnippet: `maxAttempts: 3  # = 1 initial call + 2 retries
+maxAttempts: 4  # = 1 initial call + 3 retries`,
+    codeLang: 'yaml',
     tags: ['Microservices', 'Retry Pattern', 'Scenario'],
   }),
 ];

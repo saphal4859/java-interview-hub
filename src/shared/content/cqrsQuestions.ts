@@ -317,14 +317,21 @@ List<OrderCardDto> findCardsByUser(@Param("uid") Long uid);`,
   }),
   q({
     questionId: 'MS-CQRS-017',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Only project non-sensitive fields meant for readers.',
+    hint: 'Skip full CQRS when standard CRUD, indexes, and a read replica already meet your needs.',
     mentalModel:
-      'CQRS improves security by storing only safe, reader-appropriate fields in read projections, keeping secrets and sensitive PII out of public indexes.',
-    question: 'How does **CQRS** improve **security & access control**?',
-    answerMarkdown: `Because the query model is separate from the write model, you can deliberately exclude sensitive fields (password hashes, internal fraud scores, payment tokens) from read tables and search indexes—shrinking the exposure if a read store is queried broadly.`,
-    codeSnippet: `// Keep sensitive PII/secrets strictly out of Elasticsearch read models`,
+      'Avoid CQRS for simple CRUD apps, low-traffic internal tools, or flows that require strict immediate consistency everywhere—start with normal SQL indexes and DTO projections first.',
+    question: 'When should you **NOT** use CQRS?',
+    answerMarkdown: `CQRS adds moving parts—separate models, event pipelines, eventual consistency, and projection monitoring. Skip full two-database CQRS when:
+- **Simple CRUD apps** where read and write shapes look nearly identical.
+- **Low/moderate traffic** where a single Postgres database (with proper indexes or a read replica) handles load easily.
+- **Immediate consistency required** on every screen without tolerating sync lag.
+- **Small team / MVP** where velocity matters more than extreme read/write scaling.
+
+You can still use lightweight DTO projections for reads without introducing Kafka and a second database.`,
+    codeSnippet: `// Start simple: SQL indexes + DTO projections + read replica
+// Upgrade to full CQRS only when read/write scale or shapes diverge sharply`,
     codeLang: 'text',
     tags: ['Microservices', 'CQRS'],
   }),

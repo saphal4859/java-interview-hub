@@ -330,12 +330,17 @@ A **Schema Registry** checks changes automatically—typically enforcing **backw
     questionId: 'MS-SA-017',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Show honest processing states instead of pretending an async action already finished.',
+    hint: 'Match the transport to whether the caller needs an immediate answer, raw speed, or decoupled fan-out.',
     mentalModel:
-      'Design clear intermediate UI states such as PENDING and CONFIRMED, updating the user via polling, SSE, or email once asynchronous processing completes.',
-    question: 'What is **Eventual Consistency** impact on UX when switching a flow from Sync to Async?',
-    answerMarkdown: `When an API returns \`202 Accepted\`, the action has been queued—not completed. Instead of displaying "Order Confirmed" prematurely, show an honest state like **"Processing..."** and update the screen via polling, SSE, or a follow-up email/push notification once the consumer finishes.`,
-    codeSnippet: `// Honest UX states: PENDING -> CONFIRMED (or FAILED with clear retry option)`,
+      'Pick REST for external/simple request-response APIs, gRPC for high-throughput low-latency internal calls, and a message broker (Kafka/RabbitMQ) when decoupling producers from slow or multiple consumers.',
+    question: 'How do you choose between **REST**, **gRPC**, and a **message broker (Kafka/RabbitMQ)** for a microservice interaction?',
+    answerMarkdown: `Use a simple decision rule:
+- **REST (HTTP/JSON):** The caller needs an immediate answer, payloads are modest, or external/browser clients consume the API.
+- **gRPC (HTTP/2 + Protobuf):** Internal service-to-service calls with high RPS, strict latency SLAs, streaming, or polyglot teams.
+- **Message Broker (Kafka / RabbitMQ / SQS):** The work can happen in the background, multiple consumers need the same event, or you want to buffer traffic spikes and survive temporary consumer downtime.`,
+    codeSnippet: `// Needs instant reply + public/simple -> REST
+// Needs instant reply + ultra-fast    -> gRPC
+// Background work / fan-out / spikes  -> Kafka or RabbitMQ`,
     codeLang: 'text',
     tags: ['Microservices', 'Sync vs Async'],
   }),

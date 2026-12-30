@@ -350,18 +350,28 @@ Separate instances let healthy dependencies keep working normally during partial
   }),
   q({
     questionId: 'MS-CB-016',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Flips OPEN to HALF_OPEN on a background timer even without incoming requests.',
+    hint: 'One stops failing calls, one isolates resources, one caps throughput, and one caps wait duration.',
     mentalModel:
-      'automaticTransitionFromOpenToHalfOpenEnabled uses a scheduler thread to move an OPEN breaker to HALF_OPEN as soon as waitDurationInOpenState elapses, without waiting for the next request.',
-    question: 'What is `automaticTransitionFromOpenToHalfOpenEnabled`?',
-    answerMarkdown: `By default, a Circuit Breaker only checks whether \`waitDurationInOpenState\` has passed when a new request arrives. Setting \`automaticTransitionFromOpenToHalfOpenEnabled: true\` lets Resilience4j flip \`OPEN -> HALF_OPEN\` automatically on a background timer.
+      'In Resilience4j, Circuit Breaker stops calling unhealthy dependencies, Bulkhead limits concurrent calls to prevent starvation, Rate Limiter caps requests per time window, and TimeLimiter enforces async timeouts.',
+    question: 'What is the difference between **Circuit Breaker**, **Bulkhead**, **Rate Limiter**, and **TimeLimiter** in Resilience4j?',
+    answerMarkdown: `All four protect microservices, but each guards against a different failure mode:
 
-That keeps dashboards accurate for low-traffic services and avoids holding the state as \`OPEN\` until traffic resumes.`,
-    codeSnippet: `automaticTransitionFromOpenToHalfOpenEnabled: true`,
-    codeLang: 'yaml',
-    tags: ['Microservices', 'Circuit Breaker'],
+| Pattern | What it limits | Primary goal |
+|---|---|---|
+| **Circuit Breaker** | Calls to a failing/slow dependency | Fail fast and avoid cascading outages |
+| **Bulkhead** | Max concurrent executions (semaphore/thread pool) | Stop one slow dependency from hogging all threads |
+| **Rate Limiter** | Max requests per time window (e.g., 100 req/s) | Protect downstream capacity or enforce quotas |
+| **TimeLimiter** | Max time to wait for a \`CompletableFuture\` | Prevent hung async calls from blocking indefinitely |
+
+They are often combined on critical remote calls.`,
+    codeSnippet: `@Retry(name = "pay")
+@CircuitBreaker(name = "pay", fallbackMethod = "fallback")
+@Bulkhead(name = "pay")
+public PaymentResult charge(Order order) { ... }`,
+    codeLang: 'java',
+    tags: ['Microservices', 'Circuit Breaker', 'Resilience4j'],
   }),
   q({
     questionId: 'MS-CB-017',

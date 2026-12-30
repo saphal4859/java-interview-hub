@@ -246,14 +246,19 @@ RestClient.Builder restClientBuilder() {
   }),
   q({
     questionId: 'MS-LB-012',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Sample two random pods and send the request to the less loaded one.',
+    hint: 'Match the algorithm to server capacity differences, request duration differences, or stickiness.',
     mentalModel:
-      'Power of Two Choices picks two healthy instances randomly and routes to whichever has fewer active requests—giving near-optimal balance with O(1) overhead.',
-    question: 'What is **Power of Two Choices (P2C)** load balancing (used by Envoy / Linkerd / Nginx)?',
-    answerMarkdown: `Checking load across hundreds of backend instances on every request is expensive. **P2C** picks just **two** random healthy pods and sends the request to whichever has fewer active requests (or lower latency). With constant \`O(1)\` work, it produces remarkably even load distribution at large scale.`,
-    codeSnippet: `// Pick 2 random pods -> choose the one with fewer active requests`,
+      'Use Weighted Round Robin when servers have unequal hardware capacity, Least Connections when request durations vary widely, and IP Hash when you want a client to consistently hit the same node.',
+    question: 'When should you choose **Weighted Round Robin** vs **Least Connections** vs **IP Hash**?',
+    answerMarkdown: `Each algorithm fixes a specific weakness of plain Round Robin:
+- **Weighted Round Robin:** Assign higher weights to bigger instances (e.g., 4-core vs 16-core) so capacity matches traffic.
+- **Least Connections:** Route to the pod with the fewest active requests—best when some requests take 10 ms and others take 5 seconds.
+- **IP Hash:** Hash the client IP so the same user consistently lands on the same pod (useful for cache locality, though avoid relying on it for auth session state).`,
+    codeSnippet: `// Unequal hardware  -> Weighted Round Robin
+// Variable latency  -> Least Connections
+// Client affinity   -> IP Hash`,
     codeLang: 'text',
     tags: ['Microservices', 'Load Balancing'],
   }),
@@ -442,14 +447,19 @@ It remaps only roughly \`1/N\` of keys when a node joins or leaves, unlike modul
   }),
   q({
     questionId: 'MS-LB-026',
-    difficulty: 'HARD',
+    difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Consistent hashing with virtual nodes limits key movement.',
+    hint: 'Delay readiness until caches/pools are warmed, and ramp traffic gradually with slow-start.',
     mentalModel:
-      'Use consistent hashing with virtual nodes so adding nodes moves only the share of keys assigned to the new nodes rather than invalidating the whole cache.',
-    question: 'Scenario: You need to migrate a live traffic spike from 2 to 6 cache nodes without wiping out 80% of cached data at once. What technique do you use?',
-    answerMarkdown: `Use **consistent hashing with virtual nodes** (each physical node gets many points around the hash ring for even spread). Scaling from 2 to 6 moves only the fraction of keys that belong to the new nodes, preserving most hot cache entries and avoiding a database storm.`,
-    codeSnippet: `// Add virtual nodes (e.g. 100-200 per physical server) for even distribution`,
+      'Protect cold Java pods by keeping the readiness probe failing until DB pools and caches are initialized, plus enabling load balancer slow-start to ramp traffic gradually while the JVM warms up.',
+    question: 'Scenario: A newly started Spring Boot pod gets hammered by full production traffic immediately—causing **slow p99 latency and timeouts for the first 30 seconds** (cold JVM / JIT / empty caches). Fix?',
+    answerMarkdown: `A freshly started JVM has uncompiled hot paths (JIT), cold DB/HTTP pools, and empty caches. Receiving 100% of its share immediately stalls requests.
+
+**Fixes:**
+1. **Warm-up before readiness:** Run a quick warm-up hook (initialize connection pools, preload tiny caches, execute a dummy read) before flipping \`/actuator/health/readiness\` to \`UP\`.
+2. **Slow-start mode:** Enable load balancer slow-start (e.g., AWS ALB target-group slow start or Nginx/Envoy warm-up) so traffic ramps from 0% to 100% over 30–60 seconds.`,
+    codeSnippet: `// 1. Initialize pools & caches -> flip readiness UP
+// 2. Enable LB slow-start (e.g., 30-60s traffic ramp)`,
     codeLang: 'text',
     tags: ['Microservices', 'Load Balancing', 'Scenario'],
   }),

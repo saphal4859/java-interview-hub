@@ -257,32 +257,53 @@ Keep only strictly required steps synchronous, and move non-critical work—emai
   }),
   q({
     questionId: 'MS-ISC-011',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Ignore unknown JSON fields so upstream services can add fields safely.',
+    hint: 'Declare a Java interface with @FeignClient and let Spring generate the HTTP implementation.',
     mentalModel:
-      'The Tolerant Reader pattern ignores unexpected JSON fields so providers can add optional fields without breaking existing consumers.',
-    question: 'What is **Tolerant Reader** (Postel\'s Law) in inter-service JSON communication?',
-    answerMarkdown: `**Tolerant Reader** follows Postel's Law: *"Be conservative in what you send, and liberal in what you accept."*
+      'OpenFeign lets you call another microservice via a declarative Java interface annotated with @FeignClient, automatically integrating with service discovery, load balancing, and Resilience4j fallbacks.',
+    question: 'How do you implement **OpenFeign** in Spring Cloud (interface, `@EnableFeignClients`, and fallback)?',
+    answerMarkdown: `OpenFeign removes manual HTTP boilerplate. You define a Java interface annotated with \`@FeignClient\`, enable scanning with \`@EnableFeignClients\`, and Spring generates the proxy implementation at runtime—complete with service-discovery lookup and load balancing.
 
-Configure Jackson with \`FAIL_ON_UNKNOWN_PROPERTIES = false\` (the Spring Boot default) or \`@JsonIgnoreProperties(ignoreUnknown = true)\`. When an upstream service adds a new field like \`loyaltyTier\`, older consumers simply ignore it instead of crashing.`,
-    codeSnippet: `@JsonIgnoreProperties(ignoreUnknown = true)
-public record UserDto(Long id, String name, String email) {}`,
+For resilience, pair it with a \`fallback\` class (or \`@CircuitBreaker\` annotation) and a custom \`ErrorDecoder\` to translate downstream 4xx/5xx responses into domain exceptions.`,
+    codeSnippet: `@FeignClient(name = "inventory-service", fallback = InventoryFallback.class)
+public interface InventoryClient {
+    @GetMapping("/api/stock/{sku}")
+    StockDto getStock(@PathVariable("sku") String sku);
+}
+
+@SpringBootApplication
+@EnableFeignClients
+public class OrderApp {}`,
     codeLang: 'java',
-    tags: ['Microservices', 'Inter-Service Communication'],
+    tags: ['Microservices', 'Inter-Service Communication', 'OpenFeign'],
   }),
   q({
     questionId: 'MS-ISC-012',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Bound response sizes with pagination and compress large payloads.',
+    hint: 'Register a Spring RequestInterceptor bean that copies auth and trace headers onto every Feign call.',
     mentalModel:
-      'Always paginate list endpoints, batch ID lookups, and use compression or binary gRPC for large payloads so no single call overwhelms memory or bandwidth.',
-    question: 'What is **Payload Compression** and **Pagination** in inter-service APIs?',
-    answerMarkdown: `Returning tens of thousands of rows in a single JSON response wastes memory, spikes GC, and slows networks. Always enforce bounded pagination (for example, capping \`size\` at 100), expose batch lookup endpoints instead of loops, and enable gzip/brotli compression—or use gRPC/Protobuf for large, frequent internal payloads.`,
-    codeSnippet: `int safeSize = Math.min(requestedSize, 100); // prevent unbounded responses`,
+      'Use an OpenFeign RequestInterceptor bean to automatically attach headers like Authorization and X-Correlation-Id to outgoing requests instead of adding @RequestHeader to every method.',
+    question: 'How do you pass custom headers (like JWT or `X-Correlation-Id`) automatically in **OpenFeign** using `RequestInterceptor`?',
+    answerMarkdown: `Passing \`@RequestHeader\` on every Feign method clutters your interfaces and is easy to forget. Register a **\`RequestInterceptor\`** bean instead—Feign invokes it before every outgoing request so you can attach \`Authorization\`, \`X-Correlation-Id\`, or tenant headers in one place.
+
+Read the correlation ID from \`MDC\` and be careful with \`RequestContextHolder\` on async threads (propagate context explicitly there).`,
+    codeSnippet: `@Bean
+public RequestInterceptor authAndTraceInterceptor() {
+    return template -> {
+        String traceId = MDC.get("correlationId");
+        if (traceId != null) {
+            template.header("X-Correlation-Id", traceId);
+        }
+        String auth = SecurityContextHelper.currentBearerToken();
+        if (auth != null) {
+            template.header("Authorization", auth);
+        }
+    };
+}`,
     codeLang: 'java',
-    tags: ['Microservices', 'Inter-Service Communication'],
+    tags: ['Microservices', 'Inter-Service Communication', 'OpenFeign'],
   }),
   q({
     questionId: 'MS-ISC-013',

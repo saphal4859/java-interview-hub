@@ -184,20 +184,22 @@ Like counts and search indexes do not cause financial or legal harm if they lag 
   }),
   q({
     questionId: 'MS-EC-008',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Adds the normal-operation trade-off: Latency vs Consistency.',
+    hint: 'Trace how an order moves from PENDING to CONFIRMED across services via events.',
     mentalModel:
-      'PACELC extends CAP: if there is a Partition (P), trade off Availability vs Consistency; Else (E, normal operation), trade off Latency vs Consistency.',
-    question: 'What is **PACELC Theorem** (an upgrade to CAP)?',
-    answerMarkdown: `CAP describes behavior only during rare network partitions. **PACELC** adds the everyday trade-off:
-- If there is a **P**artition: choose **A**vailability or **C**onsistency.
-- **E**lse (normal operation): choose lower **L**atency or stronger **C**onsistency.
+      'In checkout, OrderService commits the order as PENDING and emits OrderPlaced; Payment, Inventory, and Notification update their own databases asynchronously before OrderService flips status to CONFIRMED.',
+    question: 'How does **Eventual Consistency** work in a real **e-commerce order placement** flow?',
+    answerMarkdown: `Instead of locking four databases together during checkout, each service updates its own database in sequence using events:
+1. **\`OrderService\`:** Saves the order as \`PENDING\` in Postgres, writes an outbox event \`OrderPlaced\`, and immediately returns \`202 Accepted\` (or order summary).
+2. **\`PaymentService\`:** Consumes \`OrderPlaced\`, charges the card, and publishes \`PaymentCompleted\`.
+3. **\`InventoryService\`:** Reserves stock and publishes \`StockReserved\`.
+4. **\`OrderService\`:** Updates order status to \`CONFIRMED\`, and \`NotificationService\` sends the receipt email.
 
-This explains why databases like DynamoDB or Cassandra support eventual consistency even when the network is healthy—to respond faster without waiting for all replicas.`,
-    codeSnippet: `P -> A vs C  |  E (normal operation) -> L (latency) vs C (consistency)`,
+For a few hundred milliseconds the order is \`PENDING\`, and then every service converges on \`CONFIRMED\`. If payment fails, a compensating event flips the order to \`CANCELLED\`.`,
+    codeSnippet: `Order(PENDING) -> OrderPlaced -> PaymentCompleted -> StockReserved -> Order(CONFIRMED)`,
     codeLang: 'text',
-    tags: ['Microservices', 'Eventual Consistency'],
+    tags: ['Microservices', 'Eventual Consistency', 'Foundation'],
   }),
   q({
     questionId: 'MS-EC-009',
@@ -219,33 +221,40 @@ N=3, W=2, R=2 -> overlap, strong (2 + 2 >  3)`,
     questionId: 'MS-EC-010',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'LWW picks the newest timestamp (can drop edits); CRDTs merge automatically.',
+    hint: 'Compare overwriting blindly by timestamp vs rejecting stale edits using a version number.',
     mentalModel:
-      'Last-Write-Wins keeps the update with the latest timestamp—simple but vulnerable to clock skew and lost updates. CRDTs are data structures that merge concurrent updates deterministically without losing changes.',
-    question: 'What is **Last-Write-Wins (LWW)** vs **CRDTs** for resolving conflicts in eventually consistent systems?',
-    answerMarkdown: `When two nodes edit the same record concurrently:
-- **Last-Write-Wins (LWW):** Keeps whichever write carries the higher timestamp. Simple, but clock drift or concurrent edits can silently overwrite one update.
-- **CRDT (Conflict-Free Replicated Data Type):** Specialized data structures (like grow-only sets or additive counters) whose operations commute and merge safely without coordination—used in collaborative editors and distributed counters.`,
-    codeSnippet: `// Concurrent +1 on two nodes:
-// LWW  -> keeps 5 (drops one update)
-// CRDT -> merges deltas -> 6 (both preserved)`,
-    codeLang: 'text',
+      'Last-Write-Wins accepts whichever update has the latest timestamp and risks silent overwrites; optimistic locking with a @Version column rejects stale updates cleanly so business logic can retry or merge.',
+    question: 'How do you handle **concurrent updates and conflicts** (Optimistic Locking / Versioning vs Last-Write-Wins)?',
+    answerMarkdown: `When two threads or services update the same record simultaneously, pick the right conflict strategy:
+- **Last-Write-Wins (LWW):** Overwrites with whichever request has the latest timestamp. Simple, but silently loses edits—only acceptable for non-critical profile/cache fields.
+- **Optimistic Locking (\`@Version\` / ETag):** Adds a version column and updates only \`WHERE id = ? AND version = ?\`. If zero rows match, the second writer knows data changed and can retry cleanly.
+
+For inventory, balances, or order status, never rely on raw timestamps—always guard writes with version checks.`,
+    codeSnippet: `UPDATE orders
+SET status = :newStatus, version = version + 1
+WHERE id = :id AND version = :expectedVersion;`,
+    codeLang: 'sql',
     tags: ['Microservices', 'Eventual Consistency'],
   }),
   q({
     questionId: 'MS-EC-011',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Monotonic version numbers beat unreliable server wall-clock timestamps.',
+    hint: 'Record processed event IDs with a unique DB constraint or skip already-applied versions.',
     mentalModel:
-      'Server clocks drift, so attach a monotonic version number (or vector clock) to events and ignore any incoming update whose version is not newer than the stored version.',
-    question: 'What is **Vector Clock / Version Number** conflict detection?',
-    answerMarkdown: `Comparing wall-clock timestamps across servers is risky because clocks can drift by milliseconds. Attaching a **monotonic version number** (or vector clock for multi-writer systems) lets consumers reliably tell which update is newer and safely drop stale, out-of-order events.`,
-    codeSnippet: `if (event.version() <= entity.getLastAppliedVersion()) {
-    return; // ignore stale out-of-order event
+      'Because async retries and Kafka rebalances cause at-least-once delivery, store each processed eventId in a unique table inside the same local DB transaction so duplicate events safely become no-ops.',
+    question: 'How does **idempotency** protect eventually consistent microservices when events are retried or duplicated?',
+    answerMarkdown: `Eventually consistent systems rely on **at-least-once** delivery, meaning retries and broker rebalances *will* deliver duplicates.
+
+Protect every consumer by storing each processed \`eventId\` in a \`processed_events\` table with a **unique constraint** inside the same DB transaction as the business update. If the same event arrives again, the duplicate check skips it cleanly without double-charging or double-counting.`,
+    codeSnippet: `@Transactional
+public void handle(PaymentEvent e) {
+    if (processedRepo.existsById(e.eventId())) return;
+    accountRepo.credit(e.accountId(), e.amount());
+    processedRepo.save(new ProcessedEvent(e.eventId()));
 }`,
     codeLang: 'java',
-    tags: ['Microservices', 'Eventual Consistency'],
+    tags: ['Microservices', 'Eventual Consistency', 'Idempotency'],
   }),
   q({
     questionId: 'MS-EC-012',
@@ -302,16 +311,24 @@ PENDING -> (payment fail) -> ReleaseStock -> CANCELLED`,
   }),
   q({
     questionId: 'MS-EC-016',
-    difficulty: 'MEDIUM',
+    difficulty: 'EASY',
     questionType: 'OPEN_ENDED',
-    hint: 'Resolvers worldwide keep old IPs until DNS TTL expires.',
+    hint: 'Compare global immediacy, replica convergence, and guaranteeing a user sees their own latest write.',
     mentalModel:
-      'DNS propagation is a classic example of eventual consistency: resolvers cache old IP mappings until their TTL runs out, so clients temporarily reach either old or new servers before all converge.',
-    question: 'How does **DNS Propagation** teach eventual consistency?',
-    answerMarkdown: `When you update a domain's IP record, not every user switches at the same moment. DNS servers worldwide keep serving the cached old IP until their TTL expires, so both old and new servers receive traffic briefly until everyone converges on the new address.`,
-    codeSnippet: `// Keep both old and new servers healthy during DNS cutover`,
+      'Strong consistency guarantees every reader sees the latest write immediately; eventual consistency lets replicas lag briefly before converging; read-your-writes guarantees the user who made a change sees it right away.',
+    question: 'What is the difference between **Strong**, **Eventual**, and **Read-Your-Writes** consistency?',
+    answerMarkdown: `These three cover almost every consistency question asked in backend interviews:
+
+| Model | Guarantee | Typical Example |
+|---|---|---|
+| **Strong** | Every read sees the latest committed write immediately | Bank balance, seat booking |
+| **Eventual** | Replicas may lag briefly, then converge once writes stop | Product catalog search, analytics, likes |
+| **Read-Your-Writes** | A user immediately sees their *own* update, even if others lag briefly | Editing your profile or shipping address |
+
+In practice, many microservices combine them: strong consistency inside each service's own DB, read-your-writes for user edits, and eventual consistency across services.`,
+    codeSnippet: `// Profile edit: route the editing user's reads to primary for 2-5s (Read-Your-Writes)`,
     codeLang: 'text',
-    tags: ['Microservices', 'Eventual Consistency'],
+    tags: ['Microservices', 'Eventual Consistency', 'Foundation'],
   }),
   q({
     questionId: 'MS-EC-017',
@@ -332,14 +349,22 @@ WHERE product_id = :id AND version < :version;`,
     questionId: 'MS-EC-018',
     difficulty: 'MEDIUM',
     questionType: 'OPEN_ENDED',
-    hint: 'Preserve cause-before-effect order across related events.',
+    hint: '2PC holds distributed locks and hurts availability; Saga uses local transactions plus compensating actions.',
     mentalModel:
-      'Causal consistency guarantees causally linked events (like a post and its reply) appear in order to everyone, while unrelated events can be observed in any order.',
-    question: 'What is **Causal Consistency**?',
-    answerMarkdown: `**Causal consistency** preserves cause-and-effect ordering: if a user creates a post and someone replies to it, every viewer should see the post before the reply. Two unrelated posts made simultaneously have no causal link and can appear in different orders on different nodes.`,
-    codeSnippet: `// Post -> Reply (must stay ordered) | Post A vs Post B (order unimportant)`,
+      'Two-Phase Commit (2PC) enforces strong consistency via blocking locks across databases, which kills throughput and availability in microservices. Most teams prefer Sagas with local transactions, events, and compensating actions.',
+    question: 'How does **Two-Phase Commit (2PC)** compare with **Saga + Eventual Consistency** in microservices?',
+    answerMarkdown: `In a monolith, one DB transaction handles everything. Across microservices you have two main choices:
+
+| Approach | Consistency | Trade-off |
+|---|---|---|
+| **2PC (XA transactions)** | Strong | Coordinator holds locks across all services during prepare/commit—slow, poor availability if one node fails, rarely supported by cloud services/Kafka |
+| **Saga + Events** | Eventual | Each service commits its own fast local transaction; failures trigger compensating actions (e.g., refund payment) |
+
+Microservices strongly favor **Sagas** (paired with Outbox and idempotency) over blocking 2PC.`,
+    codeSnippet: `// Saga rollback on inventory failure:
+// ChargePayment -> ReserveStock(FAIL) -> RefundPayment (compensation)`,
     codeLang: 'text',
-    tags: ['Microservices', 'Eventual Consistency'],
+    tags: ['Microservices', 'Eventual Consistency', 'Saga'],
   }),
   q({
     questionId: 'MS-EC-019',
